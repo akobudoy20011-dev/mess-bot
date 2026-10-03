@@ -4,11 +4,10 @@
   "description": "Facebook Messenger bot using saved session cookies",
   "main": "index.js",
   "scripts": {
-    "start": "node -r ./repo-hotfix -r ./rpg-help-preload -r ./broadcast-runtime-fix bootstrap.js",
+    "start": "node bootstrap.js",
     "test": "node --test",
     "sync:english": "node scripts/sync-english-words.js",
-    "check:syntax": "node repo-hotfix.js && node --check index.js && node --check triggers.js && node --check ai/index.js && node --check ai/prompt.js && node --check youtube.js",
-    "postinstall": "node repo-hotfix.js"
+    "check:syntax": "node --check index.js && node --check triggers.js && node --check ai/index.js && node --check ai/prompt.js && node --check youtube.js"
   },
   "engines": {
     "node": ">=22.0.0"
