@@ -7648,8 +7648,8 @@ const BANAT_BURST_COALESCE_MS = Math.max(
   Number(process.env.ECLIPSE_BANAT_BURST_COALESCE_MS || 750)
 );
 const BANAT_MIN_INTER_REPLY_GAP_MS = Math.max(
-  900,
-  Number(process.env.ECLIPSE_BANAT_MIN_INTER_REPLY_GAP_MS || 1_600)
+  5_000,
+  Number(process.env.ECLIPSE_BANAT_MIN_INTER_REPLY_GAP_MS || 5_000)
 );
 const BANAT_STALE_JOB_MS = Math.max(
   15_000,
@@ -7672,12 +7672,18 @@ function acceptBanatBurstMessage(threadID, job) {
       queue: [],
       running: false,
       lastSentAt: 0,
+      repliedSenderIds: new Set(),
       coalesceTimer: null,
     };
     banatBurstState.set(key, state);
   }
 
   if (state.accepted >= BANAT_BURST_MAX_REPLIES) {
+    return false;
+  }
+
+  const senderKey = String(job.senderId || "");
+  if (senderKey && state.repliedSenderIds.has(senderKey)) {
     return false;
   }
 
@@ -7734,6 +7740,33 @@ async function runBanatBurstQueue(threadID) {
 
   try {
     while (state.queue.length) {
+      // Once the first person has been answered, randomly choose one of
+      // the other people waiting. Never answer the same sender twice in
+      // the same Banat burst.
+      if (state.repliedSenderIds.size) {
+        const eligible = state.queue.filter(
+          (candidate) =>
+            !state.repliedSenderIds.has(
+              String(candidate.senderId || "")
+            )
+        );
+
+        if (!eligible.length) {
+          state.queue.length = 0;
+          break;
+        }
+
+        const selected =
+          eligible[
+            Math.floor(Math.random() * eligible.length)
+          ];
+
+        const selectedIndex =
+          state.queue.indexOf(selected);
+
+        state.queue.splice(selectedIndex, 1);
+      }
+
       const job = state.queue.shift();
       const age = Date.now() - Number(job.queuedAt || Date.now());
 
@@ -7762,6 +7795,10 @@ async function runBanatBurstQueue(threadID) {
 
       if (sent) {
         state.lastSentAt = Date.now();
+        const senderKey = String(job.senderId || "");
+        if (senderKey) {
+          state.repliedSenderIds.add(senderKey);
+        }
       }
     }
   } finally {
@@ -7883,6 +7920,7 @@ async function handleAutomaticBanatMessage({
             ? banatProfileUrl
             : null,
           incomingText: body,
+          senderId,
         }
       );
 
