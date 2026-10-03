@@ -3812,7 +3812,6 @@ const TOP_LEVEL_ALIASES = new Set([
   "special",
   "affinity",
   "affinities",
-  "siege",
 ]);
 
 
