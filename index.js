@@ -7329,10 +7329,12 @@ async function stageBroadcastImage(attachment) {
     throw new Error("broadcast image has no usable URL");
   }
 
-  const temporaryFile = path.join(
+  const temporaryBase = path.join(
     os.tmpdir(),
-    `eclipse-broadcast-${crypto.randomUUID()}.img`
+    `eclipse-broadcast-${crypto.randomUUID()}`
   );
+
+  let finalPath = temporaryBase;
 
   try {
     if (typeof fetch !== "function") {
@@ -7389,8 +7391,8 @@ async function stageBroadcastImage(attachment) {
     const extension =
       extensionMap[contentType] || ".img";
 
-    const finalPath =
-      temporaryFile + extension;
+    finalPath =
+      temporaryBase + extension;
 
     await fsp.writeFile(
       finalPath,
@@ -7414,7 +7416,7 @@ async function stageBroadcastImage(attachment) {
   } catch (error) {
     try {
       await fsp.rm(
-        temporaryFile,
+        finalPath,
         { force: true }
       );
     } catch {}
