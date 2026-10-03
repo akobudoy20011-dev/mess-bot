@@ -7672,7 +7672,7 @@ function acceptBanatBurstMessage(threadID, job) {
       queue: [],
       running: false,
       lastSentAt: 0,
-      repliedSenderIds: new Set(),
+      senderIds: new Set(),
       coalesceTimer: null,
     };
     banatBurstState.set(key, state);
@@ -7683,8 +7683,12 @@ function acceptBanatBurstMessage(threadID, job) {
   }
 
   const senderKey = String(job.senderId || "");
-  if (senderKey && state.repliedSenderIds.has(senderKey)) {
+  if (senderKey && state.senderIds.has(senderKey)) {
     return false;
+  }
+
+  if (senderKey) {
+    state.senderIds.add(senderKey);
   }
 
   state.accepted++;
@@ -7743,12 +7747,12 @@ async function runBanatBurstQueue(threadID) {
       // Once the first person has been answered, randomly choose one of
       // the other people waiting. Never answer the same sender twice in
       // the same Banat burst.
-      if (state.repliedSenderIds.size) {
+      let job;
+
+      if (state.lastSentAt) {
         const eligible = state.queue.filter(
           (candidate) =>
-            !state.repliedSenderIds.has(
-              String(candidate.senderId || "")
-            )
+            String(candidate.senderId || "") !== ""
         );
 
         if (!eligible.length) {
@@ -7764,10 +7768,10 @@ async function runBanatBurstQueue(threadID) {
         const selectedIndex =
           state.queue.indexOf(selected);
 
-        state.queue.splice(selectedIndex, 1);
+        job = state.queue.splice(selectedIndex, 1)[0];
+      } else {
+        job = state.queue.shift();
       }
-
-      const job = state.queue.shift();
       const age = Date.now() - Number(job.queuedAt || Date.now());
 
       // A reply that sat in the queue too long may no longer match the
@@ -7795,10 +7799,6 @@ async function runBanatBurstQueue(threadID) {
 
       if (sent) {
         state.lastSentAt = Date.now();
-        const senderKey = String(job.senderId || "");
-        if (senderKey) {
-          state.repliedSenderIds.add(senderKey);
-        }
       }
     }
   } finally {
