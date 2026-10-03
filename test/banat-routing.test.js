@@ -27,18 +27,18 @@ test("slash Banat toggle exits before automatic Banat can process slash", () => 
   const automatic = source.indexOf("const banatHandled = await handleAutomaticBanatMessage");
   const toggleBlock = source.slice(toggle, automatic);
 
-  assert.match(toggleBlock, /setBanatConversationMode\\(threadId, enabled, senderId\\)/);
-  assert.match(toggleBlock, /await db\\.setRoastEnabled\\(threadId, enabled\\)/);
-  assert.match(toggleBlock, /if \\(!enabled\\)/);
-  assert.match(toggleBlock, /if \\(enabled\\)/);
-  assert.match(toggleBlock, /\\n    return;\\n  }\\n\\n  \/\\/);
+  assert.match(toggleBlock, /setBanatConversationMode\(threadId, enabled, senderId\)/);
+  assert.match(toggleBlock, /await db\.setRoastEnabled\(threadId, enabled\)/);
+  assert.match(toggleBlock, /if \(!enabled\)/);
+  assert.match(toggleBlock, /if \(enabled\)/);
+  assert.match(toggleBlock, /\n    return;\n  }\n\n  \/\/);
 });
 
 test("automatic Banat passes sender identity into the roast selector", () => {
   const source = read("index.js");
   assert.match(
     source,
-    /getRandomRoastReply\\(threadID, body, senderId\\)/
+    /getRandomRoastReply\(threadID, body, senderId\)/
   );
 });
 
@@ -47,9 +47,9 @@ test("automatic Banat restores persistent mode before targeting", () => {
   const start = source.indexOf("async function handleAutomaticBanatMessage");
   const body = source.slice(start, start + 5000);
 
-  assert.match(body, /await db\\.isRoastEnabled\\(threadId\\)/);
-  assert.match(body, /setBanatConversationMode\\(threadId, false\\)/);
-  assert.match(body, /setBanatConversationMode\\(threadId, true\\)/);
+  assert.match(body, /await db\.isRoastEnabled\(threadId\)/);
+  assert.match(body, /setBanatConversationMode\(threadId, false\)/);
+  assert.match(body, /setBanatConversationMode\(threadId, true\)/);
   assert.ok(
     body.indexOf("setBanatConversationMode(threadId, true)") <
       body.indexOf("classifyBanatTarget")
