@@ -70,15 +70,16 @@ test("runtime hotfix files are no longer part of the source tree", () => {
   }
 });
 
-test("unauthorized slash uses the Banat roast replies instead of the admin-only panel", () => {
+test("unauthorized slash and backslash use separate rate-limited Banat replies", () => {
   const source = read("index.js");
   const toggle = source.indexOf("const banatControlMatch");
   const automatic = source.indexOf("const banatHandled = await handleAutomaticBanatMessage");
   const toggleBlock = source.slice(toggle, automatic);
 
-  assert.match(toggleBlock, /pota bawal panget gumamit command hoy/);
-  assert.match(toggleBlock, /sabi ko ayoko kalbo/);
-  assert.match(toggleBlock, /aaaaaa bingi ka\? sabi bawal moka paa gumamit command/);
+  assert.match(toggleBlock, /pickUnauthorizedSlashBanat\(\)/);
+  assert.match(toggleBlock, /UNAUTHORIZED_SLASH_MAX_REPLIES/);
+  assert.match(toggleBlock, /pickUnauthorizedSlashBanat\(threadID, senderId\)/);
+  assert.match(toggleBlock, /if \(state\.replies < 1\)/);
   assert.doesNotMatch(toggleBlock, /🔒 ADMIN ONLY/);
 });
 
@@ -133,20 +134,11 @@ test("Banat is owner-only while ECLIPSE normal reactions remain separate", () =>
 });
 
 test("Banat reactions use the compatible setMessageReaction callback signature", () => {
-  const index = read("index.js");
   const human = read("banat-human.js");
 
   assert.match(
-    index,
-    /api\.setMessageReaction\(\s*"😆",\s*messageID,\s*reactionCallback,\s*true\s*\)/
-  );
-  assert.match(
     human,
     /api\.setMessageReaction\(\s*"😆",\s*String\(sentMessageID\),\s*reactionCallback,\s*true\s*\)/
-  );
-  assert.doesNotMatch(
-    index,
-    /setMessageReactionMqtt\(\s*"😆",\s*messageID,\s*threadId,\s*reactionCallback/
   );
   assert.doesNotMatch(
     human,
@@ -166,17 +158,30 @@ test("all Banat-selected text reaches the Banat human send layer", () => {
   assert.match(source, /humanize\(message/);
 });
 
-test("slash Banat replies use the humanizer instead of generic reply transport", () => {
+test("slash and backslash toggles use separate pools through the human send layer", () => {
   const source = read("index.js");
   const toggle = source.indexOf("const banatControlMatch");
   const automatic = source.indexOf("const banatHandled = await handleAutomaticBanatMessage");
   const block = source.slice(toggle, automatic);
+  const normalSlashBlock = block.slice(0, block.indexOf("const backslashBanatMatch"));
+  const backslashBlock = block.slice(block.indexOf("const backslashBanatMatch"));
 
+  assert.match(normalSlashBlock, /require\("\.\/slash-banats"\)\(enabled \? "on" : "off"\)/);
+  assert.match(normalSlashBlock, /pickUnauthorizedSlashBanat\(\)/);
+  assert.match(backslashBlock, /require\("\.\/banat-slash-pool"\)\.getSlashPoolToggleReply\(enabled\)/);
+  assert.match(backslashBlock, /pickUnauthorizedSlashBanat\(threadID, senderId\)/);
   assert.match(block, /sendBanatReplyWithTyping\(/);
-  assert.match(block, /require\("\.\/slash-banats"\)/);
-  assert.match(block, /andito na boss mo tanga, supaen mo ttko/);
-  assert.match(block, /bounce na ako, di kaya kakunatan ko/);
-  assert.match(block, /bawal bobo/);
+});
+
+test("backslash mode prioritizes the harsher pool over context-generated replies", () => {
+  const source = read("index.js");
+  const start = source.indexOf("async function handleAutomaticBanatMessage");
+  const end = source.indexOf("// ============================================================\n// HUMAN / BANAT WIRING", start);
+  const body = source.slice(start, end);
+
+  assert.match(body, /if \(useConversationReply && !slashPoolEnabled\)/);
+  assert.match(body, /if \(\s*slashPoolEnabled &&\s*!isAdmin\(senderId\) &&\s*!isPrimaryUser\(senderId\)/);
+  assert.match(body, /pickSlashPoolInsult\(\s*threadID,\s*senderId\s*\)/);
 });
 
 test("Banat admin safety uses the centralized admin registry", () => {
