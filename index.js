@@ -5076,7 +5076,7 @@ async function handleMessage(
     );
 
   const validationSenderId = String(senderID || "").trim();
-  const currentBotId = String(
+  const validationBotId = String(
     eclipseUserID ||
       (typeof api?.getCurrentUserID === "function"
         ? api.getCurrentUserID()
@@ -5085,7 +5085,7 @@ async function handleMessage(
   ).trim();
   const canReactWithoutText = Boolean(
     event.messageID &&
-      (validationSenderId === currentBotId || isAdmin(validationSenderId))
+      (validationSenderId === validationBotId || isAdmin(validationSenderId))
   );
 
   if (
