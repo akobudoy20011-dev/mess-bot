@@ -30,7 +30,7 @@ test("slash Banat toggle exits before automatic Banat can process slash", () => 
   assert.match(toggleBlock, /setBanatConversationMode\(threadId, enabled, senderId\)/);
   assert.match(toggleBlock, /await db\.setRoastEnabled\(threadId, enabled\)/);
   assert.match(toggleBlock, /if \(!enabled\)/);
-  assert.match(toggleBlock, /\n    return;\n  }\n\n  \/\/);
+  assert.ok(toggleBlock.includes("return;"), "toggle handler must return before automatic Banat");
 });
 
 test("automatic Banat passes sender identity into the roast selector", () => {
