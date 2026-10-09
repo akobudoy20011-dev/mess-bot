@@ -143,7 +143,8 @@ test("Banat reacts to bot and any configured admin messages without depending on
   const earlyGuard = index.slice(guardStart, guardEnd);
 
   assert.match(reaction, /Boolean\(currentBotId && senderId === currentBotId\)\s*\|\|\s*isAdmin\(senderId\)/);
-  assert.match(reaction, /api\.setMessageReaction\("😆", messageID, reactionCallback, true\)/);
+  assert.match(reaction, /api\.setMessageReaction\("😆", messageID, reactionCallback\)/);
+  assert.doesNotMatch(reaction, /setMessageReaction\("😆", messageID, reactionCallback, true\)/);
   assert.match(reaction, /api\.setMessageReactionMqtt\("😆", messageID, reactionCallback\)/);
   assert.doesNotMatch(reaction, /isRoastEnabled|roastEnabled/);
   assert.match(earlyGuard, /canReactWithoutText/);
