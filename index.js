@@ -5870,7 +5870,7 @@ async function handleMessage(
         );
       } else {
         console.log(
-          "[BANAT] Reacted 😆 to " + reactionLabel + ":",
+          "[BANAT] Reaction API callback completed without error for " + reactionLabel + ":",
           messageID
         );
       }
@@ -5878,7 +5878,7 @@ async function handleMessage(
 
     try {
       if (typeof api.setMessageReaction === "function") {
-        api.setMessageReaction("😆", messageID, reactionCallback, true);
+        api.setMessageReaction("😆", messageID, reactionCallback);
       } else if (typeof api.setMessageReactionMqtt === "function") {
         api.setMessageReactionMqtt("😆", messageID, reactionCallback);
       } else {
