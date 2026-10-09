@@ -133,19 +133,22 @@ test("Banat is owner-only while ECLIPSE normal reactions remain separate", () =>
   );
 });
 
-test("Banat reactions use the compatible setMessageReaction callback signature", () => {
-  const human = read("banat-human.js");
+test("Banat reacts to bot and any configured admin messages without depending on roast toggle", () => {
+  const index = read("index.js");
+  const reactionStart = index.indexOf("// BANAT — REACT ONLY TO ECLIPSE AND CONFIGURED ADMINS");
+  const reactionEnd = index.indexOf("// ECLIPSE's own outgoing messages must never enter", reactionStart);
+  const reaction = index.slice(reactionStart, reactionEnd);
+  const guardStart = index.indexOf("const validationSenderId");
+  const guardEnd = index.indexOf("const originalText", guardStart);
+  const earlyGuard = index.slice(guardStart, guardEnd);
 
-  assert.match(
-    human,
-    /api\.setMessageReaction\(\s*"😆",\s*String\(sentMessageID\),\s*reactionCallback,\s*true\s*\)/
-  );
-  assert.doesNotMatch(
-    human,
-    /setMessageReactionMqtt\(\s*"😆",\s*String\(sentMessageID\),\s*String\(threadID\),\s*reactionCallback/
-  );
+  assert.match(reaction, /Boolean\(currentBotId && senderId === currentBotId\)\s*\|\|\s*isAdmin\(senderId\)/);
+  assert.match(reaction, /api\.setMessageReaction\("😆", messageID, reactionCallback, true\)/);
+  assert.match(reaction, /api\.setMessageReactionMqtt\("😆", messageID, reactionCallback\)/);
+  assert.doesNotMatch(reaction, /isRoastEnabled|roastEnabled/);
+  assert.match(earlyGuard, /canReactWithoutText/);
+  assert.match(earlyGuard, /isAdmin\(validationSenderId\)/);
 });
-
 test("all Banat-selected text reaches the Banat human send layer", () => {
   const source = read("index.js");
   const start = source.indexOf("async function handleAutomaticBanatMessage");
