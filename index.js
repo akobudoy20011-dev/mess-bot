@@ -5075,6 +5075,19 @@ async function handleMessage(
       getBroadcastImageAttachment(event)
     );
 
+  const validationSenderId = String(senderID || "").trim();
+  const currentBotId = String(
+    eclipseUserID ||
+      (typeof api?.getCurrentUserID === "function"
+        ? api.getCurrentUserID()
+        : "") ||
+      ""
+  ).trim();
+  const canReactWithoutText = Boolean(
+    event.messageID &&
+      (validationSenderId === currentBotId || isAdmin(validationSenderId))
+  );
+
   if (
     !threadId ||
     (
@@ -5082,7 +5095,8 @@ async function handleMessage(
         typeof body !== "string" ||
         !body.trim()
       ) &&
-      !hasBroadcastImage
+      !hasBroadcastImage &&
+      !canReactWithoutText
     )
   ) {
     return;
@@ -5826,67 +5840,52 @@ async function handleMessage(
   }
 
   // ==========================================================
-  // BANAT — BOT / ECLIPSE ADMIN REACTION
+  // BANAT — REACT ONLY TO ECLIPSE AND CONFIGURED ADMINS
   // ==========================================================
-  // Reaction eligibility is intentionally restricted to:
-  //   1) ECLIPSE itself, or
-  //   2) the configured ECLIPSE admin/owner.
-  //
-  // Everyone else is ignored. The bot's own outgoing events are still
-  // stopped from entering the normal Banat response pipeline below.
+  // Reactions are independent of the Banat roast toggle. Only ECLIPSE's
+  // own messages and configured admin messages receive the laugh reaction.
   // ==========================================================
 
+  const currentBotId = String(
+    eclipseUserID ||
+      (typeof api?.getCurrentUserID === "function"
+        ? api.getCurrentUserID()
+        : "") ||
+      ""
+  ).trim();
   const reactionSenderAllowed =
-    senderId === eclipseUserID ||
-    isOwner(senderId);
+    Boolean(currentBotId && senderId === currentBotId) ||
+    isAdmin(senderId);
 
-  if (
-    reactionSenderAllowed &&
-    event.messageID &&
-    api &&
-    (
-      typeof api.setMessageReactionMqtt === "function" ||
-      typeof api.setMessageReaction === "function"
-    )
-  ) {
+  if (reactionSenderAllowed && event.messageID && api) {
+    const messageID = String(event.messageID);
+    const reactionLabel =
+      senderId === currentBotId ? "bot message" : "admin message";
+
+    const reactionCallback = (reactionError) => {
+      if (reactionError) {
+        console.error(
+          "[BANAT] Allowed-sender laugh reaction failed:",
+          reactionError
+        );
+      } else {
+        console.log(
+          "[BANAT] Reacted 😆 to " + reactionLabel + ":",
+          messageID
+        );
+      }
+    };
+
     try {
-      const roastEnabled = await db.isRoastEnabled(threadId);
-
-      if (roastEnabled) {
-        const messageID = String(event.messageID);
-        const reactionLabel =
-          senderId === eclipseUserID ? "bot message" : "admin message";
-
-        const reactionCallback = (reactionError) => {
-          if (reactionError) {
-            console.error(
-              "[BANAT] Allowed-sender laugh reaction failed:",
-              reactionError
-            );
-          } else {
-            console.log(
-              "[BANAT] Reacted 😆 to " +
-                reactionLabel +
-                ":",
-              messageID
-            );
-          }
-        };
-
-        if (typeof api.setMessageReaction === "function") {
-          api.setMessageReaction(
-            "😆",
-            messageID,
-            reactionCallback,
-            true
-          );
-        } else if (typeof api.setMessageReactionMqtt === "function") {
-          api.setMessageReactionMqtt(
-            "😆",
-            messageID,
-            reactionCallback
-          );
-        }
+      if (typeof api.setMessageReaction === "function") {
+        api.setMessageReaction("😆", messageID, reactionCallback, true);
+      } else if (typeof api.setMessageReactionMqtt === "function") {
+        api.setMessageReactionMqtt("😆", messageID, reactionCallback);
+      } else {
+        console.warn(
+          "[BANAT] Cannot react to " + reactionLabel +
+            ": this API exposes no supported message-reaction method."
+        );
       }
     } catch (reactionError) {
       console.error(
