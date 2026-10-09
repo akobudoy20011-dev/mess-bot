@@ -191,24 +191,27 @@ test("Banat admin safety uses the centralized admin registry", () => {
 });
 
 
-test("slash Banat pools are separated from the natural pool", () => {
-  const source = read("slash-banats.js");
-  assert.match(source, /andito na boss mo tanga, supaen mo ttko/);
-  assert.match(source, /bounce na ako, di kaya kakunatan ko/);
-  assert.match(source, /bawal bobo/);
-  assert.match(source, /function pickSlashBanat\\(mode = "on"\\)/);
-  assert.match(source, /pickUnauthorizedSlashBanat/);
+test("normal slash Banat pool is separate from the harsher backslash pool", () => {
+  const normalPool = read("slash-banats.js");
+  const harsherPool = read("banat-slash-pool.js");
+  assert.match(normalPool, /andito na boss mo tanga, supaen mo ttko/);
+  assert.match(normalPool, /bounce na ako, di kaya kakunatan ko/);
+  assert.match(normalPool, /bawal bobo/);
+  assert.match(normalPool, /function pickSlashBanat\(mode = "on"\)/);
+  assert.match(normalPool, /pickUnauthorizedSlashBanat/);
+  assert.match(harsherPool, /function pickSlashPoolInsult\(threadId, senderId\)/);
+  assert.match(harsherPool, /function getSlashPoolToggleReply\(enabled\)/);
 });
 
-test("slash Banat sends selected words through the Banat human layer", () => {
+test("normal slash toggle replies use the Banat human send layer", () => {
   const source = read("index.js");
   const toggle = source.indexOf("const banatControlMatch");
-  const automatic = source.indexOf("const banatHandled = await handleAutomaticBanatMessage");
-  const block = source.slice(toggle, automatic);
+  const backslash = source.indexOf("const backslashBanatMatch", toggle);
+  const block = source.slice(toggle, backslash);
 
-  assert.match(block, /require\\("\\.\\/slash-banats"\\)\\(enabled \\? "on" : "off"\\)/);
-  assert.match(block, /require\\("\\.\\/slash-banats"\\)\\.pickUnauthorizedSlashBanat\\(\\)/);
-  assert.match(block, /sendBanatReplyWithTyping\\(/);
+  assert.match(block, /require\("\.\/slash-banats"\)\(enabled \? "on" : "off"\)/);
+  assert.match(block, /pickUnauthorizedSlashBanat\(\)/);
+  assert.match(block, /sendBanatReplyWithTyping\(/);
 });
 
 
