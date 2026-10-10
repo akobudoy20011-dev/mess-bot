@@ -4168,7 +4168,7 @@ app.post(
     const threadID = String(req.body?.thread_id || "").trim();
     const command = String(req.body?.command || "").trim();
     const ownerId = dashboardOwnerId();
-    const allowed = new Set([".help", ".ping", ".uptime", ".status"]);
+    const allowed = new Set(["!help", "!ping", "!rpg help"]);
 
     if (!ownerId) {
       return res.status(503).json({ ok: false, error: "Set ADMIN_IDS to the bot owner's Messenger ID before enabling command execution." });
