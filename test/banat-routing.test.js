@@ -200,3 +200,15 @@ test("Banat human layer varies behavior by incoming energy and social type", () 
   assert.match(source, /socialTimingMultiplier\(social\)/);
   assert.match(source, /BANAT_HESITATION_RATE/);
 });
+
+
+test("dashboard ! mode routes bang-prefixed messages to the selected Jaiden target", () => {
+  const source = read("index.js");
+  const db = read("db.js");
+  assert.match(db, /ADD COLUMN IF NOT EXISTS bang_enabled BOOLEAN NOT NULL DEFAULT FALSE/);
+  assert.match(db, /bang_enabled = COALESCE\(\$4::boolean, banat_thread_targets\.bang_enabled\)/);
+  assert.match(source, /dashboardBangJaidenEnabled = target\?\.bang_enabled === true/);
+  assert.match(source, /const bangJaidenCommand =/);
+  assert.match(source, /bangJaidenCommand \|\| \(senderIsDashboardTarget && savedBanatTarget\?\.bang_enabled !== true\)/);
+  assert.match(source, /bang_enabled: saved\.bang_enabled === true/);
+});
