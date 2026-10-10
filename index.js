@@ -3325,7 +3325,7 @@ function dashboardCors(req, res, next) {
     allowedOrigin === "*" ? "*" : origin === allowedOrigin ? origin : allowedOrigin
   );
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-ECLIPSE-DASHBOARD-KEY");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   res.setHeader("Vary", "Origin");
 
   if (req.method === "OPTIONS") {
@@ -4195,6 +4195,74 @@ app.post(
     });
 
     return res.status(202).json({ ok: true, accepted: true, command, thread_id: threadID, message: "Command dispatched to Messenger; its reply appears in the selected conversation." });
+  }
+);
+
+app.get(
+  "/api/dashboard/preferences/appearance",
+  requireDashboardAccess,
+  async (_req, res) => {
+    try {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS eclipse_dashboard_preferences (
+          preference_key TEXT PRIMARY KEY,
+          preference_value JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+      const { rows } = await db.query(
+        "SELECT preference_value, updated_at FROM eclipse_dashboard_preferences WHERE preference_key = $1 LIMIT 1",
+        ["appearance"]
+      );
+      return res.json({
+        ok: true,
+        appearance: rows[0]?.preference_value || null,
+        updated_at: rows[0]?.updated_at || null,
+      });
+    } catch (error) {
+      console.error("[DASHBOARD] Appearance preference read failed:", error);
+      return res.status(503).json({ ok: false, error: "Server appearance preferences are temporarily unavailable." });
+    }
+  }
+);
+
+app.put(
+  "/api/dashboard/preferences/appearance",
+  requireDashboardAccess,
+  async (req, res) => {
+    const value = req.body?.appearance;
+    const overlay = Number(value?.overlay);
+    const glass = Number(value?.glass);
+    const accent = String(value?.accent || "");
+    const compact = value?.compact;
+    if (!Number.isInteger(overlay) || overlay < 35 || overlay > 95 ||
+        !Number.isInteger(glass) || glass < 45 || glass > 95 ||
+        !/^#[0-9a-f]{6}$/i.test(accent) || typeof compact !== "boolean") {
+      return res.status(400).json({ ok: false, error: "Appearance settings are invalid." });
+    }
+    const appearance = { overlay, glass, accent, compact };
+    try {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS eclipse_dashboard_preferences (
+          preference_key TEXT PRIMARY KEY,
+          preference_value JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+      const { rows } = await db.query(
+        `INSERT INTO eclipse_dashboard_preferences (preference_key, preference_value, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (preference_key)
+         DO UPDATE SET preference_value = EXCLUDED.preference_value, updated_at = NOW()
+         RETURNING updated_at`,
+        ["appearance", JSON.stringify(appearance)]
+      );
+      pushDashboardEvent("preferences", "Dashboard appearance preferences saved to the server.");
+      return res.json({ ok: true, appearance, updated_at: rows[0]?.updated_at || new Date().toISOString() });
+    } catch (error) {
+      console.error("[DASHBOARD] Appearance preference save failed:", error);
+      return res.status(503).json({ ok: false, error: "Could not save server appearance preferences." });
+    }
   }
 );
 
