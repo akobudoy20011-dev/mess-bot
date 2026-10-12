@@ -4266,6 +4266,7 @@ function dashboardGetUserInfo(api, userIDs) {
     try {
       const result = api.getUserInfo(userIDs, done);
       if (result && typeof result.then === "function") result.then(users => done(null, users)).catch(done);
+      else if (result !== undefined || api.getUserInfo.length <= 1) done(null, result);
     } catch (error) {
       done(error);
     }
@@ -4324,7 +4325,7 @@ app.get(
         if (!id) continue;
         ids.add(id);
         if (row && typeof row === "object") {
-          const name = String(row.name || row.fullName || row.full_name || row.firstName || row.first_name || "").trim();
+          const name = dashboardMemberDisplayName(row) || String(info?.nicknames?.[id] || "").trim();
           if (name) names.set(id, name);
         }
       }
@@ -4349,7 +4350,7 @@ app.get(
             const id = dashboardNormalizeMemberId(value);
             if (id) ids.add(id);
             if (value && typeof value === "object" && id) {
-              const name = String(value.name || value.fullName || value.firstName || "").trim();
+              const name = dashboardMemberDisplayName(value);
               if (name) names.set(id, name);
             }
           }
