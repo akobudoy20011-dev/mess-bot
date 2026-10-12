@@ -10937,7 +10937,9 @@ function isRecognizedBangCommand(body) {
   return new Set([
     "help", "ping", "rpg", "games", "game", "debate", "exam",
     "cleanup", "owner", "pause", "resume", "watchdog", "gcstatus",
-    "music", "broadcast", "answer", "play", "hit", "stand", "double",
+    "music", "broadcast", "answer", "play", "haunt", "heist",
+    "incident", "investigations", "investigator", "lost", "trial",
+    "hit", "stand", "double",
     "trivia", "riddle", "math", "roll", "coinflip", "flip", "slots",
     "guess", "rps", "blackjack", "bj", "8ball", "8-ball", "chamber",
     "roulette", "lastchamber", "daily", "work", "rizz", "simp", "clown",
