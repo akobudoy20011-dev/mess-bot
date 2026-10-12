@@ -10727,6 +10727,35 @@ async function runBanatBurstQueue(threadID) {
   }
 }
 
+// A dashboard Jaiden trigger must not swallow commands that already belong
+// to ECLIPSE. Ordinary messages such as "!hello" still trigger Jaiden mode;
+// recognized command names continue into the normal command router.
+function isRecognizedBangCommand(body) {
+  const match = String(body || "").trim().match(/^!([a-z0-9_-]+)(?:\\s|$)/i);
+  if (!match) return false;
+
+  const command = match[1].toLowerCase();
+  if (gameRegistry && typeof gameRegistry.getGame === "function" && gameRegistry.getGame(command)) {
+    return true;
+  }
+
+  return new Set([
+    "help", "ping", "rpg", "games", "game", "debate", "exam",
+    "cleanup", "owner", "pause", "resume", "watchdog", "gcstatus",
+    "music", "broadcast", "answer", "play", "hit", "stand", "double",
+    "trivia", "riddle", "math", "roll", "coinflip", "flip", "slots",
+    "guess", "rps", "blackjack", "bj", "8ball", "8-ball", "chamber",
+    "roulette", "lastchamber", "daily", "work", "rizz", "simp", "clown",
+    "aura", "npc", "delulu", "menace", "grass", "bro", "roast",
+    "compat", "compatibility", "ship", "battle", "vibes", "social",
+    "socialgames", "ban", "kick", "unban", "warn", "mute", "unmute",
+    "automod", "moderation", "profile", "stats", "inventory", "shop",
+    "buy", "sell", "balance", "bal", "leaderboard", "level", "rank",
+    "verse", "training", "debug", "simulation", "yt", "youtube", "queue",
+    "skip", "stop", "volume", "setnn"
+  ]).has(command);
+}
+
 async function handleAutomaticBanatMessage({
   api,
   event,
@@ -10739,6 +10768,9 @@ async function handleAutomaticBanatMessage({
   // ! commands are routed here only when the dashboard explicitly enables
   // the Jaiden trigger for this group's saved target.
   if (/^!/.test(String(body || ""))) {
+    // Existing commands (for example !help, !trivia, and !rpg) always retain
+    // their normal behavior even when Jaiden mode is enabled for this GC.
+    if (isRecognizedBangCommand(body)) return false;
     try {
       const target = await db.getBanatThreadTarget(threadId);
       if (target?.bang_enabled !== true || !target?.target_user_id) return false;
@@ -10872,7 +10904,9 @@ async function handleAutomaticBanatMessage({
     // When ! mode is enabled, any ! message invokes the Jaiden pool for the
     // saved target. Otherwise preserve the legacy selected-target behavior.
     const bangJaidenCommand =
-      savedBanatTarget?.bang_enabled === true && /^!/.test(String(body || ""));
+      savedBanatTarget?.bang_enabled === true &&
+      /^!/.test(String(body || "")) &&
+      !isRecognizedBangCommand(body);
     if (bangJaidenCommand || (senderIsDashboardTarget && savedBanatTarget?.bang_enabled !== true)) {
       const resolvedTarget = await resolveTargetName(api, threadID, dashboardTargetId, {
         savedName: savedBanatTarget?.target_name,
