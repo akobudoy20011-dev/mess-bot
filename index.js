@@ -4471,6 +4471,9 @@ app.get(
           });
         }
       }
+      archivedDashboardGroups.clear();
+      for (const archivedID of archivedGroups.keys()) archivedDashboardGroups.add(archivedID);
+      archivedDashboardGroupsLoadedAt = Date.now();
     } catch (error) {
       console.warn("[DASHBOARD] Could not load archived groups:", error?.message || error);
     }
