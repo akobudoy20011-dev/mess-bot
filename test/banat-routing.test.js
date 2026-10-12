@@ -219,8 +219,8 @@ test("dashboard ! mode routes bang-prefixed messages to the selected Jaiden targ
 
 test("Jaiden mode does not intercept recognized bot commands", () => {
   const source = read("index.js");
-  assert.match(source, /function isRecognizedBangCommand\\(body\\)/);
-  assert.match(source, /if \\(isRecognizedBangCommand\\(body\\)\\) return false/);
+  assert.ok(source.includes("function isRecognizedBangCommand(body)"));
+  assert.ok(source.includes("if (isRecognizedBangCommand(body)) return false;"));
   assert.match(source, /!help/);
   assert.match(source, /!trivia/);
   assert.match(source, /!rpg/);
