@@ -4443,11 +4443,13 @@ app.get(
           thread_id TEXT PRIMARY KEY,
           group_name TEXT NOT NULL DEFAULT 'Archived group',
           participant_count INTEGER NOT NULL DEFAULT 0,
-          archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          left_at TIMESTAMPTZ
         )
       `);
+      await db.query("ALTER TABLE eclipse_dashboard_archived_groups ADD COLUMN IF NOT EXISTS left_at TIMESTAMPTZ");
       const archivedResult = await db.query(
-        "SELECT thread_id, group_name, participant_count, archived_at FROM eclipse_dashboard_archived_groups ORDER BY archived_at DESC"
+        "SELECT thread_id, group_name, participant_count, archived_at, left_at FROM eclipse_dashboard_archived_groups ORDER BY archived_at DESC"
       );
       for (const row of archivedResult.rows || []) {
         const threadID = String(row.thread_id || "").trim();
@@ -4456,6 +4458,7 @@ app.get(
         const current = known.get(threadID);
         if (current) {
           current.archived = true;
+          current.left = Boolean(row.left_at);
         } else {
           known.set(threadID, {
             thread_id: threadID,
@@ -4464,6 +4467,7 @@ app.get(
             last_seen_at: null,
             is_group: true,
             archived: true,
+            left: Boolean(row.left_at),
           });
         }
       }
@@ -4481,6 +4485,7 @@ app.get(
         groups.push({
           ...group,
           archived: Boolean(group.archived || archivedGroups.has(group.thread_id)),
+          left: Boolean(group.left || archivedGroups.get(group.thread_id)?.left_at),
           bot_enabled: settings.bot_enabled !== false,
           roast_enabled: settings.roast_enabled === true,
           slash_pool_enabled: settings.slash_pool_enabled === true,
@@ -4495,6 +4500,7 @@ app.get(
         groups.push({
           ...group,
           archived: Boolean(group.archived || archivedGroups.has(group.thread_id)),
+          left: Boolean(group.left || archivedGroups.get(group.thread_id)?.left_at),
           bot_enabled: true,
           roast_enabled: true,
           slash_pool_enabled: false,
@@ -4523,7 +4529,8 @@ app.post(
           thread_id TEXT PRIMARY KEY,
           group_name TEXT NOT NULL DEFAULT 'Archived group',
           participant_count INTEGER NOT NULL DEFAULT 0,
-          archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          left_at TIMESTAMPTZ
         )
       `);
       if (archived) {
@@ -4593,19 +4600,22 @@ app.post(
           thread_id TEXT PRIMARY KEY,
           group_name TEXT NOT NULL DEFAULT 'Archived group',
           participant_count INTEGER NOT NULL DEFAULT 0,
-          archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          left_at TIMESTAMPTZ
         )
       `);
       await db.query(
-        `INSERT INTO eclipse_dashboard_archived_groups (thread_id, group_name, participant_count, archived_at)
-         VALUES ($1, $2, $3, NOW())
+        `INSERT INTO eclipse_dashboard_archived_groups (thread_id, group_name, participant_count, archived_at, left_at)
+         VALUES ($1, $2, $3, NOW(), NOW())
          ON CONFLICT (thread_id) DO UPDATE SET
            group_name = EXCLUDED.group_name,
            participant_count = EXCLUDED.participant_count,
-           archived_at = NOW()`,
+           archived_at = NOW(),
+           left_at = NOW()`,
         [threadID, String(group.name || "Archived group").slice(0, 160), Number(group.participant_count) || 0]
       );
       group.archived = true;
+      group.left = true;
       archivedDashboardGroups.add(threadID);
       archivedDashboardGroupsLoadedAt = Date.now();
       dashboardKnownGroups.set(threadID, group);
