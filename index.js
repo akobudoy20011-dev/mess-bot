@@ -222,6 +222,33 @@ const dashboardKnownGroups = new Map();
 const dashboardSetNNJobs = new Map();
 let dashboardSharedLocation = null;
 const dashboardSetNNStopRequests = new Set();
+const archivedDashboardGroups = new Set();
+let archivedDashboardGroupsLoadedAt = 0;
+let archivedDashboardGroupsLoadPromise = null;
+
+async function isDashboardGroupArchived(threadID) {
+  const now = Date.now();
+  if (now - archivedDashboardGroupsLoadedAt > 30_000 && !archivedDashboardGroupsLoadPromise) {
+    archivedDashboardGroupsLoadPromise = db.query(
+      "SELECT thread_id FROM eclipse_dashboard_archived_groups"
+    ).then(result => {
+      archivedDashboardGroups.clear();
+      for (const row of result.rows || []) {
+        const id = String(row.thread_id || "").trim();
+        if (id) archivedDashboardGroups.add(id);
+      }
+      archivedDashboardGroupsLoadedAt = Date.now();
+    }).catch(() => {
+      // The archive table is created lazily by the dashboard endpoint. If it
+      // is not present yet, leave normal message routing unchanged.
+      archivedDashboardGroupsLoadedAt = Date.now();
+    }).finally(() => {
+      archivedDashboardGroupsLoadPromise = null;
+    });
+  }
+  if (archivedDashboardGroupsLoadPromise) await archivedDashboardGroupsLoadPromise;
+  return archivedDashboardGroups.has(String(threadID || "").trim());
+}
 
 // ============================================================
 // WATCHDOG
@@ -4513,6 +4540,9 @@ app.post(
         await db.query("DELETE FROM eclipse_dashboard_archived_groups WHERE thread_id = $1", [threadID]);
       }
       group.archived = archived;
+      if (archived) archivedDashboardGroups.add(threadID);
+      else archivedDashboardGroups.delete(threadID);
+      archivedDashboardGroupsLoadedAt = Date.now();
       dashboardKnownGroups.set(threadID, group);
       pushDashboardEvent("group", (archived ? "Archived " : "Restored ") + String(group.name || threadID) + ".");
       return res.json({ ok: true, thread_id: threadID, archived });
@@ -4576,6 +4606,8 @@ app.post(
         [threadID, String(group.name || "Archived group").slice(0, 160), Number(group.participant_count) || 0]
       );
       group.archived = true;
+      archivedDashboardGroups.add(threadID);
+      archivedDashboardGroupsLoadedAt = Date.now();
       dashboardKnownGroups.set(threadID, group);
       pushDashboardEvent("group", "Bot left and archived " + String(group.name || threadID) + ".");
       return res.json({ ok: true, thread_id: threadID, archived: true, left: true });
@@ -6168,6 +6200,10 @@ async function handleMessage(
     String(
       senderID || ""
     ).trim();
+
+  // Archived GCs are intentionally ignored by all bot features until restored
+  // from the dashboard, including commands, Banat, games, and automod.
+  if (await isDashboardGroupArchived(threadId)) return;
 
   // Keep spam monitoring independent of owner presence and the normal bot toggle.
   // The detector serializes events per member and uses persistent group settings.
