@@ -67,8 +67,8 @@ test("Jaiden rotation survives a process-module reload", () => {
 
 test("Jaiden trigger mode preserves recognized bot commands", () => {
   const source = read("index.js");
-  assert.match(source, /function isRecognizedBangCommand\\(body\\)/);
-  assert.match(source, /if \\(isRecognizedBangCommand\\(body\\)\\) return false/);
+  assert.ok(source.includes("function isRecognizedBangCommand(body)"));
+  assert.ok(source.includes("if (isRecognizedBangCommand(body)) return false;"));
   assert.match(source, /!help/);
   assert.match(source, /!trivia/);
   assert.match(source, /!rpg/);
