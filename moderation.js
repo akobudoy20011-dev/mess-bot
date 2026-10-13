@@ -3206,6 +3206,7 @@ async function removeFromGroup(
       }
     });
 
+    const isValidRoleID = value => /^[A-Za-z0-9_-]{3,64}$/.test(String(value ?? "").trim());
     const normalizeAdminIDs = (...values) => {
       const ids = new Set();
       const visit = value => {
@@ -3216,14 +3217,14 @@ async function removeFromGroup(
         }
         if (typeof value === "string" || typeof value === "number") {
           const id = String(value).trim();
-          if (/^\\d{6,32}$/.test(id)) ids.add(id);
+          if (isValidRoleID(id)) ids.add(id);
           return;
         }
         if (typeof value !== "object") return;
 
         const directID = value.id ?? value.userID ?? value.userId ?? value.uid ??
           value.participantID ?? value.participantId;
-        if (directID != null && /^\\d{6,32}$/.test(String(directID).trim())) {
+        if (directID != null && isValidRoleID(directID)) {
           ids.add(String(directID).trim());
           return;
         }
@@ -3231,7 +3232,7 @@ async function removeFromGroup(
         // A few FCA forks serialize admin IDs as { "123456": true } rather
         // than an array. Only accept explicitly truthy role-map entries.
         for (const [key, item] of Object.entries(value)) {
-          if (/^\\d{6,32}$/.test(key) && (item === true || item === 1 || item === "true")) {
+          if (isValidRoleID(key) && (item === true || item === 1 || item === "true")) {
             ids.add(key);
           } else if (item && typeof item === "object") {
             visit(item);
@@ -3270,7 +3271,7 @@ async function removeFromGroup(
           const id = String(row?.id ?? row?.userID ?? row?.userId ?? row?.uid ?? "").trim();
           const flag = row?.isAdmin ?? row?.is_admin ?? row?.isGroupAdmin ??
             row?.is_group_admin ?? row?.admin;
-          if (/^\\d{6,32}$/.test(id) && (flag === true || flag === 1 || flag === "true")) {
+          if (isValidRoleID(id) && (flag === true || flag === 1 || flag === "true")) {
             flagged.push(id);
           }
         }
