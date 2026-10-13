@@ -4465,7 +4465,7 @@ app.get(
         if (!id) continue;
         ids.add(id);
         if (row && typeof row === "object") {
-          const name = dashboardMemberDisplayName(row) || String(info?.nicknames?.[id] || "").trim();
+          const name = dashboardMemberDisplayName(row) || dashboardMemberDisplayName({ name: info?.nicknames?.[id] });
           if (name) names.set(id, name);
         }
       }
