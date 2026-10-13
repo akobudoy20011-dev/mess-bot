@@ -3230,7 +3230,7 @@ async function removeFromGroup(
            value.uid ?? value.participantID ?? value.participantId)
         : value;
       const id = String(raw ?? "").trim();
-      return /^\\d{6,32}$/.test(id) ? id : "";
+      return /^\d{6,32}$/.test(id) ? id : "";
     };
     const adminSource = info?.adminIDs;
     const adminValues = Array.isArray(adminSource)
