@@ -3214,7 +3214,7 @@ async function removeFromGroup(
           : [];
       return [...new Set(rows.map(item =>
         String(item?.id ?? item?.userID ?? item?.userId ?? item ?? "").trim()
-      ).filter(id => /^\\d{6,32}$/.test(id)))];
+      ).filter(id => /^\d{6,32}$/.test(id)))];
     };
 
     let admins = normalizeAdminIDs(info?.adminIDs);
@@ -3265,7 +3265,7 @@ async function removeFromGroup(
       }
     }
 
-    if (!admins.length || !/^\\d{6,32}$/.test(botID)) {
+    if (!admins.length || !/^\d{6,32}$/.test(botID)) {
       return {
         ok: false,
         errorCode: "ROLE_CHECK_INCOMPLETE",
