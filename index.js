@@ -4371,7 +4371,7 @@ function dashboardMemberDisplayName(row) {
     if (
       !name ||
       /^\d{6,32}$/.test(name) ||
-      /^(facebook(?:\s+user)?|messenger(?:\s+user)?|unknown|unnamed|user)(?:\s+\\d+)?$/i.test(name)
+      /^(facebook(?:\s+user)?|messenger(?:\s+user)?|unknown|unnamed|user)(?:\s+\d+)?$/i.test(name)
     ) continue;
     return name;
   }
