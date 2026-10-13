@@ -16,7 +16,8 @@ function makeHarness({ enabled = true, admins = ["bot-id", "actor-id"], ownerID 
   };
   const api = {
     getCurrentUserID: () => "bot-id",
-    getThreadList: (_limit, _timestamp, _tags, callback) => callback(null, threads),\n    getThreadInfo: (threadID, callback) => callback(null, { adminIDs: adminsByThread[threadID] || admins }),
+    getThreadList: (_limit, _timestamp, _tags, callback) => callback(null, threads),
+    getThreadInfo: (threadID, callback) => callback(null, { adminIDs: adminsByThread[threadID] || admins }),
     changeAdminStatus: (threadID, userID, status, callback) => {
       demotions.push({ threadID, userID, status });
       callback(null);
