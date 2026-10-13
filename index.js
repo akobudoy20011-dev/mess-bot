@@ -4351,15 +4351,24 @@ function dashboardGetUserInfoRow(userRows, userID) {
 }
 
 function dashboardMemberDisplayName(row) {
+  if (typeof row === "string" || typeof row === "number") {
+    const value = String(row).replace(/\s+/g, " ").trim();
+    return value && !/^\d{6,32}$/.test(value) ? value.slice(0, 120) : "";
+  }
   if (!row || typeof row !== "object") return "";
   const first = String(row.firstName || row.first_name || "").trim();
   const last = String(row.lastName || row.last_name || "").trim();
-  return String(row.name || row.fullName || row.full_name || [first, last].filter(Boolean).join(" ") || "").replace(/\s+/g, " ").trim().slice(0, 120);
+  const candidate = row.name || row.fullName || row.full_name ||
+    row.displayName || row.display_name || row.profileName || row.profile_name ||
+    row.nickname || row.nickName || row.username ||
+    [first, last].filter(Boolean).join(" ");
+  return String(candidate || "").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
 function dashboardNormalizeMemberId(value) {
   const candidate = value && typeof value === "object"
-    ? (value.userID ?? value.userId ?? value.id ?? value.uid ?? value.participantID ?? value.participantId)
+    ? (value.userID ?? value.userId ?? value.user_id ?? value.id ?? value.uid ??
+       value.participantID ?? value.participantId ?? value.participant_id)
     : value;
   const id = String(candidate ?? "").trim();
   return /^\d{6,32}$/.test(id) ? id : "";
@@ -4389,7 +4398,10 @@ app.get(
         if (Array.isArray(value)) return value;
         if (value && typeof value === "object") {
           return Object.entries(value).map(([id, row]) =>
-            row && typeof row === "object" ? { id, ...row } : id
+            row && typeof row === "object"
+              ? { ...row, id: row.id ?? row.userID ?? row.userId ?? row.user_id ?? id,
+                  userID: row.userID ?? row.userId ?? row.user_id ?? id }
+              : id
           );
         }
         return [];
@@ -4402,7 +4414,9 @@ app.get(
         if (!id) continue;
         ids.add(id);
         if (row && typeof row === "object") {
-          const name = dashboardMemberDisplayName(row) || String(info?.nicknames?.[id] || "").trim();
+          const nick = info?.nicknames?.[id];
+          const name = dashboardMemberDisplayName(row) || dashboardMemberDisplayName(nick) ||
+            String(nick && typeof nick === "object" ? "" : nick || "").trim();
           if (name) names.set(id, name);
         }
       }
@@ -4479,7 +4493,7 @@ app.get(
       const botID = String(activeMessengerApi.getCurrentUserID?.() || "");
       const members = [...ids]
         .filter(id => id && id !== botID)
-        .map(id => ({ user_id: id, name: names.get(id) || "" }))
+        .map(id => ({ user_id: id, name: names.get(id) || ("Messenger user " + id) }))
         .sort((a, b) => a.name.localeCompare(b.name));
       if (!members.length) {
         console.warn("[DASHBOARD] Member lookup returned no IDs", JSON.stringify({
