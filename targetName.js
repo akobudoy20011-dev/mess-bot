@@ -66,7 +66,7 @@ function memberDisplayName(member) {
   const first = member.firstName || member.first_name || "";
   const last = member.lastName || member.last_name || "";
   for (const value of [
-    member.name, member.displayName, member.display_name,
+    first, member.name, member.displayName, member.display_name,
     member.fullName, member.full_name, member.profileName, member.profile_name,
     [first, last].filter(Boolean).join(" "),
   ]) {
