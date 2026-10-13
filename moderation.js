@@ -3177,31 +3177,46 @@ async function removeFromGroup(
         settled = true;
         reject(new Error("getThreadInfo timed out"));
       }, 8000);
-      try {
-        const result = api.getThreadInfo(threadID, (error, data) => {
-          if (settled) return;
+      const finish = (error, data) => {
+        if (settled) return;
+        if (error) {
           settled = true;
           clearTimeout(timer);
-          error ? reject(error) : resolve(data);
-        });
-        if (result && typeof result.then === "function") {
-          result.then(data => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            resolve(data);
-          }, error => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            reject(error);
-          });
+          reject(error);
+          return;
         }
-      } catch (error) {
-        if (settled) return;
+        if (!data || typeof data !== "object") return;
+        // Some FCA-compatible builds use (error, data); others pass the
+        // thread-info object as their only callback argument.
+        if (!(data.adminIDs || data.participantIDs || data.threadID || data.threadName || data.userInfo)) return;
         settled = true;
         clearTimeout(timer);
-        reject(error);
+        resolve(data);
+      };
+      try {
+        const result = api.getThreadInfo(threadID, (...args) => {
+          if (args.length > 1) {
+            finish(args[0], args[1]);
+            return;
+          }
+          const value = args[0];
+          if (value instanceof Error) {
+            finish(value);
+          } else if (value && typeof value === "object" &&
+              (value.adminIDs || value.participantIDs || value.threadID || value.threadName || value.userInfo)) {
+            finish(null, value);
+          } else if (value) {
+            finish(value);
+          }
+        });
+        if (result && typeof result.then === "function") {
+          result.then(data => finish(null, data), error => finish(error));
+        } else if (result && typeof result === "object" &&
+            (result.adminIDs || result.participantIDs || result.threadID || result.threadName || result.userInfo)) {
+          finish(null, result);
+        }
+      } catch (error) {
+        finish(error);
       }
     });
 
@@ -3301,12 +3316,20 @@ async function removeFromGroup(
     };
 
     try {
-      const callback = (error) => {
-        if (error) {
-          handleError(error);
-        } else {
-          handleSuccess();
-        }
+      const callback = (...args) => {
+        // Standard FCA callbacks pass an error as arg 1. A few compatible
+        // clients pass a single result object instead; don't mistake a
+        // successful result payload for an error just because it's truthy.
+        const first = args[0];
+        const error = args.length > 1
+          ? first
+          : (first instanceof Error || typeof first === "string" ||
+             (first && typeof first === "object" &&
+              (first.error || first.errorCode || first.error_code || first.code) &&
+              first.ok !== true)
+            ? first : null);
+        if (error) handleError(error);
+        else handleSuccess();
       };
 
       const result =
