@@ -73,7 +73,7 @@ test("Sensitive AutoMod fails closed if the bot is no longer a group admin", asy
   const { detector, api, demotions, logs } = makeHarness({ admins: ["actor-id"] });
   await detector.onGroupEvent(api, removalEvent());
   assert.equal(demotions.length, 0);
-  assert.ok(logs.some(message => /no admin status changed/.test(message)));
+  assert.ok(logs.some(message => /No demotions completed/.test(message)));
 });
 
 test("Sensitive AutoMod demotes the actor in every listed group where both bot and actor are admins", async () => {
