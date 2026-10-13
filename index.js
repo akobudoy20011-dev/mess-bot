@@ -4487,7 +4487,7 @@ app.get(
       // particular ws3-fca response shape still leaves their display names blank.
       // Use the established dashboard helper and ARRAY form for one-ID retries.
       const retryMembers = members.filter(member =>
-        /^\\d{6,32}$/.test(String(member.user_id || "")) &&
+        /^\d{6,32}$/.test(String(member.user_id || "")) &&
         (!member.resolved || member.source === "nickname")
       );
       for (let offset = 0; offset < retryMembers.length; offset += 8) {
