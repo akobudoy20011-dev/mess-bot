@@ -5077,9 +5077,59 @@ app.post(
 
     try {
       const info = await dashboardGetThreadInfo(activeMessengerApi, threadID);
-      const ids = Array.isArray(info.participantIDs) ? info.participantIDs.map(String) : [];
+      // Match the same participant sources used by the dashboard member picker.
+      // ws3-fca may expose IDs in userInfo/participants/nicknames rather than
+      // participantIDs, so validating only participantIDs rejects real members
+      // that the picker correctly displayed.
+      const participantSources = [
+        info?.participantIDs, info?.userInfo, info?.participants,
+        info?.participantList, info?.participant_list,
+      ];
+      const participantRows = participantSources.flatMap(value => {
+        if (Array.isArray(value)) return value;
+        if (value && typeof value === "object") {
+          return Object.entries(value).map(([id, row]) => {
+            if (row && typeof row === "object") {
+              return {
+                ...row,
+                id: row.id || row.userID || row.userId || row.user_id || id,
+                userID: row.userID || row.userId || row.user_id || id,
+              };
+            }
+            return id;
+          });
+        }
+        return [];
+      });
+      const ids = new Set(participantRows.map(dashboardNormalizeMemberId).filter(Boolean));
+      if (info?.nicknames && typeof info.nicknames === "object") {
+        for (const id of Object.keys(info.nicknames)) {
+          const normalized = dashboardNormalizeMemberId(id);
+          if (normalized) ids.add(normalized);
+        }
+      }
+      // Use the same thread-list fallback as the member picker when thread info
+      // omits participant identifiers in the standard field.
+      if (!ids.size) {
+        const threads = await dashboardGetThreadList(activeMessengerApi);
+        const thread = threads.find(item =>
+          String(item.threadID || item.threadId || item.thread_id || "") === threadID
+        );
+        const source = thread?.participantIDs || thread?.participants || thread?.participantList || [];
+        const rows = Array.isArray(source)
+          ? source
+          : source && typeof source === "object"
+            ? Object.entries(source).map(([id, row]) => row && typeof row === "object"
+              ? { ...row, id: row.id || row.userID || row.userId || id }
+              : id)
+            : [];
+        for (const row of rows) {
+          const id = dashboardNormalizeMemberId(row);
+          if (id) ids.add(id);
+        }
+      }
       const botID = String(activeMessengerApi.getCurrentUserID?.() || "");
-      if (!ids.includes(participantID) || participantID === botID) {
+      if (!ids.has(participantID) || participantID === botID) {
         return res.status(400).json({ ok: false, error: "The selected target must be a member of this group, not the bot." });
       }
 
