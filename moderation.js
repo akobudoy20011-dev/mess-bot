@@ -3361,7 +3361,7 @@ async function removeFromGroup(
 
       const result =
         api.removeUserFromGroup(
-          targetId,
+          targetID,
           threadID,
           callback
         );
