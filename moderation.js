@@ -3220,12 +3220,39 @@ async function removeFromGroup(
       }
     });
 
-    const admins = Array.isArray(info?.adminIDs)
-      ? info.adminIDs.map(item => String(item?.id ?? item?.userID ?? item))
-      : [];
-    const botID = typeof api.getCurrentUserID === "function"
-      ? String(api.getCurrentUserID())
-      : "";
+    // FCA-compatible clients expose adminIDs in several shapes:
+    // ["123"], [{ id: "123" }], [{ userId: "123" }], or an ID-keyed object.
+    // Normalize every supported shape before comparing IDs; object/string
+    // coercion here can otherwise make a real bot admin look like a non-admin.
+    const normalizeRoleId = value => {
+      const raw = value && typeof value === "object"
+        ? (value.id ?? value.userID ?? value.userId ?? value.user_id ??
+           value.uid ?? value.participantID ?? value.participantId)
+        : value;
+      const id = String(raw ?? "").trim();
+      return /^\\d{6,32}$/.test(id) ? id : "";
+    };
+    const adminSource = info?.adminIDs;
+    const adminValues = Array.isArray(adminSource)
+      ? adminSource
+      : adminSource && typeof adminSource === "object"
+        ? Object.entries(adminSource).map(([id, value]) =>
+            value && typeof value === "object" ? { id, ...value } : id)
+        : [];
+    const admins = [...new Set(adminValues.map(normalizeRoleId).filter(Boolean))];
+    const botID = normalizeRoleId(
+      typeof api.getCurrentUserID === "function" ? api.getCurrentUserID() : ""
+    );
+    const targetID = normalizeRoleId(targetId);
+
+    if (!targetID) {
+      return {
+        ok: false,
+        errorCode: "INVALID_TARGET_ID",
+        errorMessage: "The selected member ID is not a valid numeric Messenger user ID; removal was not attempted.",
+        rawError: null,
+      };
+    }
 
     if (!admins.length || !botID) {
       return {
@@ -3243,7 +3270,7 @@ async function removeFromGroup(
         rawError: null,
       };
     }
-    if (admins.includes(String(targetId))) {
+    if (admins.includes(targetID)) {
       return {
         ok: false,
         errorCode: "TARGET_IS_GROUP_ADMIN",
