@@ -4287,6 +4287,18 @@ function dashboardGetUserInfo(api, userIDs, timeoutMs = 4000) {
           (value.name || value.firstName || value.first_name || value.fullName || value.full_name ||
            value.displayName || value.display_name || value.userID || value.userId || value.uid || value.id));
     };
+    const unwrapUserPayload = (value) => {
+      let current = value;
+      for (let depth = 0; depth < 3 && current && typeof current === "object" && !Array.isArray(current); depth += 1) {
+        const nestedKey = ["users", "userInfo", "user_info", "data", "result"].find(key => {
+          const nested = current[key];
+          return nested && typeof nested === "object" && looksLikeUserPayload(nested);
+        });
+        if (!nestedKey) break;
+        current = current[nestedKey];
+      }
+      return current;
+    };
     const done = (...args) => {
       if (settled) return;
       // Error-first callback is the ws3-fca contract; also tolerate
@@ -4308,6 +4320,7 @@ function dashboardGetUserInfo(api, userIDs, timeoutMs = 4000) {
         reject(error);
         return;
       }
+      users = unwrapUserPayload(users);
       if (users !== undefined && users !== null && looksLikeUserPayload(users)) {
         settled = true;
         if (timeout) clearTimeout(timeout);
@@ -4399,8 +4412,8 @@ app.get(
         if (value && typeof value === "object") {
           return Object.entries(value).map(([id, row]) =>
             row && typeof row === "object"
-              ? { ...row, id: row.id ?? row.userID ?? row.userId ?? row.user_id ?? id,
-                  userID: row.userID ?? row.userId ?? row.user_id ?? id }
+              ? { ...row, id: row.id || row.userID || row.userId || row.user_id || id,
+                  userID: row.userID || row.userId || row.user_id || id }
               : id
           );
         }
