@@ -4410,12 +4410,22 @@ app.get(
       const participantValues = participantSources.flatMap(value => {
         if (Array.isArray(value)) return value;
         if (value && typeof value === "object") {
-          return Object.entries(value).map(([id, row]) =>
-            row && typeof row === "object"
-              ? { ...row, id: row.id || row.userID || row.userId || row.user_id || id,
-                  userID: row.userID || row.userId || row.user_id || id }
-              : id
-          );
+          return Object.entries(value).map(([id, row]) => {
+            if (row && typeof row === "object") {
+              return {
+                ...row,
+                id: row.id || row.userID || row.userId || row.user_id || id,
+                userID: row.userID || row.userId || row.user_id || id,
+              };
+            }
+            // Some FCA wrappers expose userInfo/nicknames as { userId: "Display Name" }
+            // rather than full user records. Preserve the string as the name instead
+            // of throwing it away while extracting the participant ID.
+            if (/^\d{6,32}$/.test(String(id)) && typeof row === "string" && row.trim()) {
+              return { id, userID: id, name: row.trim() };
+            }
+            return id;
+          });
         }
         return [];
       });
@@ -4434,6 +4444,19 @@ app.get(
         }
       }
 
+      // A few FCA-compatible wrappers keep names in a separate nicknames map,
+      // including entries for IDs whose participant row contains no profile fields.
+      if (info?.nicknames && typeof info.nicknames === "object") {
+        for (const [rawID, rawName] of Object.entries(info.nicknames)) {
+          const id = dashboardNormalizeMemberId(rawID);
+          const name = dashboardMemberDisplayName(rawName);
+          if (id && name) {
+            ids.add(id);
+            if (!names.has(id)) names.set(id, name);
+          }
+        }
+      }
+
       // getThreadInfo sometimes omits participant data. Fall back to the thread
       // list that also supplies the dashboard's known group list.
       if (!ids.size) {
@@ -4446,9 +4469,13 @@ app.get(
           const participants = Array.isArray(participantSource)
             ? participantSource
             : participantSource && typeof participantSource === "object"
-              ? Object.entries(participantSource).map(([id, value]) =>
-                  value && typeof value === "object" ? { id, ...value } : id
-                )
+              ? Object.entries(participantSource).map(([id, value]) => {
+                  if (value && typeof value === "object") return { ...value, id: value.id || value.userID || value.userId || id };
+                  if (/^\d{6,32}$/.test(String(id)) && typeof value === "string" && value.trim()) {
+                    return { id, userID: id, name: value.trim() };
+                  }
+                  return id;
+                })
               : [];
           for (const value of participants) {
             const id = dashboardNormalizeMemberId(value);
