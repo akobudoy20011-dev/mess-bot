@@ -3265,7 +3265,7 @@ async function removeFromGroup(
       }
     }
 
-    if (!admins.length || !/^\d{6,32}$/.test(botID)) {
+    if (!admins.length || !botID) {
       return {
         ok: false,
         errorCode: "ROLE_CHECK_INCOMPLETE",
