@@ -4371,7 +4371,7 @@ function dashboardMemberDisplayName(row) {
     if (
       !name ||
       /^\d{6,32}$/.test(name) ||
-      /^(facebook(?:\\s+user)?|messenger(?:\\s+user)?|unknown|unnamed|user)(?:\\s+\\d+)?$/i.test(name)
+      /^(facebook(?:\s+user)?|messenger(?:\s+user)?|unknown|unnamed|user)(?:\s+\\d+)?$/i.test(name)
     ) continue;
     return name;
   }
@@ -11361,7 +11361,7 @@ async function runBanatBurstQueue(threadID) {
 // to ECLIPSE. Ordinary messages such as "!hello" still trigger Jaiden mode;
 // recognized command names continue into the normal command router.
 function isRecognizedBangCommand(body) {
-  const match = String(body || "").trim().match(/^!([a-z0-9_-]+)(?:\\s|$)/i);
+  const match = String(body || "").trim().match(/^!([a-z0-9_-]+)(?:\s|$)/i);
   if (!match) return false;
 
   const command = match[1].toLowerCase();
