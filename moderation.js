@@ -3214,7 +3214,7 @@ async function removeFromGroup(
           : [];
       return [...new Set(rows.map(item =>
         String(item?.id ?? item?.userID ?? item?.userId ?? item ?? "").trim()
-      ).filter(id => Boolean(id) && id !== "[object Object]"]))];
+      ).filter(id => Boolean(id) && id !== "[object Object]"))];
     };
 
     let admins = normalizeAdminIDs(info?.adminIDs);
