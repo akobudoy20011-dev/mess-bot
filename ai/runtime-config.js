@@ -4,6 +4,7 @@ const crypto = require("node:crypto");
 const db = require("../db");
 
 const TABLE = "eclipse_ai_settings";
+// Cache provider settings for five minutes to avoid unnecessary Neon reads.
 const CACHE_TTL_MS = 5 * 60_000;
 const PROVIDERS = Object.freeze({
   groq: { model: "openai/gpt-oss-20b" },
