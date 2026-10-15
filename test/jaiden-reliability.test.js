@@ -18,7 +18,7 @@ test("dashboard Jaiden queue bypasses the generic coalescing Banat burst queue",
   const end = source.indexOf("\nfunction clearJaidenCooldownState", start);
   const body = source.slice(start, end);
   assert.ok(start >= 0 && end > start);
-  assert.match(body, /jaidenMessageQueue\\.enqueue\\(key/);
+  assert.match(body, /jaidenMessageQueue\.enqueue\(key/);
   assert.doesNotMatch(body, /acceptBanatBurstMessage\(threadKey, queued\)/);
   assert.match(source, /send:\s*async \(job\) =>/);
   assert.match(source, /job\.replyToMessageID/);
