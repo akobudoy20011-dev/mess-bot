@@ -5,7 +5,7 @@
 Set these variables on the **bot service** in Render:
 
 - `ECLIPSE_SETTINGS_ENCRYPTION_KEY`: a random 32-byte encryption key. Generate one locally with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Keep it only in Render's private environment settings; never commit it or paste it into the dashboard.
-- `NEON_API_KEY`, `NEON_PROJECT_ID`, and `NEON_ORG_ID` (optional): enable billed usage metrics from the Neon consumption API. The database health, size, connection, table, and record tools work without these variables when the database is reachable.
+- `NEON_API_KEY`, `NEON_PROJECT_ID`, and `NEON_ORG_ID` (optional): enable billed usage metrics from the Neon consumption API on supported plans (Launch, Scale, Agent, Business, or Enterprise). Neon may return HTTP 403 on the Free plan; the database health, size, connection, table, and record tools do not require these variables when the database is reachable.
 
 The database center and AI settings are served by the existing authenticated bot API and reuse `ECLIPSE_DASHBOARD_API_KEY`. API keys are encrypted with AES-256-GCM before storage in Neon. The encryption key is never sent to the browser. Provider keys are never returned by the settings API and are never written to browser storage.
 
