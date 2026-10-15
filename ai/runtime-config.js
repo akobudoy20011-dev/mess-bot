@@ -99,7 +99,12 @@ async function readStoredConfig() {
   await ensureTable();
   const result = await db.query("SELECT encrypted_config, updated_at FROM " + TABLE + " WHERE id = 1");
   if (!result.rows?.length) return null;
-  return decryptConfig(result.rows[0].encrypted_config);
+  try {
+    return decryptConfig(result.rows[0].encrypted_config);
+  } catch (error) {
+    error.code = "AI_SETTINGS_DECRYPTION_FAILED";
+    throw error;
+  }
 }
 
 async function getRuntimeAiConfig({ forceRefresh = false } = {}) {
@@ -113,6 +118,13 @@ async function getRuntimeAiConfig({ forceRefresh = false } = {}) {
     cachedConfig = stored;
     return stored ? { ...stored, configured: true } : { configured: false };
   } catch (error) {
+    if (error?.code === "AI_SETTINGS_DECRYPTION_FAILED") {
+      // Fail closed if the encryption key is missing, rotated, or ciphertext is damaged.
+      cachedAt = Date.now();
+      cachedExists = true;
+      cachedConfig = { enabled: false, activeProvider: "groq", providers: { groq: { apiKey: "", model: PROVIDERS.groq.model } } };
+      return { ...cachedConfig, configured: true, invalid: true };
+    }
     // Keep the last successfully decrypted settings if Neon becomes unavailable.
     // A saved dashboard "disabled" setting must not fall back to old env settings.
     if (cachedExists && cachedConfig) {
