@@ -18,7 +18,7 @@ test("dashboard Jaiden queue bypasses the generic coalescing Banat burst queue",
   const end = source.indexOf("\nfunction clearJaidenCooldownState", start);
   const body = source.slice(start, end);
   assert.ok(start >= 0 && end > start);
-  assert.match(body, /jaidenMessageQueue\.enqueue\(threadKey/);
+  assert.match(body, /jaidenMessageQueue\\.enqueue\\(key/);
   assert.doesNotMatch(body, /acceptBanatBurstMessage\(threadKey, queued\)/);
   assert.match(source, /send:\s*async \(job\) =>/);
   assert.match(source, /job\.replyToMessageID/);
@@ -28,6 +28,6 @@ test("Jaiden message queue has a finite cap and bounded processor retries", () =
   const source = fs.readFileSync(path.join(root, "jaiden-message-queue.js"), "utf8");
   assert.match(source, /maxQueuePerThread = Math\.max/);
   assert.match(source, /thrownRetries >= retryDelays\.length/);
-  assert.match(source, /Never retry blindly/);
+  assert.match(source, /A plain false is ambiguous and must not be retried/);
   assert.match(source, /state\.jobs\.push\(\{ job: \{ \.\.\.job \}/);
 });
