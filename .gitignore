@@ -3,3 +3,7 @@ cookies.json
 .env
 
 cookies.txt
+
+# Local language-model training data and generated weights
+local-lm/data/
+local-lm/artifacts/
