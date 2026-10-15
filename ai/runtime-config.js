@@ -4,7 +4,7 @@ const crypto = require("node:crypto");
 const db = require("../db");
 
 const TABLE = "eclipse_ai_settings";
-const CACHE_TTL_MS = 30_000;
+const CACHE_TTL_MS = 5 * 60_000;
 const PROVIDERS = Object.freeze({
   groq: { model: "openai/gpt-oss-20b" },
   openai: { model: "gpt-4o-mini" },
