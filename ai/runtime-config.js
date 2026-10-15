@@ -8,8 +8,8 @@ const CACHE_TTL_MS = 5 * 60_000;
 const PROVIDERS = Object.freeze({
   groq: { model: "openai/gpt-oss-20b" },
   openai: { model: "gpt-4o-mini" },
-  gemini: { model: "gemini-2.5-flash" },
-  anthropic: { model: "claude-3-5-haiku-latest" },
+  gemini: { model: "gemini-3.8-flash" },
+  anthropic: { model: "claude-haiku-4-5" },
 });
 
 let tablePromise = null;
