@@ -18,11 +18,11 @@ test("Banat Jaiden pool has 200 non-empty replies and renders optional placehold
     assert.equal(typeof template, "string");
     assert.ok(template.trim().length > 0);
     assert.doesNotMatch(template, /\bjaiden\b/i);
-    const rendered = pool.renderTargetTemplate(template, "Selected Member");
+    const rendered = pool.renderBanatJaidenTemplate(template, "Selected Member");
     assert.doesNotMatch(rendered, /\{\{target\}\}/);
     if (/\{\{target\}\}/.test(template)) assert.match(rendered, /Selected Member/);
   }
-  assert.equal(pool.renderTargetTemplate("Uy {{target}}, ano na?", "Selected Member"), "Uy Selected Member, ano na?");
+  assert.equal(pool.renderBanatJaidenTemplate("Uy {{target}}, ano na?", "Selected Member"), "Uy Selected Member, ano na?");
 });
 
 test("Banat Jaiden pool avoids repeats within a full cycle per group", () => {
@@ -38,7 +38,7 @@ test("Banat Jaiden pool avoids repeats within a full cycle per group", () => {
 
 test("forced Jaiden routing is connected to the Banat Jaiden pool", () => {
   const source = read("triggers.js");
-  assert.match(source, /require\("\.\/jaiden-separate-pool"\)/);
+  assert.match(source, /require\("\.\/banat-jaiden"\)/);
   assert.match(source, /if \(options\?\.forceJaidenTarget === true\)/);
   assert.match(source, /pickBanatJaidenReply\(\s*threadId/);
   const index = read("index.js");
