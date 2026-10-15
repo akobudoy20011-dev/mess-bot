@@ -113,13 +113,13 @@ async function getRuntimeAiConfig({ forceRefresh = false } = {}) {
     cachedConfig = stored;
     return stored ? { ...stored, configured: true } : { configured: false };
   } catch (error) {
-    // Do not flood logs when Neon is suspended or its network quota is exhausted.
-    if (Date.now() - cachedAt >= CACHE_TTL_MS) {
+    // Keep the last successfully decrypted settings if Neon becomes unavailable.
+    // A saved dashboard "disabled" setting must not fall back to old env settings.
+    if (cachedExists && cachedConfig) {
       cachedAt = Date.now();
-      cachedExists = false;
-      cachedConfig = null;
+      return { ...cachedConfig, configured: true, stale: true };
     }
-    if (cachedExists && cachedConfig) return { ...cachedConfig, configured: true, stale: true };
+    cachedAt = Date.now();
     return { configured: false, unavailable: true };
   }
 }
