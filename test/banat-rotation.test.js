@@ -17,8 +17,14 @@ test("one sender owns the first rotation window and other speakers are ignored",
     trackBanatRotation(thread, "A", { now: 1000, random: () => 0 }),
     { targetId: "A", isTarget: true, rotated: false, speakerCount: 1, intervalMs: ROTATION_INTERVAL_MS }
   );
-  const b = trackBanatRotation(thread, "B", { now: 2000, random: () => 0 });
-  const c = trackBanatRotation(thread, "C", { now: 3000, random: () => 0 });
+  const b = trackBanatRotation(thread, "B", {
+    now: 1000 + Math.floor(ROTATION_INTERVAL_MS / 4),
+    random: () => 0,
+  });
+  const c = trackBanatRotation(thread, "C", {
+    now: 1000 + Math.floor(ROTATION_INTERVAL_MS / 2),
+    random: () => 0,
+  });
   assert.equal(b.targetId, "A");
   assert.equal(b.isTarget, false);
   assert.equal(c.targetId, "A");
