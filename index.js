@@ -12022,7 +12022,7 @@ async function handleAutomaticBanatMessage({
     // Either public Banat pool should be able to react to ordinary group
     // messages. A saved dashboard target must not silently lock / or \\ to
     // one person while either public pool is enabled.
-    allowAnySpeaker: (roastEnabled || slashPoolEnabled) && !savedBanatTarget?.target_user_id,
+    allowAnySpeaker: roastEnabled || slashPoolEnabled,
   });
 
   // A saved dashboard target is exclusive only when both public pools are
