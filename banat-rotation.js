@@ -2,10 +2,11 @@
 
 // One active speaker per group for each five-second rotation window.
 // Speakers are learned from messages while a public Banat pool is enabled.
-const ROTATION_INTERVAL_MS = Math.max(
-  1000,
-  Number(process.env.ECLIPSE_BANAT_TARGET_ROTATION_MS || 5000)
-);
+const configuredRotationInterval = Number(process.env.ECLIPSE_BANAT_TARGET_ROTATION_MS || 5000);
+const ROTATION_INTERVAL_MS =
+  Number.isFinite(configuredRotationInterval) && configuredRotationInterval >= 1000
+    ? configuredRotationInterval
+    : 5000;
 const SPEAKER_TTL_MS = 60 * 60 * 1000;
 const MAX_THREADS = 1000;
 const MAX_SPEAKERS_PER_THREAD = 100;
