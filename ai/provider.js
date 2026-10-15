@@ -122,8 +122,8 @@ async function requestConfiguredProvider(provider, settings, messages, options =
   const defaults = {
     groq: { endpoint: GROQ_API_BASE_URL, model: DEFAULT_MODEL },
     openai: { endpoint: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" },
-    gemini: { endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: "gemini-2.5-flash" },
-    anthropic: { endpoint: "https://api.anthropic.com/v1/messages", model: "claude-3-5-haiku-latest" },
+    gemini: { endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: "gemini-3.8-flash" },
+    anthropic: { endpoint: "https://api.anthropic.com/v1/messages", model: "claude-haiku-4-5" },
   };
   const definition = defaults[provider];
   if (!definition) throw providerError("Unsupported AI provider.", 400, false);
