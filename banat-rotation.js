@@ -81,6 +81,17 @@ function trackBanatRotation(threadID, senderID, options = {}) {
   };
 }
 
+function markBanatRotationReply(threadID, targetID, now = Date.now()) {
+  const thread = String(threadID || "").trim();
+  const target = String(targetID || "").trim();
+  const state = states.get(thread);
+  if (!state || !target || state.targetId !== target) return false;
+  const timestamp = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+  state.targetStartedAt = timestamp;
+  state.lastActivityAt = timestamp;
+  return true;
+}
+
 function clearBanatRotation(threadID) {
   if (threadID == null) {
     states.clear();
@@ -92,5 +103,6 @@ function clearBanatRotation(threadID) {
 module.exports = {
   ROTATION_INTERVAL_MS,
   trackBanatRotation,
+  markBanatRotationReply,
   clearBanatRotation,
 };
