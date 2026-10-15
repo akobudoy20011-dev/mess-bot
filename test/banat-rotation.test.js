@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const {
   ROTATION_INTERVAL_MS,
   trackBanatRotation,
+  markBanatRotationReply,
   clearBanatRotation,
 } = require("../banat-rotation");
 
@@ -47,9 +48,10 @@ test("target rotates after five seconds to another known speaker and excludes th
   });
   assert.equal(b.targetId, "B");
   assert.equal(b.isTarget, true);
+  assert.equal(markBanatRotationReply(thread, "B", 1000 + ROTATION_INTERVAL_MS + 100), true);
 
   const next = trackBanatRotation(thread, "B", {
-    now: 1000 + ROTATION_INTERVAL_MS * 2,
+    now: 1000 + ROTATION_INTERVAL_MS + 100 + ROTATION_INTERVAL_MS,
     random: () => 0.99,
   });
   assert.equal(next.targetId, "C");
