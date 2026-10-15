@@ -30,12 +30,15 @@ test("target rotates after five seconds to another known speaker and excludes th
   const thread = "rotation-next-" + process.pid;
   clearBanatRotation(thread);
 
-  trackBanatRotation(thread, "A", { now: 1000, random: () => 0 });
-  trackBanatRotation(thread, "B", { now: 2000, random: () => 0 });
-  trackBanatRotation(thread, "C", { now: 3000, random: () => 0 });
+  const startedAt = 1000;
+  const secondAt = startedAt + Math.floor(ROTATION_INTERVAL_MS / 4);
+  const thirdAt = startedAt + Math.floor(ROTATION_INTERVAL_MS / 2);
+  trackBanatRotation(thread, "A", { now: startedAt, random: () => 0 });
+  trackBanatRotation(thread, "B", { now: secondAt, random: () => 0 });
+  trackBanatRotation(thread, "C", { now: thirdAt, random: () => 0 });
 
   const rotation = trackBanatRotation(thread, "A", {
-    now: 1000 + ROTATION_INTERVAL_MS,
+    now: startedAt + ROTATION_INTERVAL_MS,
     random: () => 0,
   });
   assert.equal(rotation.targetId, "B");
@@ -43,15 +46,15 @@ test("target rotates after five seconds to another known speaker and excludes th
   assert.equal(rotation.rotated, true);
 
   const b = trackBanatRotation(thread, "B", {
-    now: 1000 + ROTATION_INTERVAL_MS + 100,
+    now: startedAt + ROTATION_INTERVAL_MS + 100,
     random: () => 0,
   });
   assert.equal(b.targetId, "B");
   assert.equal(b.isTarget, true);
-  assert.equal(markBanatRotationReply(thread, "B", 1000 + ROTATION_INTERVAL_MS + 100), true);
+  assert.equal(markBanatRotationReply(thread, "B", startedAt + ROTATION_INTERVAL_MS + 100), true);
 
   const next = trackBanatRotation(thread, "B", {
-    now: 1000 + ROTATION_INTERVAL_MS + 100 + ROTATION_INTERVAL_MS,
+    now: startedAt + ROTATION_INTERVAL_MS + 100 + ROTATION_INTERVAL_MS,
     random: () => 0.99,
   });
   assert.equal(next.targetId, "C");
