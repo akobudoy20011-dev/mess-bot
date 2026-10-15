@@ -6,8 +6,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 
-test("dedicated Jaiden pool contains exactly 200 separate replies", () => {
-  const pool = require("../jaiden-separate-pool");
+test("Banat Jaiden pool contains 200 non-empty replies", () => {
+  const pool = require("../banat-jaiden");
   assert.equal(pool.TEMPLATES.length, 200);
   assert.ok(pool.TEMPLATES.every((line) => typeof line === "string" && line.trim().length > 0));
 });
