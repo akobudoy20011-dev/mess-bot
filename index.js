@@ -8437,6 +8437,7 @@ async function handleMessage(
         settings.bot_enabled !== false &&
         (settings.roast_enabled === true || settings.slash_pool_enabled === true);
       setBanatConversationMode(threadId, anyBanatEnabled, senderId);
+      if (!anyBanatEnabled) clearBanatRotation(threadID);
 
       // A queued reply from the mode being switched off must not leak into
       // the other mode. The next incoming message will use whichever mode
