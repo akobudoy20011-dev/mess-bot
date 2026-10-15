@@ -70,7 +70,7 @@ function defaultConfigFromEnvironment() {
     providers: {
       groq: {
         apiKey: String(process.env.GROQ_API_KEY || "").trim(),
-        model: String(process.env.AI_MODEL || "").trim() || PROVIDERS.groq.model,
+        model: (() => { const configured = String(process.env.AI_MODEL || "").trim().replace(/^models\\//, ""); return !configured || /^gemini(?:[-_]|$)/i.test(configured) ? PROVIDERS.groq.model : configured; })(),
       },
       openai: { apiKey: "", model: PROVIDERS.openai.model },
       gemini: { apiKey: "", model: PROVIDERS.gemini.model },
