@@ -6,13 +6,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
-const pool = require("../jaiden-target-pool");
+const pool = require("../banat-jaiden");
 
 function read(file) {
   return fs.readFileSync(path.join(root, file), "utf8");
 }
 
-test("dedicated Jaiden pool has 200 non-empty replies and renders optional placeholders", () => {
+test("Banat Jaiden pool has 200 non-empty replies and renders optional placeholders", () => {
   assert.equal(pool.TEMPLATES.length, 200);
   for (const template of pool.TEMPLATES) {
     assert.equal(typeof template, "string");
@@ -25,22 +25,22 @@ test("dedicated Jaiden pool has 200 non-empty replies and renders optional place
   assert.equal(pool.renderTargetTemplate("Uy {{target}}, ano na?", "Selected Member"), "Uy Selected Member, ano na?");
 });
 
-test("Jaiden target pool avoids repeats within a full cycle per group", () => {
-  const threadID = "jaiden-target-pool-test";
-  pool.clearJaidenTargetPool(threadID);
+test("Banat Jaiden pool avoids repeats within a full cycle per group", () => {
+  const threadID = "banat-jaiden-test";
+  pool.clearBanatJaidenPool(threadID);
   const replies = [];
   for (let i = 0; i < pool.TEMPLATES.length; i++) {
-    replies.push(pool.pickJaidenTargetReply(threadID, "Selected Member", { random: () => 0.37 }));
+    replies.push(pool.pickBanatJaidenReply(threadID, "Selected Member", { random: () => 0.37 }));
   }
   assert.equal(new Set(replies).size, pool.TEMPLATES.length);
-  pool.clearJaidenTargetPool(threadID);
+  pool.clearBanatJaidenPool(threadID);
 });
 
-test("forced Jaiden routing is connected to the dedicated separate pool", () => {
+test("forced Jaiden routing is connected to the Banat Jaiden pool", () => {
   const source = read("triggers.js");
   assert.match(source, /require\("\.\/jaiden-separate-pool"\)/);
   assert.match(source, /if \(options\?\.forceJaidenTarget === true\)/);
-  assert.match(source, /pickJaidenSeparateReply\(\s*threadId/);
+  assert.match(source, /pickBanatJaidenReply\(\s*threadId/);
   const index = read("index.js");
   assert.match(index, /resolveTargetName\(api, threadID, dashboardTargetId/);
   assert.match(index, /savedName: savedBanatTarget\?\.target_name/);
@@ -49,18 +49,18 @@ test("forced Jaiden routing is connected to the dedicated separate pool", () => 
 });
 
 test("Jaiden rotation survives a process-module reload", () => {
-  const modulePath = require.resolve("../jaiden-target-pool");
+  const modulePath = require.resolve("../banat-jaiden");
   const threadID = "jaiden-reload-test-" + process.pid;
   let currentPool = require(modulePath);
-  currentPool.clearJaidenTargetPool(threadID);
-  const first = currentPool.pickJaidenTargetReply(threadID, "Reload Target", { random: () => 0.37 });
+  currentPool.clearBanatJaidenPool(threadID);
+  const first = currentPool.pickBanatJaidenReply(threadID, "Reload Target", { random: () => 0.37 });
   delete require.cache[modulePath];
   currentPool = require(modulePath);
-  const second = currentPool.pickJaidenTargetReply(threadID, "Reload Target", { random: () => 0.37 });
+  const second = currentPool.pickBanatJaidenReply(threadID, "Reload Target", { random: () => 0.37 });
   assert.notEqual(first, second);
   assert.ok(currentPool.TEMPLATES.includes(first));
   assert.ok(currentPool.TEMPLATES.includes(second));
-  currentPool.clearJaidenTargetPool(threadID);
+  currentPool.clearBanatJaidenPool(threadID);
   delete require.cache[modulePath];
 });
 
