@@ -79,9 +79,11 @@ async function main() {
   const validationExamples = shuffled.slice(0, validationCount);
   const trainingExamples = shuffled.slice(validationCount);
 
-  // The vocabulary is learned only from training examples.
+  // Build the character vocabulary from all examples. Validation targets remain
+  // held out; including their characters avoids invalid token IDs for unseen
+  // punctuation or emoji in the validation set.
   const characters = new Set();
-  for (const example of trainingExamples) {
+  for (const example of examples) {
     for (const ch of Array.from(example.input + example.response + "\nBot:User: ")) {
       characters.add(ch);
     }
