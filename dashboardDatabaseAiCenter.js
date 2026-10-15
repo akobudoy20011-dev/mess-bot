@@ -165,6 +165,9 @@ async function recordUsageSnapshot(diagnostics) {
     await db.query("DELETE FROM dashboard_monitoring.table_snapshots WHERE captured_at < NOW() - INTERVAL '30 days'");
     lastSnapshotAt = Date.now();
   })().catch(error => {
+    // Back off even on permission/schema errors so opening the dashboard cannot
+    // trigger repeated failed snapshot writes.
+    lastSnapshotAt = Date.now();
     console.warn("[DATABASE MONITOR] Could not record usage snapshot:", publicError(error));
   }).finally(() => { snapshotInFlight = null; });
   return snapshotInFlight;
