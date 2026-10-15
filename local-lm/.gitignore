@@ -1,0 +1,6 @@
+data/
+model/
+checkpoints/
+*.weights
+*.bin
+*.safetensors
