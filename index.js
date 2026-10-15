@@ -176,7 +176,7 @@ const {
   clearBanatConversationTarget,
 } = require("./triggers");
 
-const { trackBanatRotation, clearBanatRotation } = require("./banat-rotation");
+const { trackBanatRotation, markBanatRotationReply, clearBanatRotation } = require("./banat-rotation");
 
 // ============================================================
 // HUMAN / BANAT MODULES
@@ -11817,6 +11817,9 @@ async function runBanatBurstQueue(threadID) {
 
     if (sent) {
       state.lastSentAt = Date.now();
+      if (job.rotationTarget === true) {
+        markBanatRotationReply(key, job.senderId, state.lastSentAt);
+      }
     }
 
     console.log(
@@ -12176,6 +12179,7 @@ async function handleAutomaticBanatMessage({
         attachMeme: banatMemeEnabled,
         linkUrl: banatLinkEnabled ? banatProfileUrl : null,
         incomingText: body, senderId, canSwitchTarget: true,
+        rotationTarget: publicRotationMode,
         typingEnabled: jaidenModeActive ? savedBanatTarget?.jaiden_typing_enabled !== false : true,
       };
       const accepted = jaidenModeActive
@@ -12281,6 +12285,7 @@ async function handleAutomaticBanatMessage({
         linkUrl: null,
         incomingText: body,
         senderId,
+        rotationTarget: publicRotationMode,
         canSwitchTarget: Boolean(target.canSwitchTarget),
         targetReason: target.reason,
         topicOverlap: Number(target.topicOverlap || 0),
