@@ -364,15 +364,16 @@ function sendBanatReplyWithTyping(
                       }
                     };
 
+                    const reactionEmoji = String(dependencies.reactionEmoji || "😆");
                     if (typeof api?.setMessageReaction === "function") {
                       api.setMessageReaction(
-                        "😆",
+                        reactionEmoji,
                         String(sentMessageID),
                         reactionCallback
                       );
                     } else if (typeof api?.setMessageReactionMqtt === "function") {
                       api.setMessageReactionMqtt(
-                        "😆",
+                        reactionEmoji,
                         String(sentMessageID),
                         reactionCallback
                       );
