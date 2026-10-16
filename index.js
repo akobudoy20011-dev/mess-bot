@@ -12561,6 +12561,7 @@ function sendBanatReplyWithTyping(
       getRandomMemePath,
       skipTyping: options.skipTyping === true,
       returnSendOutcome: options.returnSendOutcome === true,
+      reactionEmoji: dashboardReactionConfig.reaction,
     }
   );
 }
