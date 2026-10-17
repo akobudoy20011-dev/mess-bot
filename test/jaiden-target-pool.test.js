@@ -14,6 +14,9 @@ function read(file) {
 
 test("Banat Jaiden pool has 1,200 non-empty replies and renders optional placeholders", () => {
   assert.equal(pool.TEMPLATES.length, 1200);
+  assert.equal(new Set(pool.TEMPLATES.map((line) =>
+    line.toLowerCase().normalize("NFKC").replace(/\\s+/g, " ").trim()
+  )).size, pool.TEMPLATES.length, "the pool must not contain duplicate normalized lines");
   for (const template of pool.TEMPLATES) {
     assert.equal(typeof template, "string");
     assert.ok(template.trim().length > 0);
@@ -33,6 +36,8 @@ test("Banat Jaiden pool avoids repeats within a full cycle per group", () => {
     replies.push(pool.pickBanatJaidenReply(threadID, "Selected Member", { random: () => 0.37 }));
   }
   assert.equal(new Set(replies).size, pool.TEMPLATES.length);
+  const afterRefill = pool.pickBanatJaidenReply(threadID, "Selected Member");
+  assert.notEqual(afterRefill, replies[replies.length - 1], "a new cycle must not repeat its boundary item");
   pool.clearBanatJaidenPool(threadID);
 });
 
