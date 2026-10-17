@@ -96,10 +96,10 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     if (manager) return Promise.resolve(manager);
     if (initPromise) return initPromise;
     initPromise = (async () => {
-      await ensureAccountState();
       if (!process.env.MULTI_ACCOUNT_ENCRYPTION_KEY) {
         throw new Error("Set MULTI_ACCOUNT_ENCRYPTION_KEY to enable multi-account sessions.");
       }
+      await ensureAccountState();
       store = new MultiAccountSessionStore({ pool });
       await store.init();
       manager = new MultiAccountManager({
