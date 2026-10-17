@@ -84,3 +84,33 @@ test("rejected session is marked for re-authentication without infinite retry", 
   assert.equal(manager.runtimes.get("x").retryTimer, null);
   await manager.shutdown();
 });
+
+test("account settings validate values and persist independently", async () => {
+  const records = new Map([
+    ["a", { id: "a", label: "A", enabled: true }],
+    ["b", { id: "b", label: "B", enabled: true }],
+  ]);
+  const configs = new Map([["a", {}], ["b", {}]]);
+  const store = {
+    async get(id) { return records.get(id) || null; },
+    async getConfig(id) { return { ...(configs.get(id) || {}) }; },
+    async setConfig(id, config) { configs.set(id, { ...config }); },
+  };
+  const manager = new MultiAccountManager({
+    store,
+    connector: async () => { throw new Error("not used"); },
+    onMessage: async () => {},
+    logger: { error() {}, warn() {} },
+  });
+
+  await manager.setConfig("a", { automationEnabled: false, trafficLimitPerMinute: 12 });
+  assert.deepEqual((await manager.getConfig("a")).config, {
+    automationEnabled: false,
+    trafficLimitPerMinute: 12,
+  });
+  assert.deepEqual((await manager.getConfig("b")).config, {});
+  await assert.rejects(manager.setConfig("a", { trafficLimitPerMinute: 121 }), /1 and 120/);
+  await assert.rejects(manager.setConfig("a", { antiSpamEnabled: "false" }), /must be boolean/);
+  await assert.rejects(manager.setConfig("missing", { automationEnabled: true }), /not found/i);
+  await manager.shutdown();
+});
