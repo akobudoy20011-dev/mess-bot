@@ -81,6 +81,11 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
     }
 
     const config = await getConfig(accountId);
+    const groupState = await pool.query(
+      "SELECT settings FROM eclipse_account_group_state WHERE account_id = $1 AND thread_id = $2",
+      [String(accountId), threadID]
+    );
+    const groupSettings = groupState.rows?.[0]?.settings || {};
     const ownID = String(api?.getCurrentUserID?.() || "");
     if (senderID === ownID) return false;
     const banned = await pool.query(
@@ -144,7 +149,7 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
       }
     }
 
-    if (config.automationEnabled !== true || !body || isAdmin) return false;
+    if (config.automationEnabled !== true || groupSettings.automationEnabled === false || !body || isAdmin) return false;
     const lines = Array.isArray(config.banatLines)
       ? config.banatLines.map(line => String(line || "").trim()).filter(Boolean).slice(0, MAX_LINES)
       : [];
