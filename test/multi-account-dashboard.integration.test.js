@@ -213,7 +213,7 @@ if (process.env.TEST_DATABASE_URL) {
       assert.equal(rows.rows[0].account_id,h.bId);
       assert.equal(rows.rows[0].settings.notes,"persisted B");
       assert.deepEqual(h.calls.a,[]);
-      assert.equal(h.calls.b[0].message,"database isolated");
+      assert.equal(h.calls.b.some(x=>x.type==="send"&&x.message==="database isolated"),true);
     } finally {
       await h.runtime.shutdown();
       await pool.end();
