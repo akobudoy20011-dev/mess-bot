@@ -95,10 +95,13 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
     return threadId;
   }
 
-  function ownerTokenMatches(candidate) {
-    const expected = String(process.env.DASHBOARD_OWNER_TOKEN || "");
+  function ownerPasswordMatches(candidate) {
+    // Use a dedicated dashboard secret. A 6+ character password/PIN is supported;
+    // keep this endpoint behind dashboard auth and the existing rate limiter.
+    // DASHBOARD_OWNER_TOKEN remains a migration fallback for existing deployments.
+    const expected = String(process.env.DASHBOARD_OWNER_PASSWORD || process.env.DASHBOARD_OWNER_TOKEN || "");
     const supplied = String(candidate || "");
-    if (expected.length < 32 || supplied.length !== expected.length) return false;
+    if (expected.length < 6 || supplied.length !== expected.length) return false;
     try {
       const crypto = require("node:crypto");
       return crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
@@ -111,7 +114,7 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
       const threadId=validGroup(req,res); if(!threadId)return;
       const actor=actorId(req) || "owner-token";
       const { isOwner } = require("./permissions");
-      if(!ownerTokenMatches(req.body?.owner_token) && (!actorId(req) || !isOwner(actor))) return res.status(403).json({ok:false,code:"OWNER_REQUIRED",error:"Set DASHBOARD_OWNER_TOKEN in Render and enter it to authorize permanent-admin changes."});
+      if(!ownerPasswordMatches(req.body?.owner_password ?? req.body?.owner_token) && (!actorId(req) || !isOwner(actor))) return res.status(403).json({ok:false,code:"OWNER_REQUIRED",error:"Set DASHBOARD_OWNER_PASSWORD in Render (at least 6 characters) and enter it to authorize trusted-admin changes."});
       const userId=String(req.body?.user_id ?? req.body?.userId ?? "").trim();
       if(!/^\d{6,20}$/.test(userId)) return res.status(400).json({ok:false,error:"Enter a valid numeric Messenger member ID."});
       if(isOwner(userId)) return res.status(409).json({ok:false,error:"This ID is already an original owner."});
