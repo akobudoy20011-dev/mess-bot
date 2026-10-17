@@ -308,6 +308,36 @@ class MultiAccountManager extends EventEmitter {
     return this.runtimes.get(accountId)?.api || null;
   }
 
+  // All Bot B mutations are explicitly bound to the supplied account API.
+  // These helpers intentionally never consult the legacy/global Messenger API.
+  _callAccountApi(accountId, method, ...args) {
+    const api = this.getApi(String(accountId));
+    if (!api) return Promise.reject(Object.assign(new Error("This account is not connected."), { code: "ACCOUNT_NOT_CONNECTED" }));
+    if (typeof api[method] !== "function") return Promise.reject(Object.assign(new Error("This account connector does not support " + method + "."), { code: "ACCOUNT_API_UNSUPPORTED" }));
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const callback = (error, value) => {
+        if (settled) return;
+        settled = true;
+        if (error) reject(error); else resolve(value);
+      };
+      try { api[method](...args, callback); }
+      catch (error) { reject(error); }
+    });
+  }
+
+  async sendMessage(accountId, api, message, threadID) {
+    const bound = this.getApi(String(accountId));
+    if (!bound || bound !== api) throw Object.assign(new Error("Account API binding changed; refusing to send."), { code: "ACCOUNT_NOT_CONNECTED" });
+    return this._callAccountApi(String(accountId), "sendMessage", message, String(threadID));
+  }
+
+  async removeMember(accountId, api, userID, threadID) {
+    const bound = this.getApi(String(accountId));
+    if (!bound || bound !== api) throw Object.assign(new Error("Account API binding changed; refusing member removal."), { code: "ACCOUNT_NOT_CONNECTED" });
+    return this._callAccountApi(String(accountId), "removeUserFromGroup", String(userID), String(threadID));
+  }
+
   async shutdown() {
     this.stopping = true;
     await Promise.all([...this.runtimes.values()].map(async (runtime) => {
