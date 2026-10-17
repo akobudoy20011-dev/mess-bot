@@ -171,6 +171,37 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     }
   });
 
+  app.get("/api/dashboard/accounts/:id/threads", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    const accountId = String(req.params.id || "");
+    const api = active.getApi(accountId);
+    if (!api) return res.status(409).json({ ok: false, error: "This account is not connected.", code: "ACCOUNT_NOT_CONNECTED" });
+    if (typeof api.getThreadList !== "function") {
+      return res.status(503).json({ ok: false, error: "This account connector does not support listing threads." });
+    }
+    try {
+      const threads = await new Promise((resolve, reject) => {
+        api.getThreadList(50, null, [], (error, result) => {
+          if (error) reject(error);
+          else resolve(Array.isArray(result) ? result : []);
+        });
+      });
+      res.json({
+        ok: true,
+        accountId,
+        threads: threads.map((thread) => ({
+          threadID: String(thread.threadID || thread.threadKey?.threadFbId || ""),
+          name: String(thread.name || thread.snippet || "Unnamed conversation").slice(0, 160),
+          isGroup: Boolean(thread.isGroup),
+          timestamp: Number(thread.timestamp || 0) || null,
+        })).filter((thread) => thread.threadID),
+      });
+    } catch (error) {
+      res.status(502).json({ ok: false, error: safeError(error), code: "ACCOUNT_THREADS_FAILED" });
+    }
+  });
+
   app.delete("/api/dashboard/accounts/:id", auth, async (req, res) => {
     const active = await getManager(res);
     if (!active) return;
