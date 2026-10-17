@@ -3660,6 +3660,7 @@ const multiAccountRuntime = registerMultiAccountDashboard({
     // Intentionally fail closed: no Bot A handler, DB state, admin checks,
     // moderation jobs, or nickname jobs are touched by Bot B inbound events.
     void event;
+    return false; // manager must not count safety-dropped events as handled
   },
   logger: console,
 });
