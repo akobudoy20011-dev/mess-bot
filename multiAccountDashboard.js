@@ -831,6 +831,10 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       await pool.query("DELETE FROM eclipse_account_group_state WHERE account_id = $1", [accountId]);
       await pool.query("DELETE FROM eclipse_account_analytics WHERE account_id = $1", [accountId]);
       await pool.query("DELETE FROM eclipse_account_jobs WHERE account_id = $1", [accountId]);
+      await pool.query("DELETE FROM eclipse_account_bans WHERE account_id = $1", [accountId]);
+      await pool.query("DELETE FROM eclipse_account_temp_admins WHERE account_id = $1", [accountId]);
+      for (const key of liveChats.keys()) if (key.startsWith(accountId + ":")) liveChats.delete(key);
+      for (const key of liveChatOpen) if (key.startsWith(accountId + ":")) liveChatOpen.delete(key);
       res.json({ ok: true, account });
     } catch (error) {
       res.status(400).json({ ok: false, error: safeError(error) });
