@@ -92,7 +92,7 @@ class MultiAccountManager extends EventEmitter {
 
     if (!runtime) {
       runtime = { id: accountId, api: null, close: null, connecting: false,
-        attempts: 0, retryTimer: null, generation: 0, connectPromise: null, pendingEvents: [] };
+        attempts: 0, retryTimer: null, generation: 0, connectPromise: null, pendingEvents: [], startedAt: null, eventsReceived: 0, messagesHandled: 0, handlerErrors: 0, lastEventAt: null, lastError: null };
       this.runtimes.set(accountId, runtime);
     }
 
@@ -117,8 +117,11 @@ class MultiAccountManager extends EventEmitter {
               if (runtime.pendingEvents.length < 100) runtime.pendingEvents.push(event);
               return;
             }
+            runtime.eventsReceived++;
+            runtime.lastEventAt = new Date().toISOString();
             Promise.resolve(this.onMessage({ accountId, account: record, api: runtime.api, event }))
-              .catch((error) => this.logger.error?.("[MULTI-ACCOUNT] Message handler failed:", error?.message || error));
+              .then(() => { runtime.messagesHandled++; })
+              .catch((error) => { runtime.handlerErrors++; runtime.lastError = String(error?.message || error).slice(0, 240); this.logger.error?.("[MULTI-ACCOUNT] Message handler failed:", error?.message || error); });
           },
           onState: (state, error) => this._handleState(accountId, generation, state, error),
         });
@@ -130,12 +133,17 @@ class MultiAccountManager extends EventEmitter {
         runtime.api = connected.api;
         runtime.close = typeof connected.close === "function" ? connected.close : null;
         runtime.attempts = 0;
+        runtime.startedAt = Date.now();
+        runtime.lastError = null;
         runtime.connecting = false;
         const queuedEvents = runtime.pendingEvents || [];
         runtime.pendingEvents = [];
         for (const event of queuedEvents) {
+          runtime.eventsReceived++;
+          runtime.lastEventAt = new Date().toISOString();
           Promise.resolve(this.onMessage({ accountId, account: record, api: runtime.api, event }))
-            .catch((error) => this.logger.error?.("[MULTI-ACCOUNT] Buffered message handler failed:", error?.message || error));
+            .then(() => { runtime.messagesHandled++; })
+            .catch((error) => { runtime.handlerErrors++; runtime.lastError = String(error?.message || error).slice(0, 240); this.logger.error?.("[MULTI-ACCOUNT] Buffered message handler failed:", error?.message || error); });
         }
         await this.store.setStatus?.(accountId, "connected");
         this.emit("account", { id: accountId, status: "connected" });
@@ -144,6 +152,7 @@ class MultiAccountManager extends EventEmitter {
         runtime.connecting = false;
         const needsReauth = error?.code === "SESSION_REJECTED" || error?.code === "SESSION_MISSING";
         await this.store.setStatus?.(accountId, needsReauth ? "needs_reauth" : "error");
+        runtime.lastError = String(error?.message || error).slice(0, 240);
         this.emit("account", { id: accountId, status: needsReauth ? "needs_reauth" : "error", error: error?.message });
         if (!needsReauth && !this.stopping) this._scheduleReconnect(accountId, runtime);
         throw error;
@@ -238,11 +247,14 @@ class MultiAccountManager extends EventEmitter {
       connected: Boolean(runtime?.api),
       connecting: Boolean(runtime?.connecting),
       reconnectScheduled: Boolean(runtime?.retryTimer),
-      // Per-account message totals are intentionally omitted until the message
-      // handler emits account-scoped counters. Do not present shared process
-      // metrics as if they belonged to this account.
-      telemetryScope: "connection-only",
-      metricsAvailable: false,
+      telemetryScope: "account-event-handler",
+      metricsAvailable: true,
+      eventsReceived: runtime?.eventsReceived || 0,
+      messagesHandled: runtime?.messagesHandled || 0,
+      handlerErrors: runtime?.handlerErrors || 0,
+      lastEventAt: runtime?.lastEventAt || null,
+      uptimeSeconds: runtime?.startedAt && runtime.api ? Math.floor((Date.now() - runtime.startedAt) / 1000) : 0,
+      lastError: runtime?.lastError || null,
       createdAt: record.createdAt || null,
     };
   }
