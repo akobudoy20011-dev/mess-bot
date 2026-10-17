@@ -42,18 +42,24 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
     const id = String(accountId);
     const now = Date.now();
     const previous = lastSendAt.get(id) || 0;
-    if (now - previous < 1000) throw Object.assign(new Error("Bot B send pacing is active; retry shortly."), { code: "ACCOUNT_SEND_RATE_LIMITED" });
+    if (now - previous < 1000) return false;
     const cap = Number.isInteger(Number(config.trafficLimitPerMinute)) ? Math.max(1, Math.min(120, Number(config.trafficLimitPerMinute))) : 30;
     const prior = (sendWindows.get(id) || []).filter(at => now - at < 60000);
-    if (prior.length >= cap) throw Object.assign(new Error("Bot B account traffic limit reached for this minute."), { code: "ACCOUNT_SEND_RATE_LIMITED" });
+    if (prior.length >= cap) return false;
     prior.push(now);
     sendWindows.set(id, prior);
     lastSendAt.set(id, now);
     if (typeof manager?.sendMessage === "function") {
-      await manager.sendMessage(accountId, api, text, threadID);
+      try {
+        await manager.sendMessage(accountId, api, text, threadID);
+      } catch (error) {
+        if (error?.code === "ACCOUNT_SEND_RATE_LIMITED") return false;
+        throw error;
+      }
     } else {
       await new Promise((resolve, reject) => api.sendMessage(text, threadID, error => error ? reject(error) : resolve()));
     }
+    return true;
   }
 
   async function handle({ accountId, account, api, event }) {
