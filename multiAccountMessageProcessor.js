@@ -27,16 +27,31 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
     return next;
   }
 
+  async function markHandled(accountId) {
+    await pool.query(
+      "INSERT INTO eclipse_account_analytics (account_id, events_received, messages_handled, handler_errors, last_event_at) VALUES ($1, 0, 1, 0, NOW()) ON CONFLICT (account_id) DO UPDATE SET messages_handled = eclipse_account_analytics.messages_handled + 1, updated_at = NOW()",
+      [String(accountId)]
+    );
+    return true;
+  }
+
   async function send(api, text, threadID) {
     if (!api || typeof api.sendMessage !== "function") throw new Error("Account sendMessage is unavailable.");
     await new Promise((resolve, reject) => api.sendMessage(text, threadID, error => error ? reject(error) : resolve()));
   }
 
   async function handle({ accountId, account, api, event }) {
+    if (!event) return false;
+    try {
+      await pool.query(
+        "INSERT INTO eclipse_account_analytics (account_id, events_received, messages_handled, handler_errors, last_event_at) VALUES ($1, 1, 0, 0, NOW()) ON CONFLICT (account_id) DO UPDATE SET events_received = eclipse_account_analytics.events_received + 1, last_event_at = NOW(), updated_at = NOW()",
+        [String(accountId)]
+      );
+    } catch (error) { logger.warn?.("[BOT-B] Could not persist event telemetry:", error?.message || error); }
     const threadID = String(event?.threadID || event?.threadId || "");
     const senderID = String(event?.senderID || event?.senderId || "");
     const body = String(event?.body || "").trim().slice(0, 5000);
-    if (!threadID || !senderID || !event || !["message", "message_reply"].includes(event.type)) return false;
+    if (!threadID || !senderID || !["message", "message_reply"].includes(event.type)) return false;
 
     const messageID = String(event.messageID || event.messageId || "");
     const dedupeKey = String(accountId) + ":" + messageID;
@@ -52,6 +67,11 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
     const config = await getConfig(accountId);
     const ownID = String(api?.getCurrentUserID?.() || "");
     if (senderID === ownID) return false;
+    const banned = await pool.query(
+      "SELECT 1 FROM eclipse_account_bans WHERE account_id = $1 AND thread_id = $2 AND user_id = $3 LIMIT 1",
+      [String(accountId), threadID, senderID]
+    );
+    if (banned.rows?.length) return false;
 
     const adminIds = Array.isArray(config.adminUserIds)
       ? config.adminUserIds.map(String).filter(id => /^\\d{6,20}$/.test(id))
@@ -73,7 +93,7 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
       } else {
         await send(api, "Commands: /eclipse status, /eclipse automation on|off, /eclipse admins list", threadID);
       }
-      return true;
+      return markHandled(accountId);
     }
 
     if (config.antiSpamEnabled === true && body) {
@@ -88,7 +108,7 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
       }
       if (current.length > MAX_MESSAGES && !isAdmin) {
         logger.warn?.("[BOT-B ANTI-SPAM] Account " + accountId + " exceeded per-sender threshold in " + threadID);
-        return true;
+        return markHandled(accountId);
       }
     }
 
@@ -99,7 +119,7 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
     if (!lines.length) return false;
     const line = lines[Math.floor(Math.random() * lines.length)].slice(0, 1500);
     await send(api, line, threadID);
-    return true;
+    return markHandled(accountId);
   }
 
   return { handle, getConfig, setConfig };
