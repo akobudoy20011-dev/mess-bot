@@ -1604,6 +1604,14 @@ async function trafficProcessQueue() {
       if (!decision.ok) {
         trafficSendQueue.shift();
 
+        if (decision.reason === "account_limit") {
+          // Avoid head-of-line blocking: another account may still be under
+          // its own limit, so let it use the shared queue while this one waits.
+          trafficSendQueue.push(job);
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          continue;
+        }
+
         if (decision.reason === "duplicate") {
           trafficTotalSuppressed++;
           if (typeof job.callback === "function") {
