@@ -119,6 +119,9 @@ test("account routes isolate group discovery, broadcast, nickname, moderation, a
     await h.invoke("PUT","/api/dashboard/accounts/:id/settings",{params:{id:h.bId},body:{settings:{moderationEnabled:true,adminUserIds:["333333"],automationEnabled:false,banatLines:["B only"]}}});
     await h.invoke("POST","/api/dashboard/accounts/:id/nickname-jobs",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",nickname:"Scoped"}});
     assert.equal(h.calls.b.some(x=>x.type==="nickname"&&x.nickname==="Scoped"),true);
+    const scheduled=await h.invoke("POST","/api/dashboard/accounts/:id/nickname-jobs",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",nickname:"Later",scheduledAt:new Date(Date.now()+60000).toISOString()}});
+    assert.equal(scheduled.statusCode,202);
+    assert.equal(scheduled.payload.scheduled,true);
     assert.equal(h.calls.a.length,0);
 
     const ban=await h.invoke("POST","/api/dashboard/accounts/:id/moderation/ban",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",reason:"test"}});
