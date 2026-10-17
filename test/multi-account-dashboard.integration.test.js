@@ -51,10 +51,13 @@ function createHarness() {
       if (q.startsWith("INSERT INTO eclipse_account_analytics")) return {rows:[]};
       if (q.startsWith("SELECT events_received")) return {rows:[]};
       if (q.startsWith("INSERT INTO eclipse_account_jobs")) {
-        const row={job_id:jobs.length+1,account_id:params[0],thread_id:params[1],target_user_id:params[2],action:"nickname",status:params[4]||"running",payload:params[3]?JSON.parse(params[3]):{},scheduled_at:params[4]||null,attempts:0};
+        const scheduled = q.includes("'pending'") && q.includes("scheduled_at");
+        const row={job_id:jobs.length+1,account_id:params[0],thread_id:params[1],target_user_id:params[2],action:"nickname",status:scheduled?"pending":"running",payload:params[3]?JSON.parse(params[3]):{},scheduled_at:scheduled?params[4]:null,attempts:0};
         jobs.push(row); return {rows:[{job_id:row.job_id,status:row.status,scheduled_at:row.scheduled_at}]};
       }
-      if (q.startsWith("SELECT job_id, thread_id, target_user_id, action, status, detail, created_at FROM eclipse_account_jobs")) return {rows:jobs.filter(j=>j.account_id===params[0]).map(j=>({...j,created_at:new Date().toISOString()}))};
+      if (q.startsWith("SELECT job_id, thread_id, target_user_id, action, status, detail, payload, scheduled_at, attempts, created_at, updated_at FROM eclipse_account_jobs")) return {rows:jobs.filter(j=>j.account_id===params[0]).map(j=>({...j,created_at:new Date().toISOString()}))};
+      if (q.startsWith("UPDATE eclipse_account_jobs SET status = 'completed'")) { const j=jobs.find(x=>x.job_id===params[0]); if(j){j.status="completed";j.detail=params[1];} return {rows:[]}; }
+      if (q.startsWith("UPDATE eclipse_account_jobs SET status = 'failed'")) { const j=jobs.find(x=>x.job_id===params[0]); if(j){j.status="failed";j.detail=params[1];} return {rows:[]}; }
       if (q.startsWith("UPDATE eclipse_account_jobs")) { const j=jobs.find(x=>x.job_id===params[0]); if(j){j.status=params[1];j.detail=params[2];} return {rows:[]}; }
       if (q.startsWith("INSERT INTO eclipse_account_bans")) { bans.set(params[0]+":"+params[1]+":"+params[2],{account_id:params[0],thread_id:params[1],user_id:params[2],reason:params[3]}); return {rows:[]}; }
       if (q.startsWith("SELECT thread_id, user_id, reason, created_at FROM eclipse_account_bans")) return {rows:[...bans.values()].filter(x=>x.account_id===params[0])};
