@@ -10032,12 +10032,17 @@ async function handleMessage(
   // starts !broadcast without an image, keep the message pending
   // and consume the next image they send.
   // ----------------------------------------------------------
+  if (event?.__eclipseAccountId && event?.__eclipseAccountConfig?.broadcastEnabled === false && /^!broadcast(?:\s|$)/i.test(originalText)) {
+    sendReplyWithTyping(api, "🔒 Broadcast is disabled for this bot account in its dashboard settings.", threadID);
+    return;
+  }
+
   if (
     isAdmin &&
     !/^!broadcast(?:\s|$)/i.test(originalText)
   ) {
     const pendingBroadcast =
-      pendingBroadcastComposers.get(String(senderId));
+      pendingBroadcastComposers.get(broadcastComposerKey(senderId, event?.__eclipseAccountId));
 
     if (pendingBroadcast) {
       if (
@@ -10045,7 +10050,7 @@ async function handleMessage(
         BROADCAST_COMPOSER_TIMEOUT_MS
       ) {
         pendingBroadcastComposers.delete(
-          String(senderId)
+          broadcastComposerKey(senderId, event?.__eclipseAccountId)
         );
       } else {
         const pendingImage =
@@ -10053,7 +10058,7 @@ async function handleMessage(
 
         if (pendingImage) {
           pendingBroadcastComposers.delete(
-            String(senderId)
+            broadcastComposerKey(senderId, event?.__eclipseAccountId)
           );
 
           cleanupBroadcastFingerprintMap();
@@ -10266,7 +10271,7 @@ async function handleMessage(
     // broadcast immediately. Otherwise, keep the message pending
     // and consume the admin's next image message.
     if (!imageAttachment) {
-      const adminKey = String(senderId);
+      const adminKey = broadcastComposerKey(senderId, event?.__eclipseAccountId);
 
       if (
         pendingBroadcastComposers.has(
@@ -11218,6 +11223,9 @@ const pendingBroadcastTimers = new Set();
 const BROADCAST_DUPLICATE_WINDOW_MS = 60_000;
 const recentBroadcastFingerprints = new Map();
 const pendingBroadcastComposers = new Map();
+function broadcastComposerKey(senderId, accountId = null) {
+  return (accountId ? "account:" + String(accountId) + ":" : "legacy:") + String(senderId || "");
+}
 const BROADCAST_COMPOSER_TIMEOUT_MS = 2 * 60_000;
 
 function getBroadcastImageAttachment(event) {
