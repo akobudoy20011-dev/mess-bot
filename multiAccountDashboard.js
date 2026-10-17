@@ -495,7 +495,13 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     const active = await getManager(res);
     if (!active) return;
     try {
-      res.json({ ok: true, account: await active.remove(String(req.params.id)) });
+      const accountId = String(req.params.id);
+      const account = await active.remove(accountId);
+      await ensureAccountState();
+      await pool.query("DELETE FROM eclipse_account_group_state WHERE account_id = $1", [accountId]);
+      await pool.query("DELETE FROM eclipse_account_analytics WHERE account_id = $1", [accountId]);
+      await pool.query("DELETE FROM eclipse_account_jobs WHERE account_id = $1", [accountId]);
+      res.json({ ok: true, account });
     } catch (error) {
       res.status(400).json({ ok: false, error: safeError(error) });
     }
