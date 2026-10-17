@@ -43,6 +43,18 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS eclipse_account_jobs (
+          job_id BIGSERIAL PRIMARY KEY,
+          account_id TEXT NOT NULL,
+          thread_id TEXT NOT NULL,
+          target_user_id TEXT NOT NULL,
+          action TEXT NOT NULL,
+          status TEXT NOT NULL,
+          detail TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
       accountStateReady = true;
     })().catch((error) => {
       accountStatePromise = null;
@@ -400,6 +412,62 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       }
     }
     res.json({ ok: true, accountId, results, sent: results.filter((item) => item.sent).length, failed: results.filter((item) => !item.sent).length });
+  });
+
+  // Nickname mutations use a per-account lock and persistent job log. Do
+  // not call the legacy nickname guard because its locks/blocklist are global.
+  const nicknameLocks = new Map();
+  app.get("/api/dashboard/accounts/:id/nickname-jobs", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      await ensureAccountState();
+      const result = await pool.query(
+        "SELECT job_id, thread_id, target_user_id, action, status, detail, created_at FROM eclipse_account_jobs WHERE account_id = $1 ORDER BY job_id DESC LIMIT 100",
+        [String(req.params.id)]
+      );
+      res.json({ ok: true, accountId: String(req.params.id), jobs: result.rows || [] });
+    } catch (error) { res.status(500).json({ ok: false, error: safeError(error), code: "ACCOUNT_JOBS_FAILED" }); }
+  });
+
+  app.post("/api/dashboard/accounts/:id/nickname-jobs", auth, async (req, res) => {
+    const accountId = String(req.params.id || "");
+    const threadID = String(req.body?.threadID || "");
+    const userID = String(req.body?.userID || "");
+    const nickname = String(req.body?.nickname || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim();
+    if (!GROUP_ID_RE.test(threadID) || !USER_ID_RE.test(userID) || nickname.length > 50) {
+      return res.status(400).json({ ok: false, error: "Valid thread/user IDs and a nickname up to 50 characters are required." });
+    }
+    const api = await getScopedApi(res, accountId);
+    if (!api) return;
+    const lockKey = accountId + ":" + threadID;
+    if (nicknameLocks.has(lockKey)) return res.status(429).json({ ok: false, error: "A nickname mutation is already running for this account and group." });
+    nicknameLocks.set(lockKey, true);
+    let jobId = null;
+    try {
+      const info = await callApi(api, "getThreadInfo", threadID);
+      const members = Array.isArray(info?.participantIDs) ? info.participantIDs.map(String) : [];
+      if (!members.includes(userID)) return res.status(404).json({ ok: false, error: "That member is not in this account's group." });
+      await ensureAccountState();
+      const created = await pool.query(
+        "INSERT INTO eclipse_account_jobs (account_id, thread_id, target_user_id, action, status) VALUES ($1, $2, $3, 'nickname', 'running') RETURNING job_id",
+        [accountId, threadID, userID]
+      );
+      jobId = created.rows?.[0]?.job_id;
+      try {
+        await callApi(api, "changeNickname", nickname, threadID, userID);
+        await pool.query("UPDATE eclipse_account_jobs SET status = 'completed', detail = $2 WHERE job_id = $1 AND account_id = $3", [jobId, "Nickname updated.", accountId]);
+        res.json({ ok: true, accountId, jobId, threadID, userID, status: "completed" });
+      } catch (error) {
+        await pool.query("UPDATE eclipse_account_jobs SET status = 'failed', detail = $2 WHERE job_id = $1 AND account_id = $3", [jobId, safeError(error), accountId]);
+        const status = error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502;
+        res.status(status).json({ ok: false, accountId, jobId, status: "failed", error: safeError(error), code: error.code || "ACCOUNT_NICKNAME_FAILED" });
+      }
+    } catch (error) {
+      res.status(502).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_NICKNAME_FAILED" });
+    } finally {
+      nicknameLocks.delete(lockKey);
+    }
   });
 
   app.get("/api/dashboard/accounts/:id/analytics", auth, async (req, res) => {
