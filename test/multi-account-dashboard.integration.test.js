@@ -117,6 +117,11 @@ test("account routes isolate group discovery, broadcast, nickname, moderation, a
     assert.equal(h.calls.b[0].message,"only Bot B");
 
     await h.invoke("PUT","/api/dashboard/accounts/:id/settings",{params:{id:h.bId},body:{settings:{moderationEnabled:true,adminUserIds:["333333"],automationEnabled:false,banatLines:["B only"]}}});
+    const aConfig=await h.invoke("GET","/api/dashboard/accounts/:id/config",{params:{id:h.aId}});
+    const bConfig=await h.invoke("GET","/api/dashboard/accounts/:id/config",{params:{id:h.bId}});
+    assert.deepEqual(aConfig.payload.config,{});
+    assert.equal(bConfig.payload.config.moderationEnabled,true);
+    assert.deepEqual(bConfig.payload.config.adminUserIds,["333333"]);
     await h.invoke("POST","/api/dashboard/accounts/:id/groups/:threadID/title",{params:{id:h.bId,threadID:"123456789"},body:{title:"B renamed"}});
     assert.equal(h.calls.b.some(x=>x.type==="title"&&x.title==="B renamed"),true);
     const memberRemoval=await h.invoke("POST","/api/dashboard/accounts/:id/groups/:threadID/members/:userID/remove",{params:{id:h.bId,threadID:"123456789",userID:"333333"}});
