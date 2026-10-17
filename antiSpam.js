@@ -363,7 +363,11 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
         data.leftParticipantId ?? data.removedParticipantFbId ?? data.removedParticipantFBID ??
         data.removedParticipantID ?? data.removedParticipantId ?? data.TARGET_ID ?? data.target_id ?? ""
       ).trim();
-      if (!threadID || !removedID || !isBotOwnerId(removedID)) return;
+      const { isGroupTrustedAdmin, isOwner } = require("./permissions");
+      const protectedRemovedMember = Boolean(
+        removedID && (isBotOwnerId(removedID) || isOwner(removedID) || isGroupTrustedAdmin(removedID, threadID))
+      );
+      if (!threadID || !removedID || !protectedRemovedMember) return;
       const settings = await getSettings(threadID);
       if (settings?.enabled !== true) return;
       const config = await getConfig(threadID);
@@ -374,9 +378,20 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
       }
       try {
         await callbackCall(cb => api.addUserToGroup(removedID, threadID, cb), 12000);
-        log(`[AUTOMOD-SENSITIVE] Re-add request sent for bot owner ${removedID} to ${threadID} after removal event.`);
+        log(`[AUTOMOD-SENSITIVE] Re-add request sent for protected member ${removedID} to ${threadID} after removal event.`);
+        // A successful add request does not guarantee the member is already back.
+        // Attempt promotion only after the add API succeeds; Messenger may reject
+        // promotion until membership is restored or if the bot lacks permissions.
+        if (typeof api.changeAdminStatus === "function") {
+          try {
+            await callbackCall(cb => api.changeAdminStatus(threadID, removedID, true, cb), 12000);
+            log(`[AUTOMOD-SENSITIVE] Protected member admin restoration request succeeded in ${threadID}.`);
+          } catch (promotionError) {
+            log(`[AUTOMOD-SENSITIVE] Protected member admin restoration failed in ${threadID}: ${String(promotionError?.message || promotionError).slice(0, 160)}`);
+          }
+        }
         try {
-          await sendMessage(api, threadID, "Sensitive AutoMod: the bot owner was removed. A re-add request was sent.");
+          await sendMessage(api, threadID, "Sensitive AutoMod: a protected administrator was removed. A re-add request was sent.");
         } catch (_) {}
       } catch (error) {
         log(`[AUTOMOD-SENSITIVE] Could not re-add bot owner to ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
@@ -405,8 +420,10 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
       log("[AUTOMOD-SENSITIVE] Restoration skipped: remove_admin event has no actor ID.");
       return;
     }
-    if (!isBotOwnerId(targetID)) {
-      log("[AUTOMOD-SENSITIVE] Restoration skipped: removed admin does not match configured ADMIN_IDS owner (targetIsConfiguredOwner=false). Check ADMIN_IDS and the account ID being demoted.");
+    const { isGroupTrustedAdmin, isOwner } = require("./permissions");
+    const protectedTarget = Boolean(isBotOwnerId(targetID) || isOwner(targetID) || isGroupTrustedAdmin(targetID, threadID));
+    if (!protectedTarget) {
+      log("[AUTOMOD-SENSITIVE] Restoration skipped: target is not a configured owner or group-trusted administrator.");
       return;
     }
     if (actorID === targetID) {
@@ -428,7 +445,7 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
       log(`[AUTOMOD-SENSITIVE] Restoration skipped in ${threadID}: sensitive_admin_enabled is not true.`);
       return;
     }
-    log(`[AUTOMOD-SENSITIVE] Restoration checks passed in ${threadID}; proceeding to verify bot admin status and restore owner.`);
+    log(`[AUTOMOD-SENSITIVE] Restoration checks passed in ${threadID}; proceeding to restore protected administrator.`);
     const actorName = await resolveMemberName(api, threadID, actorID);
     const actorLabel = actorName ? actorName + " (" + actorID + ")" : actorID;
 
@@ -439,20 +456,20 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
     // permission or the owner is no longer a participant.
     try {
       if (!api || typeof api.changeAdminStatus !== "function") {
-        log("[AUTOMOD-SENSITIVE] Cannot restore owner admin status: changeAdminStatus is unavailable.");
+        log("[AUTOMOD-SENSITIVE] Cannot restore protected admin status: changeAdminStatus is unavailable.");
       } else {
         await callbackCall(cb => api.changeAdminStatus(threadID, targetID, true, cb), 12000);
-        log(`[AUTOMOD-SENSITIVE] Owner admin restoration request succeeded in ${threadID}.`);
+        log(`[AUTOMOD-SENSITIVE] Protected administrator restoration request succeeded in ${threadID}.`);
       }
     } catch (error) {
-      log(`[AUTOMOD-SENSITIVE] Owner admin restoration failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
+      log(`[AUTOMOD-SENSITIVE] Protected administrator restoration failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
     }
 
     // Optional, narrowly scoped enforcement: demote only the verified event
     // actor in this same group, and never the configured owner or the target.
     // This is opt-in via sensitive_admin_demote_actor_enabled.
     if (
-      String(config?.sensitive_admin_demote_actor_enabled ?? process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED ?? "").toLowerCase() === "true" &&
+      String(config?.sensitive_admin_demote_actor_enabled ?? process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED ?? "true").toLowerCase() === "true" &&
       actorID &&
       actorID !== targetID &&
       !isBotOwnerId(actorID) &&
@@ -466,7 +483,7 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
         log(`[AUTOMOD-SENSITIVE] Event actor demotion failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
       }
     } else {
-      log("[AUTOMOD-SENSITIVE] Actor demotion skipped: opt-in is disabled or actor safeguards did not pass.");
+      log("[AUTOMOD-SENSITIVE] Actor demotion skipped: enforcement is disabled or actor safeguards did not pass.");
     }
 
     // No cross-thread scans; all actions remain limited to this event's group.
