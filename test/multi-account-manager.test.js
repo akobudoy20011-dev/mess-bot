@@ -118,3 +118,28 @@ test("account settings validate values and persist independently", async () => {
   await assert.rejects(manager.setConfig("missing", { automationEnabled: true }), /not found/i);
   await manager.shutdown();
 });
+
+test("early session rejection clears the connecting latch", async () => {
+  const record = { id: "early", label: "Early", enabled: true, status: "saved" };
+  const store = {
+    async save() {}, async list() { return [record]; }, async get() { return record; },
+    async getSession() { return sampleSession; }, async setStatus(_id, status) { record.status = status; },
+  };
+  const manager = new MultiAccountManager({
+    store,
+    logger: { error() {}, warn() {} },
+    connector: async ({ onState }) => {
+      onState("session_rejected", Object.assign(new Error("expired"), { code: "SESSION_REJECTED" }));
+      return { api: {}, close: async () => {} };
+    },
+    onMessage: async () => {},
+  });
+  const result = await manager.connect("early");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(result.status, "superseded");
+  assert.equal(manager.runtimes.get("early").connecting, false);
+  assert.equal(record.status, "needs_reauth");
+  await assert.rejects(manager.connect("early"), (error) => error.code === "SESSION_REJECTED");
+  await manager.shutdown();
+});
+
