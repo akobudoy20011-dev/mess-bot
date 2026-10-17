@@ -6940,7 +6940,7 @@ function attemptLogin() {
             (["message_reaction", "messageReactionAdd", "reaction"].includes(event.type)) &&
             event.threadID
           ) {
-            if (event?.__eclipseAccountConfig?.antiSpamEnabled !== false && event?.__eclipseAccountConfig?.moderationEnabled !== false) if (event?.__eclipseAccountConfig?.antiSpamEnabled !== false && event?.__eclipseAccountConfig?.moderationEnabled !== false) void antiSpam.onMessage(api, event).catch(error => {
+            if (event?.__eclipseAccountConfig?.antiSpamEnabled !== false && event?.__eclipseAccountConfig?.moderationEnabled !== false) void antiSpam.onMessage(api, event).catch(error => {
               console.error("[AUTOMOD-SPAM] Unhandled reaction-check error:", error);
             });
             return;
@@ -7085,9 +7085,11 @@ async function handleMessage(
   // Sticker-only messages have no body, so the normal command router must
   // not discard them before AutoMod sees them.
   if (stickerOnlyEvent && threadId) {
-    void antiSpam.onMessage(api, event).catch(error => {
-      console.error("[AUTOMOD-SPAM] Unhandled sticker-check error:", error);
-    });
+    if (event?.__eclipseAccountConfig?.antiSpamEnabled !== false && event?.__eclipseAccountConfig?.moderationEnabled !== false) {
+      void antiSpam.onMessage(api, event).catch(error => {
+        console.error("[AUTOMOD-SPAM] Unhandled sticker-check error:", error);
+      });
+    }
     return;
   }
 
