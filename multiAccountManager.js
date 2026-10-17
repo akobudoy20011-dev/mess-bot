@@ -224,6 +224,29 @@ class MultiAccountManager extends EventEmitter {
     }));
   }
 
+  async getStatus(accountId) {
+    const records = await this.store.list();
+    const record = records.find((item) => item.id === accountId);
+    if (!record) return null;
+    const runtime = this.runtimes.get(accountId);
+    const status = runtime?.api ? "connected" : runtime?.connecting ? "connecting" : (record.status || "saved");
+    return {
+      id: record.id,
+      label: record.label,
+      enabled: record.enabled !== false,
+      status,
+      connected: Boolean(runtime?.api),
+      connecting: Boolean(runtime?.connecting),
+      reconnectScheduled: Boolean(runtime?.retryTimer),
+      // Per-account message totals are intentionally omitted until the message
+      // handler emits account-scoped counters. Do not present shared process
+      // metrics as if they belonged to this account.
+      telemetryScope: "connection-only",
+      metricsAvailable: false,
+      createdAt: record.createdAt || null,
+    };
+  }
+
   getApi(accountId) {
     return this.runtimes.get(accountId)?.api || null;
   }
