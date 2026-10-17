@@ -10,6 +10,8 @@ function accountScopeFrom(req) {
     req.query?.account_id ??
     req.body?.accountId ??
     req.body?.account_id ??
+    req.body?.settings?.accountId ??
+    req.body?.settings?.account_id ??
     ""
   ).trim();
 }
@@ -23,7 +25,12 @@ function accountScopeFrom(req) {
  */
 function primaryOnlyDashboardScope(req, res, next) {
   const path = String(req.path || req.url || "").split("?")[0];
-  if (!path.startsWith("/api/dashboard/") || path.startsWith("/api/dashboard/accounts/")) {
+  if (
+    !path.startsWith("/api/dashboard/") ||
+    path.startsWith("/api/dashboard/accounts/") ||
+    path.startsWith("/api/dashboard/ai-settings") ||
+    path.startsWith("/api/dashboard/database/")
+  ) {
     return next();
   }
 
