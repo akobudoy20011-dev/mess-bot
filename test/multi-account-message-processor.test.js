@@ -130,7 +130,7 @@ test("repeat spam removal is account-scoped and requires verified non-admin memb
   const sent = [];
   const api = {
     getCurrentUserID: () => "999999",
-    getThreadInfo: (_thread, cb) => cb(null,{participantIDs:["333333"],adminIDs:[]}),
+    getThreadInfo: (_thread, cb) => cb(null,{participantIDs:["333333"],adminIDs:["999999"]}),
     removeUserFromGroup: (userID,threadID,cb) => { removals.push([userID,threadID]); cb(null,{}); },
     sendMessage: (text,thread,cb) => { sent.push([text,thread]); cb(null,{}); }
   };
