@@ -3601,6 +3601,17 @@ registerDatabaseAiCenterRoutes(app, requireDashboardAccess);
 
 const liveChat = createLiveChat({
   getApi: () => activeMessengerApi && activeListenerGeneration > 0 ? activeMessengerApi : null,
+  // Route dashboard sends through the same governor as bot commands.
+  sendMessage: (message, threadID, callback) => {
+    const api = activeMessengerApi && activeListenerGeneration > 0 ? activeMessengerApi : null;
+    if (!api) {
+      const error = new Error("Messenger is not connected.");
+      error.code = "MESSENGER_NOT_CONNECTED";
+      if (typeof callback === "function") setImmediate(() => callback(error));
+      return false;
+    }
+    return trafficQueueSend(api, message, threadID, callback);
+  },
   log: console.log,
 });
 liveChat.registerRoutes(app, requireDashboardAccess);
