@@ -10032,9 +10032,13 @@ async function handleMessage(
   // starts !broadcast without an image, keep the message pending
   // and consume the next image they send.
   // ----------------------------------------------------------
-  if (event?.__eclipseAccountId && event?.__eclipseAccountConfig?.broadcastEnabled === false && /^!broadcast(?:\s|$)/i.test(originalText)) {
-    sendReplyWithTyping(api, "🔒 Broadcast is disabled for this bot account in its dashboard settings.", threadID);
-    return;
+  if (event?.__eclipseAccountId && event?.__eclipseAccountConfig?.broadcastEnabled === false) {
+    const composerKey = broadcastComposerKey(senderId, event.__eclipseAccountId);
+    if (/^!broadcast(?:\s|$)/i.test(originalText) || pendingBroadcastComposers.has(composerKey)) {
+      pendingBroadcastComposers.delete(composerKey);
+      sendReplyWithTyping(api, "🔒 Broadcast is disabled for this bot account in its dashboard settings.", threadID);
+      return;
+    }
   }
 
   if (
@@ -11657,6 +11661,18 @@ function registerActiveThreadCleanup() {
         threadID
       );
     }
+  }
+
+  for (const [accountId, accountThreads] of activeThreadsByAccount.entries()) {
+    for (const [threadID, lastSeenAt] of accountThreads.entries()) {
+      if (now - lastSeenAt > ACTIVE_THREAD_EXPIRY_MS) accountThreads.delete(threadID);
+    }
+    while (accountThreads.size > MAX_ACTIVE_THREADS) {
+      const oldest = Array.from(accountThreads.entries()).sort((a, b) => a[1] - b[1])[0];
+      if (!oldest) break;
+      accountThreads.delete(oldest[0]);
+    }
+    if (accountThreads.size === 0) activeThreadsByAccount.delete(accountId);
   }
 
   if (
