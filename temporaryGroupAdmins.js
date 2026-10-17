@@ -301,11 +301,12 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
   app.delete("/api/dashboard/groups/:threadId/temp-admins/:userId", auth, async (req,res)=>{
     try {
       await init; const threadId=validGroup(req,res); if(!threadId)return;
+      const revokedBy=await requireTrustedOperator(req,res); if(!revokedBy)return;
       const userId=String(req.params.userId||"").trim();
       if(!/^\d{6,20}$/.test(userId))return res.status(400).json({ok:false,error:"Invalid member ID."});
       const result=await db.query("UPDATE dashboard_temp_admins SET status='revoked' WHERE thread_id=$1 AND user_id=$2 AND status='active' RETURNING user_id",[threadId,userId]);
       if(!result.rowCount)return res.status(404).json({ok:false,error:"No active temporary grant found."});
-      audit("[TEMP ADMIN] "+JSON.stringify({action:"revoke",threadId,userId}));
+      audit("[TEMP ADMIN] "+JSON.stringify({action:"revoke",threadId,userId,revokedBy}));
       return res.json({ok:true,message:"Temporary privileges revoked."});
     }catch(error){console.error("[TEMP ADMIN] revoke failed:",error);return res.status(500).json({ok:false,error:"Could not revoke temporary administrator."});}
   });
