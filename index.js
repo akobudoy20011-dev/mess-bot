@@ -3647,6 +3647,7 @@ const multiAccountRuntime = registerMultiAccountDashboard({
   auth: requireDashboardAccess,
   pool: { query: (...args) => db.query(...args) },
   onMessage: async (context) => {
+    multiAccountRuntime.recordLiveChatEvent(context);
     if (!accountMessageProcessor) return false;
     try {
       return await accountMessageProcessor.handle(context);
