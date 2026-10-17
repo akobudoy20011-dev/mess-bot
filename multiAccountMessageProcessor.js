@@ -49,7 +49,11 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
     prior.push(now);
     sendWindows.set(id, prior);
     lastSendAt.set(id, now);
-    await new Promise((resolve, reject) => api.sendMessage(text, threadID, error => error ? reject(error) : resolve()));
+    if (typeof manager?.sendMessage === "function") {
+      await manager.sendMessage(accountId, api, text, threadID);
+    } else {
+      await new Promise((resolve, reject) => api.sendMessage(text, threadID, error => error ? reject(error) : resolve()));
+    }
   }
 
   async function handle({ accountId, account, api, event }) {
