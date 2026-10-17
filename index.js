@@ -3618,7 +3618,11 @@ const multiAccountRuntime = registerMultiAccountDashboard({
       return;
     }
     const guardedApi = installTrafficGovernor(api);
-    await handleMessage(guardedApi, { ...event, __eclipseAccountId: accountId });
+    await handleMessage(guardedApi, {
+      ...event,
+      __eclipseAccountId: accountId,
+      __eclipseAccountConfig: config,
+    });
   },
   logger: console,
 });
@@ -6906,7 +6910,7 @@ function attemptLogin() {
             (["message_reaction", "messageReactionAdd", "reaction"].includes(event.type)) &&
             event.threadID
           ) {
-            void antiSpam.onMessage(api, event).catch(error => {
+            if (event?.__eclipseAccountConfig?.antiSpamEnabled !== false && event?.__eclipseAccountConfig?.moderationEnabled !== false) if (event?.__eclipseAccountConfig?.antiSpamEnabled !== false && event?.__eclipseAccountConfig?.moderationEnabled !== false) void antiSpam.onMessage(api, event).catch(error => {
               console.error("[AUTOMOD-SPAM] Unhandled reaction-check error:", error);
             });
             return;
