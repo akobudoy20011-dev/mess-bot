@@ -162,6 +162,11 @@ test("account routes isolate group discovery, broadcast, nickname, moderation, a
     const bGroup=await h.invoke("GET","/api/dashboard/accounts/:id/groups/:threadID",{params:{id:h.bId,threadID:"123456789"}});
     assert.deepEqual(aGroup.payload.settings,{});
     assert.equal(bGroup.payload.settings.notes,"private B");
+
+    await h.invoke("POST","/api/dashboard/accounts/:id/disconnect",{params:{id:h.bId}});
+    const disconnectedSend=await h.invoke("POST","/api/dashboard/accounts/:id/send",{params:{id:h.bId},body:{threadID:"123456789",message:"must not fall back"}});
+    assert.equal(disconnectedSend.statusCode,409);
+    assert.equal(h.calls.a.length,0);
   } finally {
     await h.runtime.shutdown();
     if(previous===undefined) delete process.env.MULTI_ACCOUNT_ENCRYPTION_KEY; else process.env.MULTI_ACCOUNT_ENCRYPTION_KEY=previous;
