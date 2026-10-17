@@ -6,6 +6,7 @@ const { createAccountMessageProcessor } = require("../multiAccountMessageProcess
 
 function harness(configs) {
   const writes = [];
+  const warnings = new Map();
   const pool = {
     async query(sql, params) {
       if (sql.startsWith("SELECT config")) return { rows: configs.has(params[0]) ? [{ config: configs.get(params[0]) }] : [] };
@@ -13,6 +14,17 @@ function harness(configs) {
         const config = JSON.parse(params[1]);
         configs.set(params[0], config);
         writes.push([params[0], config]);
+        return { rows: [] };
+      }
+      if (sql.startsWith("SELECT warned_at FROM eclipse_account_spam_warnings")) {
+        const row = warnings.get(params.join(":"));
+        return { rows: row ? [{ warned_at: row.warned_at }] : [] };
+      }
+      if (sql.startsWith("INSERT INTO eclipse_account_spam_warnings")) {
+        const key = params.join(":");
+        const row = warnings.get(key) || { count: 0 };
+        row.count += 1; row.warned_at = new Date();
+        warnings.set(key, row);
         return { rows: [] };
       }
       return { rows: [] };
@@ -65,4 +77,17 @@ test("Bot B ignores duplicate message IDs and never replies without explicit con
   assert.equal(await processor.handle({ accountId: "b", api, event }), false);
   assert.equal(await processor.handle({ accountId: "b", api, event }), false);
   assert.equal(sent, 0);
+});
+
+
+test("Bot B anti-spam warning state is account-scoped and persists across repeated events", async () => {
+  const configs = new Map([["b", { automationEnabled: false, antiSpamEnabled: true, adminUserIds: [] }]]);
+  const { processor } = harness(configs);
+  const sent = [];
+  const api = { getCurrentUserID: () => "999999", sendMessage: (text, thread, cb) => { sent.push([text,thread]); cb(null, {}); } };
+  for (let i=0;i<12;i++) {
+    await processor.handle({accountId:"b",api,event:{type:"message",threadID:"123456789",senderID:"333333",body:"spam "+i,messageID:"spam-"+i}});
+  }
+  assert.equal(sent.length,1);
+  assert.match(sent[0][0],/slow down/i);
 });
