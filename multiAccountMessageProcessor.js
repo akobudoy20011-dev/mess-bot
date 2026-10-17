@@ -120,6 +120,22 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
       }
       if (current.length > MAX_MESSAGES && !isAdmin) {
         logger.warn?.("[BOT-B ANTI-SPAM] Account " + accountId + " exceeded per-sender threshold in " + threadID);
+        const warning = await pool.query(
+          "SELECT warned_at FROM eclipse_account_spam_warnings WHERE account_id = $1 AND thread_id = $2 AND user_id = $3",
+          [String(accountId), threadID, senderID]
+        );
+        const lastWarning = warning.rows?.[0]?.warned_at ? new Date(warning.rows[0].warned_at).getTime() : 0;
+        if (!lastWarning || now - lastWarning >= 120000) {
+          await pool.query(
+            "INSERT INTO eclipse_account_spam_warnings (account_id, thread_id, user_id, warned_at, count) VALUES ($1, $2, $3, NOW(), 1) ON CONFLICT (account_id, thread_id, user_id) DO UPDATE SET warned_at = NOW(), count = eclipse_account_spam_warnings.count + 1",
+            [String(accountId), threadID, senderID]
+          );
+          try {
+            await send(api, "Please slow down. Bot B's account-specific anti-spam protection detected rapid messages.", threadID, accountId, config);
+          } catch (error) {
+            logger.warn?.("[BOT-B ANTI-SPAM] Warning send failed for account " + accountId + ": " + String(error?.message || error).slice(0, 120));
+          }
+        }
         return markHandled(accountId);
       }
     }
