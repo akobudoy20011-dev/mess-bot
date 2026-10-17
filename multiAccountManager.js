@@ -243,7 +243,7 @@ class MultiAccountManager extends EventEmitter {
     const record = await this.store.get(accountId);
     if (!record) throw new Error("Account not found.");
     if (!config || typeof config !== "object" || Array.isArray(config)) throw new TypeError("config must be an object.");
-    const allowed = new Set(["automationEnabled", "antiSpamEnabled", "moderationEnabled", "trafficLimitPerMinute", "broadcastEnabled"]);
+    const allowed = new Set(["automationEnabled", "trafficLimitPerMinute"]);
     const current = await this.store.getConfig(accountId);
     const next = { ...current };
     for (const [key, value] of Object.entries(config)) {
