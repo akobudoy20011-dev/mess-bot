@@ -64,3 +64,12 @@ test("legacy endpoints reject Bot B scope supplied in query or body", () => {
     assert.equal(result.payload.code, "LEGACY_ROUTE_PRIMARY_ONLY");
   }
 });
+
+
+test("database and AI settings endpoints are not mislabeled as Messenger-primary routes", () => {
+  for (const path of ["/api/dashboard/database/overview", "/api/dashboard/ai-settings"]) {
+    const result = invoke({ path, query: { accountId: "b-2" }, body: {}, get() { return undefined; } });
+    assert.equal(result.nextCalled, true);
+    assert.deepEqual(result.headers, {});
+  }
+});
