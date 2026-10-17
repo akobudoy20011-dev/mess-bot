@@ -929,6 +929,7 @@ const TRAFFIC_ATTACHMENT_SEND_TIMEOUT_MS = Math.max(
 const trafficSendQueue = [];
 const trafficGlobalSendTimes = [];
 const trafficThreadSendTimes = new Map();
+const trafficAccountSendTimes = new Map();
 const trafficRecentMessages = new Map();
 const trafficUserCommandTimes = new Map();
 const trafficThreadCommandTimes = new Map();
@@ -1270,7 +1271,7 @@ function trafficCanAcceptCommand(senderID, threadID) {
   return true;
 }
 
-function trafficCanSendNow(threadID, message) {
+function trafficCanSendNow(threadID, message, accountId = null, accountLimit = null) {
   const now = trafficNow();
   const thread = String(threadID || "");
 
@@ -1322,6 +1323,15 @@ function trafficCanSendNow(threadID, message) {
     };
   }
 
+  if (accountId && Number.isInteger(accountLimit) && accountLimit > 0) {
+    const accountTimes = trafficAccountSendTimes.get(String(accountId)) || [];
+    trafficPruneTimes(accountTimes, now);
+    trafficAccountSendTimes.set(String(accountId), accountTimes);
+    if (accountTimes.length >= accountLimit) {
+      return { ok: false, reason: "account_limit", waitMs: Math.max(100, 60_000 - (now - accountTimes[0])) };
+    }
+  }
+
   if (
     threadTimes.length >=
     TRAFFIC_GOVERNOR.threadPerMinute
@@ -1363,11 +1373,17 @@ function trafficCanSendNow(threadID, message) {
   };
 }
 
-function trafficRecordSend(threadID, fingerprint) {
+function trafficRecordSend(threadID, fingerprint, accountId = null) {
   const now = trafficNow();
   const thread = String(threadID || "");
 
   trafficGlobalSendTimes.push(now);
+
+  if (accountId) {
+    const accountTimes = trafficAccountSendTimes.get(String(accountId)) || [];
+    accountTimes.push(now);
+    trafficAccountSendTimes.set(String(accountId), accountTimes);
+  }
 
   const threadTimes =
     trafficThreadSendTimes.get(thread) || [];
@@ -1496,7 +1512,7 @@ function trafficSafetyStatus() {
   };
 }
 
-function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null) {
+function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null, accountContext = null) {
   if (trafficShuttingDown) {
     trafficTotalRejected++;
 
@@ -1545,6 +1561,8 @@ function trafficQueueSend(api, message, threadID, callback, replyToMessageID = n
     threadID: String(threadID),
     callback,
     replyToMessageID: replyToMessageID || null,
+    accountId: accountContext?.accountId ? String(accountContext.accountId) : null,
+    accountLimit: Number.isInteger(accountContext?.config?.trafficLimitPerMinute) ? accountContext.config.trafficLimitPerMinute : null,
     enqueuedAt: trafficNow(),
   });
 
@@ -1578,7 +1596,9 @@ async function trafficProcessQueue() {
       const decision =
         trafficCanSendNow(
           job.threadID,
-          job.message
+          job.message,
+          job.accountId,
+          job.accountLimit
         );
 
       if (!decision.ok) {
@@ -1625,7 +1645,8 @@ async function trafficProcessQueue() {
             if (!error) {
               trafficRecordSend(
                 job.threadID,
-                decision.fingerprint
+                decision.fingerprint,
+                job.accountId
               );
               trafficRecordDeliveryOutcome("sent", job);
             } else {
@@ -2039,7 +2060,7 @@ async function trafficProcessEditQueue() {
   }
 }
 
-function installTrafficGovernor(api) {
+function installTrafficGovernor(api, accountContext = null) {
   if (!api || typeof api.sendMessage !== "function") {
     return api || null;
   }
@@ -2073,7 +2094,8 @@ function installTrafficGovernor(api) {
             message,
             threadID,
             callback,
-            messageID
+            messageID,
+            accountContext
           );
         };
       }
@@ -3617,7 +3639,7 @@ const multiAccountRuntime = registerMultiAccountDashboard({
       console.log("[MULTI-ACCOUNT] Automation disabled; event skipped for account " + String(accountId));
       return;
     }
-    const guardedApi = installTrafficGovernor(api);
+    const guardedApi = installTrafficGovernor(api, { accountId, config });
     await handleMessage(guardedApi, {
       ...event,
       __eclipseAccountId: accountId,
