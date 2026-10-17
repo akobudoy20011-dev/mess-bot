@@ -126,6 +126,21 @@ test("account routes isolate group discovery, broadcast, nickname, moderation, a
     assert.equal(h.calls.b.some(x=>x.type==="remove"&&x.userID==="333333"),true);
     assert.equal(h.calls.a.length,0);
 
+    const grant=await h.invoke("POST","/api/dashboard/accounts/:id/temporary-admins",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",durationMinutes:30}});
+    assert.equal(grant.statusCode,201);
+    assert.equal(h.calls.b.some(x=>x.type==="admin"&&x.status===true),true);
+    const revoke=await h.invoke("DELETE","/api/dashboard/accounts/:id/temporary-admins/:threadID/:userID",{params:{id:h.bId,threadID:"123456789",userID:"333333"}});
+    assert.equal(revoke.payload.revoked,true);
+    assert.equal(h.calls.b.some(x=>x.type==="admin"&&x.status===false),true);
+    assert.equal(h.calls.a.length,0);
+
+    await h.invoke("POST","/api/dashboard/accounts/:id/livechat/:threadID/open",{params:{id:h.bId,threadID:"123456789"}});
+    const chatSend=await h.invoke("POST","/api/dashboard/accounts/:id/livechat/:threadID/send",{params:{id:h.bId,threadID:"123456789"},body:{message:"live chat B"}});
+    assert.equal(chatSend.payload.sent,true);
+    const chatPoll=await h.invoke("GET","/api/dashboard/accounts/:id/livechat/:threadID",{params:{id:h.bId,threadID:"123456789"},query:{after:"0"}});
+    assert.equal(chatPoll.payload.messages.some(m=>m.text==="live chat B"),true);
+    assert.equal(h.calls.a.length,0);
+
     await h.invoke("PUT","/api/dashboard/accounts/:id/groups/:threadID/settings",{params:{id:h.bId,threadID:"123456789"},body:{settings:{notes:"private B"}}});
     const aGroup=await h.invoke("GET","/api/dashboard/accounts/:id/groups/:threadID",{params:{id:h.aId,threadID:"123456789"}});
     const bGroup=await h.invoke("GET","/api/dashboard/accounts/:id/groups/:threadID",{params:{id:h.bId,threadID:"123456789"}});
