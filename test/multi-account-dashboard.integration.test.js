@@ -195,6 +195,16 @@ if (process.env.TEST_DATABASE_URL) {
         assert.equal(connected.statusCode,202);
       }
       await h.invoke("PUT","/api/dashboard/accounts/:id/settings",{params:{id:h.bId},body:{settings:{moderationEnabled:true,adminUserIds:["333333"],automationEnabled:false,banatLines:["B only"]}}});
+      const title=await h.invoke("POST","/api/dashboard/accounts/:id/groups/:threadID/title",{params:{id:h.bId,threadID:"123456789"},body:{title:"Real DB B"}});
+      assert.equal(title.payload.title,"Real DB B");
+      const nickname=await h.invoke("POST","/api/dashboard/accounts/:id/nickname-jobs",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",nickname:"Real DB nickname"}});
+      assert.equal(nickname.payload.status,"completed");
+      const scheduled=await h.invoke("POST","/api/dashboard/accounts/:id/nickname-jobs",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",nickname:"Later DB",scheduledAt:new Date(Date.now()+60000).toISOString()}});
+      assert.equal(scheduled.statusCode,202);
+      const ban=await h.invoke("POST","/api/dashboard/accounts/:id/moderation/ban",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",reason:"integration"}});
+      assert.equal(ban.payload.banned,true);
+      const grant=await h.invoke("POST","/api/dashboard/accounts/:id/temporary-admins",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",durationMinutes:30}});
+      assert.equal(grant.statusCode,201);
       const broadcast=await h.invoke("POST","/api/dashboard/accounts/:id/broadcast",{params:{id:h.bId},body:{threadIDs:["123456789"],message:"database isolated"}});
       assert.equal(broadcast.payload.sent,1);
       await h.invoke("PUT","/api/dashboard/accounts/:id/groups/:threadID/settings",{params:{id:h.bId,threadID:"123456789"},body:{settings:{notes:"persisted B",archived:true}}});
