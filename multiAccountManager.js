@@ -89,7 +89,7 @@ class MultiAccountManager extends EventEmitter {
 
     if (!runtime) {
       runtime = { id: accountId, api: null, close: null, connecting: false,
-        attempts: 0, retryTimer: null, generation: 0, connectPromise: null };
+        attempts: 0, retryTimer: null, generation: 0, connectPromise: null, pendingEvents: [] };
       this.runtimes.set(accountId, runtime);
     }
 
@@ -106,7 +106,14 @@ class MultiAccountManager extends EventEmitter {
           account: record,
           session,
           onEvent: (event) => {
-            if (generation !== runtime.generation || runtime.api == null) return;
+            if (generation !== runtime.generation) return;
+            // Some connectors attach their listener before returning the API.
+            // Buffer those first events instead of silently dropping them.
+            if (!runtime.api) {
+              runtime.pendingEvents ||= [];
+              if (runtime.pendingEvents.length < 100) runtime.pendingEvents.push(event);
+              return;
+            }
             Promise.resolve(this.onMessage({ accountId, account: record, api: runtime.api, event }))
               .catch((error) => this.logger.error?.("[MULTI-ACCOUNT] Message handler failed:", error?.message || error));
           },
@@ -121,6 +128,12 @@ class MultiAccountManager extends EventEmitter {
         runtime.close = typeof connected.close === "function" ? connected.close : null;
         runtime.attempts = 0;
         runtime.connecting = false;
+        const queuedEvents = runtime.pendingEvents || [];
+        runtime.pendingEvents = [];
+        for (const event of queuedEvents) {
+          Promise.resolve(this.onMessage({ accountId, account: record, api: runtime.api, event }))
+            .catch((error) => this.logger.error?.("[MULTI-ACCOUNT] Buffered message handler failed:", error?.message || error));
+        }
         await this.store.setStatus?.(accountId, "connected");
         this.emit("account", { id: accountId, status: "connected" });
         return { id: accountId, status: "connected" };
