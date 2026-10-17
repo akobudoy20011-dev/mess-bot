@@ -39,6 +39,7 @@ test("account runtimes connect and route events independently", async () => {
     connector: async ({ account, onEvent, onState }) => {
       const api = { accountId: account.id };
       connectors.set(account.id, { api, onEvent, onState });
+      if (account.id === "a") onEvent({ body: "early A" });
       return { api, close: async () => {} };
     },
     onMessage: async (ctx) => delivered.push({ accountId: ctx.accountId, apiId: ctx.api.accountId, event: ctx.event }),
@@ -55,6 +56,7 @@ test("account runtimes connect and route events independently", async () => {
   assert.equal(manager.getApi("a").accountId, "a");
   assert.equal(manager.getApi("b").accountId, "b");
   assert.deepEqual(delivered.map((item) => [item.accountId, item.apiId, item.event.body]), [
+    ["a", "a", "early A"],
     ["a", "a", "from A"],
     ["b", "b", "from B"],
   ]);
