@@ -1,10 +1,11 @@
 "use strict";
 
-const banatStateStore = require("./banat-state-store");
+const { pickFromBag, clearPool } = require("./banat-randomizer");
 const { renderTargetReply } = require("./targetName");
 
-// Jaiden replies use the same thread-wide no-repeat cycle as the classic slash Banat pool.
-const STATE_SECTION = "banatJaidenPool";
+// Use the shared Fisher-Yates shuffle-bag selector: each distinct reply is
+// consumed once per thread before the bag refills, including across restarts.
+const POOL_NAME = "banat-jaiden-replies";
 
 const BASE_TEMPLATES = [
   "aaaaawagkasabiumungolsatengako?",
@@ -280,67 +281,21 @@ function generateExtraBanatLines() {
 
 const TEMPLATES = [...BASE_TEMPLATES, ...generateExtraBanatLines()];
 
-const restoredState = banatStateStore.readSection(STATE_SECTION, {});
-const usedByThread = new Map(
-  Object.entries(restoredState.usedByThread || {}).map(([key, values]) => [
-    key,
-    new Set(Array.isArray(values) ? values.filter((value) => typeof value === "string") : []),
-  ])
-);
-const lastByThread = new Map(Object.entries(restoredState.lastByThread || {}));
-const HISTORY_LIMIT = 500;
-
-function persistState() {
-  banatStateStore.writeSection(STATE_SECTION, {
-    usedByThread: Object.fromEntries(
-      Array.from(usedByThread.entries(), ([key, values]) => [key, Array.from(values)])
-    ),
-    lastByThread: Object.fromEntries(lastByThread.entries()),
-  });
-}
-
 function renderBanatJaidenTemplate(template, targetName) {
   const name = String(targetName || "").trim().slice(0, 80) || "you";
   return renderTargetReply(template, name);
 }
 
-function rememberBounded(map, key, value) {
-  map.delete(key);
-  map.set(key, value);
-  while (map.size > HISTORY_LIMIT) map.delete(map.keys().next().value);
-}
-
 function pickBanatJaidenReply(threadID, targetName) {
   const thread = String(threadID || "global");
-  const used = usedByThread.get(thread) || new Set();
-  let candidates = TEMPLATES.filter((line) => !used.has(line));
-  if (!candidates.length) {
-    used.clear();
-    candidates = TEMPLATES.slice();
-  }
-  const last = lastByThread.get(thread);
-  if (candidates.length > 1 && last) {
-    const fresh = candidates.filter((line) => line !== last);
-    if (fresh.length) candidates = fresh;
-  }
-  const selected = candidates[Math.floor(Math.random() * candidates.length)];
-  used.add(selected);
-  rememberBounded(usedByThread, thread, used);
-  rememberBounded(lastByThread, thread, selected);
-  persistState();
+  const selected = pickFromBag(thread, POOL_NAME, TEMPLATES);
+  if (!selected) return null;
   return renderBanatJaidenTemplate(selected, targetName);
 }
 
 function clearBanatJaidenPool(threadID) {
-  if (threadID == null) {
-    usedByThread.clear();
-    lastByThread.clear();
-  } else {
-    const key = String(threadID || "global");
-    usedByThread.delete(key);
-    lastByThread.delete(key);
-  }
-  persistState();
+  // Clear only this selector's bag, not unrelated Banat / trigger bags.
+  clearPool(POOL_NAME, threadID == null ? null : String(threadID || "global"));
 }
 
 module.exports = {
