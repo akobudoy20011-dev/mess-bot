@@ -113,8 +113,17 @@ test("account settings validate values and persist independently", async () => {
   });
   assert.deepEqual((await manager.getConfig("b")).config, {});
   await assert.rejects(manager.setConfig("a", { trafficLimitPerMinute: 121 }), /integer from 1 to 120/);
-  await assert.rejects(manager.setConfig("a", { antiSpamEnabled: false }), /Unsupported account setting/);
-  await assert.rejects(manager.setConfig("a", { antiSpamEnabled: "false" }), /Unsupported account setting/);
+  await manager.setConfig("a", { antiSpamEnabled: true, moderationEnabled: false, adminUserIds: ["123456"], banatLines: ["line one"] });
+  assert.deepEqual((await manager.getConfig("a")).config, {
+    automationEnabled: false,
+    trafficLimitPerMinute: 12,
+    antiSpamEnabled: true,
+    moderationEnabled: false,
+    adminUserIds: ["123456"],
+    banatLines: ["line one"],
+  });
+  await assert.rejects(manager.setConfig("a", { adminUserIds: ["bad-id"] }), /numeric Messenger IDs/);
+  await assert.rejects(manager.setConfig("a", { unknownSetting: false }), /Unsupported account setting/);
   await assert.rejects(manager.setConfig("missing", { automationEnabled: true }), /not found/i);
   await manager.shutdown();
 });
