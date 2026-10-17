@@ -167,3 +167,30 @@ test("early disconnect cannot be overwritten by a late connector result", async 
   await manager.shutdown();
 });
 
+
+
+test("explicitly skipped account events are not counted as handled", async () => {
+  const record = { id: "skipped", label: "Skipped", enabled: true, status: "saved" };
+  let emitEvent;
+  const store = {
+    async save() {}, async list() { return [record]; }, async get() { return record; },
+    async getSession() { return sampleSession; }, async setStatus(_id, status) { record.status = status; },
+  };
+  const manager = new MultiAccountManager({
+    store,
+    logger: { error() {}, warn() {} },
+    connector: async ({ onEvent }) => {
+      emitEvent = onEvent;
+      return { api: { accountId: "skipped-api" }, close: async () => {} };
+    },
+    onMessage: async () => false,
+  });
+  await manager.connect("skipped");
+  emitEvent({ type: "message", threadID: "123456789" });
+  await new Promise((resolve) => setImmediate(resolve));
+  const runtime = manager.runtimes.get("skipped");
+  assert.equal(runtime.eventsReceived, 1);
+  assert.equal(runtime.messagesHandled, 0);
+  assert.equal(runtime.handlerErrors, 0);
+  await manager.shutdown();
+});
