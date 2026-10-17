@@ -201,9 +201,9 @@ if (process.env.TEST_DATABASE_URL) {
       assert.equal(nickname.payload.status,"completed");
       const scheduled=await h.invoke("POST","/api/dashboard/accounts/:id/nickname-jobs",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",nickname:"Later DB",scheduledAt:new Date(Date.now()+60000).toISOString()}});
       assert.equal(scheduled.statusCode,202);
-      await pool.query("UPDATE eclipse_account_jobs SET scheduled_at = NOW() - INTERVAL '1 second' WHERE job_id = $1 AND account_id = $2", [scheduled.payload.jobId, h.bId]);
+      await pool.query("UPDATE eclipse_account_jobs SET scheduled_at = NOW() - INTERVAL '1 second' WHERE job_id = $1 AND account_id = $2", [scheduled.payload.job_id, h.bId]);
       await h.runtime.runDueJobs();
-      const resumed=await pool.query("SELECT status, attempts FROM eclipse_account_jobs WHERE job_id = $1 AND account_id = $2", [scheduled.payload.jobId, h.bId]);
+      const resumed=await pool.query("SELECT status, attempts FROM eclipse_account_jobs WHERE job_id = $1 AND account_id = $2", [scheduled.payload.job_id, h.bId]);
       assert.equal(resumed.rows[0].status,"completed");
       assert.equal(Number(resumed.rows[0].attempts),1);
       assert.equal(h.calls.b.some(x=>x.type==="nickname"&&x.nickname==="Later DB"),true);
