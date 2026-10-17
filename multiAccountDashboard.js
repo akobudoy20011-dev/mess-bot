@@ -109,6 +109,16 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
         )
       `);
       await pool.query("CREATE INDEX IF NOT EXISTS idx_eclipse_temp_admin_expiry ON eclipse_account_temp_admins(status, expires_at)");
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS eclipse_account_spam_warnings (
+          account_id TEXT NOT NULL,
+          thread_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          warned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          count INTEGER NOT NULL DEFAULT 1,
+          PRIMARY KEY (account_id, thread_id, user_id)
+        )
+      `);
 
       // A process crash may leave a job in running state. Requeue it for
       // idempotent nickname resumption after the account reconnects.
@@ -843,6 +853,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       await pool.query("DELETE FROM eclipse_account_jobs WHERE account_id = $1", [accountId]);
       await pool.query("DELETE FROM eclipse_account_bans WHERE account_id = $1", [accountId]);
       await pool.query("DELETE FROM eclipse_account_temp_admins WHERE account_id = $1", [accountId]);
+      await pool.query("DELETE FROM eclipse_account_spam_warnings WHERE account_id = $1", [accountId]);
       for (const key of liveChats.keys()) if (key.startsWith(accountId + ":")) liveChats.delete(key);
       for (const key of liveChatOpen) if (key.startsWith(accountId + ":")) liveChatOpen.delete(key);
       res.json({ ok: true, account });
