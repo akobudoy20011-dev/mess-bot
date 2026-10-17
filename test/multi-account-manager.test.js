@@ -77,6 +77,7 @@ test("rejected session is marked for re-authentication without infinite retry", 
     store,
     logger: { error() {}, warn() {} },
     connector: async () => { throw Object.assign(new Error("expired session"), { code: "SESSION_REJECTED" }); },
+    onMessage: async () => {},
   });
   await assert.rejects(manager.connect("x"), /expired session/);
   assert.equal(record.status, "needs_reauth");
