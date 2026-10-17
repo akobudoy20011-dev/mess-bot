@@ -73,6 +73,7 @@ const { createLiveChat } = require("./liveChat");
 const { registerModerationRoutes } = require("./dashboardModeration");
 const { registerTemporaryAdminRoutes } = require("./temporaryGroupAdmins");
 const { registerDatabaseAiCenterRoutes } = require("./dashboardDatabaseAiCenter");
+const { registerMultiAccountDashboard } = require("./multiAccountDashboard");
 
 const {
   ensureNicknameGuardTable,
