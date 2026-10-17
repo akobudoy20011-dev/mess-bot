@@ -115,6 +115,12 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     }
   });
 
+  // Restore enabled accounts automatically on process start. A missing key
+  // leaves the existing single-account service healthy and the endpoints report 503.
+  if (process.env.MULTI_ACCOUNT_ENCRYPTION_KEY) {
+    initialize().catch((error) => logger.error?.("[MULTI-ACCOUNT] Startup restore failed:", safeError(error)));
+  }
+
   return {
     initialize,
     async shutdown() {
