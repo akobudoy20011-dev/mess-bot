@@ -120,13 +120,17 @@ class MultiAccountManager extends EventEmitter {
             runtime.eventsReceived++;
             runtime.lastEventAt = new Date().toISOString();
             Promise.resolve(this.onMessage({ accountId, account: record, api: runtime.api, event }))
-              .then(() => { runtime.messagesHandled++; })
+              .then((handled) => { if (handled !== false) runtime.messagesHandled++; })
               .catch((error) => { runtime.handlerErrors++; runtime.lastError = String(error?.message || error).slice(0, 240); this.logger.error?.("[MULTI-ACCOUNT] Message handler failed:", error?.message || error); });
           },
           onState: (state, error) => this._handleState(accountId, generation, state, error),
         });
         if (!connected || !connected.api) throw new Error("Connector did not return an API instance.");
         if (generation !== runtime.generation || this.stopping) {
+          // A disconnect/session-rejection callback can arrive before the
+          // connector resolves. Clear the connecting latch or every later
+          // connect attempt would keep reusing this superseded promise.
+          runtime.connecting = false;
           await connected.close?.();
           return { id: accountId, status: "superseded" };
         }
@@ -142,7 +146,7 @@ class MultiAccountManager extends EventEmitter {
           runtime.eventsReceived++;
           runtime.lastEventAt = new Date().toISOString();
           Promise.resolve(this.onMessage({ accountId, account: record, api: runtime.api, event }))
-            .then(() => { runtime.messagesHandled++; })
+            .then((handled) => { if (handled !== false) runtime.messagesHandled++; })
             .catch((error) => { runtime.handlerErrors++; runtime.lastError = String(error?.message || error).slice(0, 240); this.logger.error?.("[MULTI-ACCOUNT] Buffered message handler failed:", error?.message || error); });
         }
         await this.store.setStatus?.(accountId, "connected");
@@ -166,12 +170,18 @@ class MultiAccountManager extends EventEmitter {
     if (!runtime || runtime.generation !== generation) return;
     if (state === "session_rejected" || state === "needs_reauth") {
       runtime.generation++;
+      runtime.connecting = false;
       await this._closeRuntime(runtime);
       await this.store.setStatus?.(accountId, "needs_reauth");
       this.emit("account", { id: accountId, status: "needs_reauth", error: error?.message });
       return;
     }
     if (state === "disconnected" || state === "error") {
+      // Invalidate a connector that has not resolved yet as well as events
+      // from the old runtime, so a late connector resolution cannot mark a
+      // disconnected account as connected again.
+      runtime.generation++;
+      runtime.connecting = false;
       await this._closeRuntime(runtime);
       await this.store.setStatus?.(accountId, state);
       this.emit("account", { id: accountId, status: state, error: error?.message });
@@ -243,14 +253,20 @@ class MultiAccountManager extends EventEmitter {
     const record = await this.store.get(accountId);
     if (!record) throw new Error("Account not found.");
     if (!config || typeof config !== "object" || Array.isArray(config)) throw new TypeError("config must be an object.");
-    const allowed = new Set(["automationEnabled", "antiSpamEnabled", "moderationEnabled", "trafficLimitPerMinute", "broadcastEnabled"]);
+    const allowed = new Set(["automationEnabled", "antiSpamEnabled", "moderationEnabled", "adminUserIds", "banatLines", "trafficLimitPerMinute"]);
     const current = await this.store.getConfig(accountId);
     const next = { ...current };
     for (const [key, value] of Object.entries(config)) {
       if (!allowed.has(key)) throw new TypeError("Unsupported account setting: " + key);
-      if (["automationEnabled", "antiSpamEnabled", "moderationEnabled", "broadcastEnabled"].includes(key)) {
+      if (["automationEnabled", "antiSpamEnabled", "moderationEnabled"].includes(key)) {
         if (typeof value !== "boolean") throw new TypeError(key + " must be boolean.");
         next[key] = value;
+      } else if (key === "adminUserIds") {
+        if (!Array.isArray(value) || value.length > 100 || value.some(id => !/^\d{6,20}$/.test(String(id)))) throw new TypeError("adminUserIds must contain up to 100 numeric Messenger IDs.");
+        next[key] = [...new Set(value.map(String))];
+      } else if (key === "banatLines") {
+        if (!Array.isArray(value) || value.length > 500 || value.some(line => typeof line !== "string" || !line.trim() || line.length > 1500)) throw new TypeError("banatLines must contain up to 500 non-empty lines up to 1500 characters.");
+        next[key] = value.map(line => line.trim());
       } else {
         const number = Number(value);
         if (!Number.isInteger(number) || number < 1 || number > 120) throw new TypeError("trafficLimitPerMinute must be an integer from 1 to 120.");
@@ -290,6 +306,59 @@ class MultiAccountManager extends EventEmitter {
 
   getApi(accountId) {
     return this.runtimes.get(accountId)?.api || null;
+  }
+
+  // Shared send accounting covers automatic replies, live chat, broadcasts,
+  // and direct dashboard sends for this process.
+  _sendWindows = new Map();
+
+  // All Bot B mutations are explicitly bound to the supplied account API.
+  // These helpers intentionally never consult the legacy/global Messenger API.
+  _callAccountApi(accountId, method, ...args) {
+    const api = this.getApi(String(accountId));
+    if (!api) return Promise.reject(Object.assign(new Error("This account is not connected."), { code: "ACCOUNT_NOT_CONNECTED" }));
+    if (typeof api[method] !== "function") return Promise.reject(Object.assign(new Error("This account connector does not support " + method + "."), { code: "ACCOUNT_API_UNSUPPORTED" }));
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const callback = (error, value) => {
+        if (settled) return;
+        settled = true;
+        if (error) reject(error); else resolve(value);
+      };
+      try { api[method](...args, callback); }
+      catch (error) { reject(error); }
+    });
+  }
+
+  async sendMessage(accountId, api, message, threadID) {
+    const id = String(accountId);
+    const bound = this.getApi(id);
+    if (!bound || bound !== api) throw Object.assign(new Error("Account API binding changed; refusing to send."), { code: "ACCOUNT_NOT_CONNECTED" });
+    const record = await this.getConfig(id);
+    if (!record) throw Object.assign(new Error("Account not found."), { code: "ACCOUNT_NOT_FOUND" });
+    const rawLimit = Number(record.config?.trafficLimitPerMinute);
+    const limit = Number.isInteger(rawLimit) ? Math.max(1, Math.min(120, rawLimit)) : 30;
+    const now = Date.now();
+    const recent = (this._sendWindows.get(id) || []).filter(at => now - at < 60000);
+    if (recent.length >= limit) throw Object.assign(new Error("This account's traffic limit has been reached for the current minute."), { code: "ACCOUNT_SEND_RATE_LIMITED" });
+    recent.push(now);
+    this._sendWindows.set(id, recent);
+    try {
+      return await this._callAccountApi(id, "sendMessage", message, String(threadID));
+    } catch (error) {
+      // Failed sends should not consume the account's traffic allowance.
+      const current = this._sendWindows.get(id) || [];
+      const failedAt = current.indexOf(now);
+      if (failedAt >= 0) current.splice(failedAt, 1);
+      this._sendWindows.set(id, current);
+      throw error;
+    }
+  }
+
+  async removeMember(accountId, api, userID, threadID) {
+    const bound = this.getApi(String(accountId));
+    if (!bound || bound !== api) throw Object.assign(new Error("Account API binding changed; refusing member removal."), { code: "ACCOUNT_NOT_CONNECTED" });
+    return this._callAccountApi(String(accountId), "removeUserFromGroup", String(userID), String(threadID));
   }
 
   async shutdown() {

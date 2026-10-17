@@ -2,7 +2,7 @@ name: ECLIPSE Backend Syntax
 
 on:
   push:
-    branches: [main, dashboard-read-api]
+    branches: [main, dashboard-read-api, work/bot-b-dashboard-isolation]
   pull_request:
     branches: [main]
 

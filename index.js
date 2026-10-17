@@ -74,6 +74,7 @@ const { registerModerationRoutes } = require("./dashboardModeration");
 const { registerTemporaryAdminRoutes } = require("./temporaryGroupAdmins");
 const { registerDatabaseAiCenterRoutes } = require("./dashboardDatabaseAiCenter");
 const { registerMultiAccountDashboard } = require("./multiAccountDashboard");
+const { createAccountMessageProcessor } = require("./multiAccountMessageProcessor");
 
 const {
   ensureNicknameGuardTable,
@@ -3614,6 +3615,7 @@ async function checkDatabaseHealth() {
 
 
 const app = express();
+const { primaryOnlyDashboardScope } = require("./legacyDashboardScope");
 app.set("trust proxy", 1);
 
 app.use(express.json({
@@ -3639,28 +3641,40 @@ function requireDashboardAccess(req, res, next) {
 
 app.use(dashboardCors);
 
-// Persistent multi-account connections use separately encrypted sessions.
-// Message events pass through the existing Traffic Governor and message router.
+// All pre-multi-account dashboard routes are explicitly primary-account-only.
+// Bot B must use /api/dashboard/accounts/:id/... endpoints; passing a Bot B
+// account ID to a legacy route returns 409 instead of touching Bot A.
+app.use(primaryOnlyDashboardScope);
+
+// Bot B owns a dedicated processor and never enters Bot A's legacy message router.
+let accountMessageProcessor = null;
 const multiAccountRuntime = registerMultiAccountDashboard({
   app,
   auth: requireDashboardAccess,
   pool: { query: (...args) => db.query(...args) },
-  onMessage: async ({ accountId, api, event }) => {
-    // Account settings are resolved for every event, so updates take effect
-    // without reconnecting. Undefined settings retain the legacy default.
-    const scoped = await multiAccountRuntime.getConfig(accountId);
-    const config = scoped?.config || {};
-    if (config.automationEnabled === false) {
-      console.log("[MULTI-ACCOUNT] Automation disabled; event skipped for account " + String(accountId));
-      return;
+  onMessage: async (context) => {
+    try { multiAccountRuntime.recordLiveChatEvent(context); }
+    catch (error) { console.warn("[BOT-B LIVE CHAT] Could not buffer event:", error?.message || error); }
+    if (!accountMessageProcessor) return false;
+    try {
+      return await accountMessageProcessor.handle(context);
+    } catch (error) {
+      try {
+        await db.query(
+          "INSERT INTO eclipse_account_analytics (account_id, events_received, messages_handled, handler_errors, last_event_at) VALUES ($1, 0, 0, 1, NOW()) ON CONFLICT (account_id) DO UPDATE SET handler_errors = eclipse_account_analytics.handler_errors + 1, updated_at = NOW()",
+          [String(context.accountId)]
+        );
+      } catch (telemetryError) {
+        console.warn("[BOT-B] Could not persist handler error telemetry:", telemetryError?.message || telemetryError);
+      }
+      throw error;
     }
-    const guardedApi = installTrafficGovernor(api, { accountId, config });
-    await handleMessage(guardedApi, {
-      ...event,
-      __eclipseAccountId: accountId,
-      __eclipseAccountConfig: config,
-    });
   },
+  logger: console,
+});
+accountMessageProcessor = createAccountMessageProcessor({
+  manager: multiAccountRuntime,
+  pool: { query: (...args) => db.query(...args) },
   logger: console,
 });
 
