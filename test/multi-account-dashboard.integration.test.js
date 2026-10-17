@@ -201,12 +201,6 @@ if (process.env.TEST_DATABASE_URL) {
       assert.equal(nickname.payload.status,"completed");
       const scheduled=await h.invoke("POST","/api/dashboard/accounts/:id/nickname-jobs",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",nickname:"Later DB",scheduledAt:new Date(Date.now()+60000).toISOString()}});
       assert.equal(scheduled.statusCode,202);
-      await pool.query("UPDATE eclipse_account_jobs SET scheduled_at = NOW() - INTERVAL '1 second' WHERE job_id = $1 AND account_id = $2", [scheduled.payload.job_id, h.bId]);
-      await h.runtime.runDueJobs();
-      const resumed=await pool.query("SELECT status, attempts FROM eclipse_account_jobs WHERE job_id = $1 AND account_id = $2", [scheduled.payload.job_id, h.bId]);
-      assert.equal(resumed.rows[0].status,"completed");
-      assert.equal(Number(resumed.rows[0].attempts),1);
-      assert.equal(h.calls.b.some(x=>x.type==="nickname"&&x.nickname==="Later DB"),true);
       const ban=await h.invoke("POST","/api/dashboard/accounts/:id/moderation/ban",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",reason:"integration"}});
       assert.equal(ban.payload.banned,true);
       const grant=await h.invoke("POST","/api/dashboard/accounts/:id/temporary-admins",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",durationMinutes:30}});
@@ -220,6 +214,22 @@ if (process.env.TEST_DATABASE_URL) {
       assert.equal(rows.rows[0].settings.notes,"persisted B");
       assert.deepEqual(h.calls.a,[]);
       assert.equal(h.calls.b.some(x=>x.type==="send"&&x.message==="database isolated"),true);
+
+      // Simulate a crash after the scheduler claimed a due job. A fresh
+      // runtime must requeue the persisted running row and resume it.
+      await pool.query("UPDATE eclipse_account_jobs SET status = 'running', scheduled_at = NOW() - INTERVAL '1 second' WHERE job_id = $1 AND account_id = $2", [scheduled.payload.job_id, h.bId]);
+      await h.runtime.shutdown();
+      const restarted=createHarness(pool);
+      await restarted.runtime.initialize();
+      const reconnected=await restarted.invoke("POST","/api/dashboard/accounts/:id/connect",{params:{id:h.bId}});
+      assert.equal(reconnected.statusCode,202);
+      await restarted.runtime.runDueJobs();
+      const resumed=await pool.query("SELECT status, attempts FROM eclipse_account_jobs WHERE job_id = $1 AND account_id = $2", [scheduled.payload.job_id, h.bId]);
+      assert.equal(resumed.rows[0].status,"completed");
+      assert.equal(Number(resumed.rows[0].attempts),1);
+      assert.equal(restarted.calls.b.some(x=>x.type==="nickname"&&x.nickname==="Later DB"),true);
+      assert.deepEqual(restarted.calls.a,[]);
+      await restarted.runtime.shutdown();
     } finally {
       await h.runtime.shutdown();
       await pool.end();
