@@ -83,7 +83,7 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
         const userID = String(typeof participant === "object"
           ? (participant?.userFbId || participant?.userID || participant?.userId || participant?.id || "")
           : participant);
-        if (!/^\\d{6,20}$/.test(userID)) continue;
+        if (!/^\d{6,20}$/.test(userID)) continue;
         const banned = await pool.query(
           "SELECT 1 FROM eclipse_account_bans WHERE account_id = $1 AND thread_id = $2 AND user_id = $3 LIMIT 1",
           [String(accountId), threadID, userID]
