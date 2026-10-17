@@ -146,7 +146,7 @@ class MultiAccountManager extends EventEmitter {
           runtime.eventsReceived++;
           runtime.lastEventAt = new Date().toISOString();
           Promise.resolve(this.onMessage({ accountId, account: record, api: runtime.api, event }))
-            .then(() => { runtime.messagesHandled++; })
+            .then((handled) => { if (handled !== false) runtime.messagesHandled++; })
             .catch((error) => { runtime.handlerErrors++; runtime.lastError = String(error?.message || error).slice(0, 240); this.logger.error?.("[MULTI-ACCOUNT] Buffered message handler failed:", error?.message || error); });
         }
         await this.store.setStatus?.(accountId, "connected");
