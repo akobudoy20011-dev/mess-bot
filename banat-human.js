@@ -369,7 +369,8 @@ function sendBanatReplyWithTyping(
                       api.setMessageReaction(
                         reactionEmoji,
                         String(sentMessageID),
-                        reactionCallback
+                        reactionCallback,
+                        true
                       );
                     } else if (typeof api?.setMessageReactionMqtt === "function") {
                       api.setMessageReactionMqtt(
