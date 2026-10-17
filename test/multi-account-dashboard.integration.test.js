@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { registerMultiAccountDashboard } = require("../multiAccountDashboard");
 
-function createHarness() {
+function createHarness(poolOverride = null) {
   const routes = new Map();
   const sessions = new Map();
   const configs = new Map();
@@ -18,7 +18,7 @@ function createHarness() {
   for (const method of ["get", "post", "put", "delete"]) {
     app[method] = (path, ...handlers) => routes.set(method.toUpperCase() + " " + path, handlers[handlers.length - 1]);
   }
-  const pool = {
+  const fakePool = {
     async query(sql, params = []) {
       const q = String(sql).replace(/\s+/g, " ").trim();
       if (/^(CREATE|ALTER|UPDATE eclipse_account_jobs SET status = 'pending'|CREATE INDEX)/i.test(q)) return { rows: [] };
@@ -70,6 +70,7 @@ function createHarness() {
       throw new Error("Unexpected test SQL: " + q);
     }
   };
+  const pool = poolOverride || fakePool;
   const connector = async ({account}) => {
     const id=String(account.label).endsWith("a") ? "a" : "b";
     const api = {
@@ -172,3 +173,41 @@ test("account routes isolate group discovery, broadcast, nickname, moderation, a
     if(previous===undefined) delete process.env.MULTI_ACCOUNT_ENCRYPTION_KEY; else process.env.MULTI_ACCOUNT_ENCRYPTION_KEY=previous;
   }
 });
+
+
+if (process.env.TEST_DATABASE_URL) {
+  test("real PostgreSQL integration: Bot B operations remain isolated from Bot A", async () => {
+    const { Pool } = require("pg");
+    const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 3 });
+    const previous=process.env.MULTI_ACCOUNT_ENCRYPTION_KEY;
+    process.env.MULTI_ACCOUNT_ENCRYPTION_KEY="cd".repeat(32);
+    const h=createHarness(pool);
+    try {
+      await h.runtime.initialize();
+      await pool.query("TRUNCATE TABLE messenger_account_sessions CASCADE");
+      await pool.query("TRUNCATE TABLE eclipse_account_group_state, eclipse_account_analytics, eclipse_account_jobs, eclipse_account_bans, eclipse_account_temp_admins, eclipse_account_spam_warnings RESTART IDENTITY");
+      for (const id of ["a","b"]) {
+        const added=await h.invoke("POST","/api/dashboard/accounts",{body:{label:"Account "+id,appState:[{key:"c_user",value:id,domain:".facebook.com"}]}});
+        assert.equal(added.statusCode,201);
+        const accountId=added.payload.account.id;
+        if (id==="a") h.aId=accountId; else h.bId=accountId;
+        const connected=await h.invoke("POST","/api/dashboard/accounts/:id/connect",{params:{id:accountId}});
+        assert.equal(connected.statusCode,202);
+      }
+      await h.invoke("PUT","/api/dashboard/accounts/:id/settings",{params:{id:h.bId},body:{settings:{moderationEnabled:true,adminUserIds:["333333"],automationEnabled:false,banatLines:["B only"]}}});
+      const broadcast=await h.invoke("POST","/api/dashboard/accounts/:id/broadcast",{params:{id:h.bId},body:{threadIDs:["123456789"],message:"database isolated"}});
+      assert.equal(broadcast.payload.sent,1);
+      await h.invoke("PUT","/api/dashboard/accounts/:id/groups/:threadID/settings",{params:{id:h.bId,threadID:"123456789"},body:{settings:{notes:"persisted B",archived:true}}});
+      const rows=await pool.query("SELECT account_id, thread_id, settings FROM eclipse_account_group_state ORDER BY account_id");
+      assert.equal(rows.rows.length,1);
+      assert.equal(rows.rows[0].account_id,h.bId);
+      assert.equal(rows.rows[0].settings.notes,"persisted B");
+      assert.deepEqual(h.calls.a,[]);
+      assert.equal(h.calls.b[0].message,"database isolated");
+    } finally {
+      await h.runtime.shutdown();
+      await pool.end();
+      if(previous===undefined) delete process.env.MULTI_ACCOUNT_ENCRYPTION_KEY; else process.env.MULTI_ACCOUNT_ENCRYPTION_KEY=previous;
+    }
+  });
+}
