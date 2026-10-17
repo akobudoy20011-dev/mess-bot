@@ -144,6 +144,7 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
             [String(accountId), threadID, senderID]
           );
           if (priorWarnings >= 1 && config.moderationEnabled === true && typeof manager?.removeMember === "function" && typeof api.getThreadInfo === "function") {
+            let removed = false;
             try {
               const info = await new Promise((resolve, reject) => api.getThreadInfo(threadID, (error, value) => error ? reject(error) : resolve(value)));
               const participantIDs = Array.isArray(info?.participantIDs) ? info.participantIDs.map(String) : [];
@@ -152,10 +153,18 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
                 : null;
               if (participantIDs.includes(senderID) && Array.isArray(adminIDs) && !adminIDs.includes(senderID) && !adminIds.includes(senderID)) {
                 await manager.removeMember(accountId, api, senderID, threadID);
+                removed = true;
                 logger.warn?.("[BOT-B ANTI-SPAM] Removed repeat spammer " + senderID + " from account " + accountId + " group " + threadID);
               }
             } catch (error) {
               logger.warn?.("[BOT-B ANTI-SPAM] Repeat-spam removal failed for account " + accountId + ": " + String(error?.message || error).slice(0, 120));
+            }
+            if (!removed) {
+              try {
+                await send(api, "Please slow down. Bot B's account-specific anti-spam protection detected repeated rapid messages.", threadID, accountId, config);
+              } catch (error) {
+                logger.warn?.("[BOT-B ANTI-SPAM] Warning send failed for account " + accountId + ": " + String(error?.message || error).slice(0, 120));
+              }
             }
           } else {
             try {
