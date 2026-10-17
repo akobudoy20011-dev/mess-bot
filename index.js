@@ -3657,8 +3657,16 @@ const multiAccountRuntime = registerMultiAccountDashboard({
     if (config.automationEnabled === true) {
       console.warn("[MULTI-ACCOUNT] Refusing unsafe legacy message dispatch for account " + String(accountId) + "; account-scoped message handlers are not enabled yet.");
     }
-    // Intentionally fail closed: no Bot A handler, DB state, admin checks,
-    // moderation jobs, or nickname jobs are touched by Bot B inbound events.
+    // Persist only account-scoped telemetry. Do not touch Bot A thread state,
+    // admin checks, moderation jobs, or nickname jobs.
+    try {
+      await db.query(
+        "INSERT INTO eclipse_account_analytics (account_id, events_received, messages_handled, handler_errors, last_event_at) VALUES ($1, 1, 0, 0, NOW()) ON CONFLICT (account_id) DO UPDATE SET events_received = eclipse_account_analytics.events_received + 1, last_event_at = NOW(), updated_at = NOW()",
+        [String(accountId)]
+      );
+    } catch (error) {
+      console.warn("[MULTI-ACCOUNT] Could not persist account-scoped event telemetry:", error?.message || error);
+    }
     void event;
     return false; // manager must not count safety-dropped events as handled
   },
