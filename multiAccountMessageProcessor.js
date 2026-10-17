@@ -213,7 +213,8 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
       : [];
     if (!lines.length) return false;
     const line = lines[Math.floor(Math.random() * lines.length)].slice(0, 1500);
-    await send(api, line, threadID, accountId, config);
+    const sent = await send(api, line, threadID, accountId, config);
+    if (!sent) return false;
     return markHandled(accountId);
   }
 
