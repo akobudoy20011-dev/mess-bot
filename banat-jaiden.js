@@ -6,7 +6,7 @@ const { renderTargetReply } = require("./targetName");
 // Jaiden replies use the same thread-wide no-repeat cycle as the classic slash Banat pool.
 const STATE_SECTION = "banatJaidenPool";
 
-const TEMPLATES = [
+const BASE_TEMPLATES = [
   "aaaaawagkasabiumungolsatengako?",
   "daming dada, kantutin ko ate mo",
   "kunware may pake ttko sayo",
@@ -208,6 +208,59 @@ const TEMPLATES = [
   "mukha kang terms and conditions na walang nagbabasa",
   "mukha kang warning na huli nang lumabas"
 ];
+
+const EXTRA_OPENERS = [
+  "bro, ikaw talaga",
+  "teh, ang lakas mo",
+  "pre, real talk",
+  "beh, wag ka na",
+  "boss, may tanong ako",
+  "lodi kuno, bakit",
+  "idol, explain mo nga",
+  "tol, kahit anong anggulo",
+  "mamser, parang",
+  "grabe ka, parang"
+];
+
+const EXTRA_SUBJECTS = [
+  "loading screen na walang progress",
+  "NPC na iisa lang ang dialogue",
+  "groupmate na puro seen",
+  "calculator na mali ang sagot",
+  "Wi-Fi na isang bar",
+  "tutorial na hindi mo matapos",
+  "plot twist na nahulaan na",
+  "printer na puro paper jam",
+  "GPS na ligaw din",
+  "update na mas maraming bug"
+];
+
+const EXTRA_PUNCHLINES = [
+  "pero ikaw pa ang confident.",
+  "tapos ikaw pa ang may gana magyabang.",
+  "parang nag-isip ka pero naka-airplane mode.",
+  "may volume pero walang laman ang argumento.",
+  "puro loading, wala namang output.",
+  "kahit echo di na bumabalik sa point mo.",
+  "nag-submit ka ng draft tapos tinawag mong final.",
+  "may sariling soundtrack ang sablay mo.",
+  "kahit tutorial mode, nagre-request ka ng retry.",
+  "parang beta version na ayaw mag-update."
+];
+
+function generateExtraBanatLines() {
+  const lines = [];
+  for (const opener of EXTRA_OPENERS) {
+    for (const subject of EXTRA_SUBJECTS) {
+      for (const punchline of EXTRA_PUNCHLINES) {
+        lines.push(`${opener}, ${subject}, ${punchline}`);
+      }
+    }
+  }
+  return lines;
+}
+
+const TEMPLATES = [...BASE_TEMPLATES, ...generateExtraBanatLines()];
 
 const restoredState = banatStateStore.readSection(STATE_SECTION, {});
 const usedByThread = new Map(
