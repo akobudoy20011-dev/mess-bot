@@ -68,7 +68,7 @@ function createHarness() {
     }
   };
   const connector = async ({account}) => {
-    const id=account.id;
+    const id=String(account.label).endsWith("a") ? "a" : "b";
     const api = {
       accountId:id,
       getCurrentUserID:()=>id==="a"?"111111":"222222",
