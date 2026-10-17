@@ -348,7 +348,8 @@ class MultiAccountManager extends EventEmitter {
     } catch (error) {
       // Failed sends should not consume the account's traffic allowance.
       const current = this._sendWindows.get(id) || [];
-      current.pop();
+      const failedAt = current.indexOf(now);
+      if (failedAt >= 0) current.splice(failedAt, 1);
       this._sendWindows.set(id, current);
       throw error;
     }
