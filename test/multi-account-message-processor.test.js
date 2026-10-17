@@ -1,0 +1,68 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createAccountMessageProcessor } = require("../multiAccountMessageProcessor");
+
+function harness(configs) {
+  const writes = [];
+  const pool = {
+    async query(sql, params) {
+      if (sql.startsWith("SELECT config")) return { rows: configs.has(params[0]) ? [{ config: configs.get(params[0]) }] : [] };
+      if (sql.startsWith("INSERT INTO messenger_account_config")) {
+        const config = JSON.parse(params[1]);
+        configs.set(params[0], config);
+        writes.push([params[0], config]);
+        return { rows: [] };
+      }
+      return { rows: [] };
+    }
+  };
+  return { processor: createAccountMessageProcessor({ pool, logger: { warn() {} } }), writes };
+}
+
+test("Bot B automation uses only its account config and its own API", async () => {
+  const configs = new Map([
+    ["a", { automationEnabled: false, banatLines: ["A only"] }],
+    ["b", { automationEnabled: true, adminUserIds: [], banatLines: ["B only"] }]
+  ]);
+  const { processor } = harness(configs);
+  const sentA = [], sentB = [];
+  const apiA = { getCurrentUserID: () => "111111", sendMessage: (text, thread, cb) => { sentA.push([text, thread]); cb(null, {}); } };
+  const apiB = { getCurrentUserID: () => "222222", sendMessage: (text, thread, cb) => { sentB.push([text, thread]); cb(null, {}); } };
+  const event = { type: "message", threadID: "123456789", senderID: "333333", body: "hello", messageID: "m1" };
+  assert.equal(await processor.handle({ accountId: "a", api: apiA, event }), false);
+  assert.equal(await processor.handle({ accountId: "b", api: apiB, event }), true);
+  assert.deepEqual(sentA, []);
+  assert.deepEqual(sentB, [["B only", "123456789"]]);
+});
+
+test("Bot B admin commands only modify the addressed account settings", async () => {
+  const configs = new Map([
+    ["a", { automationEnabled: false, adminUserIds: ["333333"] }],
+    ["b", { automationEnabled: false, adminUserIds: [] }]
+  ]);
+  const { processor, writes } = harness(configs);
+  const sent = [];
+  const api = { getCurrentUserID: () => "999999", sendMessage: (text, thread, cb) => { sent.push(text); cb(null, {}); } };
+  const handled = await processor.handle({
+    accountId: "a", api,
+    event: { type: "message", threadID: "123456789", senderID: "333333", body: "/eclipse automation on", messageID: "m2" }
+  });
+  assert.equal(handled, true);
+  assert.equal(configs.get("a").automationEnabled, true);
+  assert.equal(configs.get("b").automationEnabled, false);
+  assert.deepEqual(writes.map(item => item[0]), ["a"]);
+  assert.match(sent[0], /enabled/);
+});
+
+test("Bot B ignores duplicate message IDs and never replies without explicit configuration", async () => {
+  const configs = new Map([["b", { automationEnabled: true }]]);
+  const { processor } = harness(configs);
+  let sent = 0;
+  const api = { getCurrentUserID: () => "999999", sendMessage: (_text, _thread, cb) => { sent++; cb(null, {}); } };
+  const event = { type: "message", threadID: "123456789", senderID: "333333", body: "hello", messageID: "duplicate" };
+  assert.equal(await processor.handle({ accountId: "b", api, event }), false);
+  assert.equal(await processor.handle({ accountId: "b", api, event }), false);
+  assert.equal(sent, 0);
+});
