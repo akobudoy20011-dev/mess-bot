@@ -15,7 +15,7 @@ function read(file) {
 test("Banat Jaiden pool has 1,200 non-empty replies and renders optional placeholders", () => {
   assert.equal(pool.TEMPLATES.length, 1200);
   assert.equal(new Set(pool.TEMPLATES.map((line) =>
-    line.toLowerCase().normalize("NFKC").replace(/\\s+/g, " ").trim()
+    line.toLowerCase().normalize("NFKC").replace(/\s+/g, " ").trim()
   )).size, pool.TEMPLATES.length, "the pool must not contain duplicate normalized lines");
   for (const template of pool.TEMPLATES) {
     assert.equal(typeof template, "string");
