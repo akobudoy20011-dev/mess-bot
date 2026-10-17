@@ -538,8 +538,27 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     const threadID = String(req.body?.threadID || "");
     const userID = String(req.body?.userID || "");
     const nickname = String(req.body?.nickname || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim();
-    if (!GROUP_ID_RE.test(threadID) || !USER_ID_RE.test(userID) || nickname.length > 50) {
-      return res.status(400).json({ ok: false, error: "Valid thread/user IDs and a nickname up to 50 characters are required." });
+    const scheduledAtInput = req.body?.scheduledAt;
+    const scheduledAt = scheduledAtInput ? new Date(scheduledAtInput) : null;
+    if (!GROUP_ID_RE.test(threadID) || !USER_ID_RE.test(userID) || !nickname || nickname.length > 50) {
+      return res.status(400).json({ ok: false, error: "Valid thread/user IDs and a nickname of 1–50 characters are required." });
+    }
+    if (scheduledAtInput && (!scheduledAt || Number.isNaN(scheduledAt.getTime()) || scheduledAt.getTime() < Date.now() + 5000 || scheduledAt.getTime() > Date.now() + 90 * 24 * 60 * 60 * 1000)) {
+      return res.status(400).json({ ok: false, error: "scheduledAt must be at least 5 seconds and no more than 90 days in the future." });
+    }
+    if (scheduledAt) {
+      const active = await getManager(res);
+      if (!active) return;
+      try {
+        const record = await active.getConfig(accountId);
+        if (!record) return res.status(404).json({ ok: false, error: "Account not found." });
+        await ensureAccountState();
+        const created = await pool.query(
+          "INSERT INTO eclipse_account_jobs (account_id, thread_id, target_user_id, action, status, payload, scheduled_at) VALUES ($1, $2, $3, 'nickname', 'pending', $4::jsonb, $5) RETURNING job_id, status, scheduled_at",
+          [accountId, threadID, userID, JSON.stringify({ nickname }), scheduledAt.toISOString()]
+        );
+        return res.status(202).json({ ok: true, accountId, ...created.rows[0], scheduled: true });
+      } catch (error) { return res.status(500).json({ ok: false, error: safeError(error), code: "ACCOUNT_NICKNAME_SCHEDULE_FAILED" }); }
     }
     const api = await getScopedApi(res, accountId);
     if (!api) return;
@@ -553,8 +572,8 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       if (!members.includes(userID)) return res.status(404).json({ ok: false, error: "That member is not in this account's group." });
       await ensureAccountState();
       const created = await pool.query(
-        "INSERT INTO eclipse_account_jobs (account_id, thread_id, target_user_id, action, status) VALUES ($1, $2, $3, 'nickname', 'running') RETURNING job_id",
-        [accountId, threadID, userID]
+        "INSERT INTO eclipse_account_jobs (account_id, thread_id, target_user_id, action, status, payload, updated_at) VALUES ($1, $2, $3, 'nickname', 'running', $4::jsonb, NOW()) RETURNING job_id",
+        [accountId, threadID, userID, JSON.stringify({ nickname })]
       );
       jobId = created.rows?.[0]?.job_id;
       try {
