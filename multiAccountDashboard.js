@@ -744,7 +744,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     try {
       await ensureAccountState();
       const result = await pool.query(
-        "SELECT job_id, thread_id, target_user_id, action, status, detail, created_at FROM eclipse_account_jobs WHERE account_id = $1 ORDER BY job_id DESC LIMIT 100",
+        "SELECT job_id, thread_id, target_user_id, action, status, detail, payload, scheduled_at, attempts, created_at, updated_at FROM eclipse_account_jobs WHERE account_id = $1 ORDER BY job_id DESC LIMIT 100",
         [String(req.params.id)]
       );
       res.json({ ok: true, accountId: String(req.params.id), jobs: result.rows || [] });
