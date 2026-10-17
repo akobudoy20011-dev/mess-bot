@@ -139,6 +139,38 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     }
   });
 
+  // All outbound operations resolve the API from the requested account runtime.
+  // Never fall back to the primary/global Messenger API when Bot B is offline.
+  app.post("/api/dashboard/accounts/:id/send", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    const accountId = String(req.params.id || "");
+    const threadID = String(req.body?.threadID || "").trim();
+    const message = String(req.body?.message || "").trim();
+    if (!threadID || threadID.length > 160) {
+      return res.status(400).json({ ok: false, error: "threadID must be 1–160 characters." });
+    }
+    if (!message || message.length > 5000) {
+      return res.status(400).json({ ok: false, error: "message must be 1–5000 characters." });
+    }
+    const api = active.getApi(accountId);
+    if (!api) return res.status(409).json({ ok: false, error: "This account is not connected.", code: "ACCOUNT_NOT_CONNECTED" });
+    if (typeof api.sendMessage !== "function") {
+      return res.status(503).json({ ok: false, error: "This account connector does not support sending messages." });
+    }
+    try {
+      await new Promise((resolve, reject) => {
+        api.sendMessage(message, threadID, (error, info) => {
+          if (error) reject(error);
+          else resolve(info);
+        });
+      });
+      res.json({ ok: true, accountId, threadID, sent: true });
+    } catch (error) {
+      res.status(502).json({ ok: false, error: safeError(error), code: "ACCOUNT_SEND_FAILED" });
+    }
+  });
+
   app.delete("/api/dashboard/accounts/:id", auth, async (req, res) => {
     const active = await getManager(res);
     if (!active) return;
