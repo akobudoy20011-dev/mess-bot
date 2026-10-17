@@ -490,7 +490,7 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
     // actor in this same group, and never the configured owner or the target.
     // This is opt-in via sensitive_admin_demote_actor_enabled.
     if (
-      String(config?.sensitive_admin_demote_actor_enabled ?? process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED ?? "true").toLowerCase() === "true" &&
+      String(config?.sensitive_admin_demote_actor_enabled ?? process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED ?? "false").toLowerCase() === "true" &&
       actorID &&
       actorID !== targetID &&
       !isBotOwnerId(actorID) &&
