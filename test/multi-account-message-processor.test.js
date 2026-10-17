@@ -25,7 +25,7 @@ function harness(configs) {
         const row = groupSettings.get(params[0] + ":" + params[1]);
         return { rows: row ? [{ settings: row }] : [] };
       }
-      if (sql.startsWith("SELECT warned_at FROM eclipse_account_spam_warnings")) {
+      if (sql.startsWith("SELECT warned_at, count FROM eclipse_account_spam_warnings")) {
         const row = warnings.get(params.join(":"));
         return { rows: row ? [{ warned_at: row.warned_at, count: row.count }] : [] };
       }
