@@ -35,7 +35,12 @@ function harness(configs) {
       return { rows: [] };
     }
   };
-  return { processor: createAccountMessageProcessor({ pool, logger: { warn() {} } }), writes, groupSettings };
+  const manager = {
+    async sendMessage(_accountId, api, text, threadID) {
+      await new Promise((resolve, reject) => api.sendMessage(text, threadID, error => error ? reject(error) : resolve()));
+    }
+  };
+  return { processor: createAccountMessageProcessor({ manager, pool, logger: { warn() {} } }), writes, groupSettings };
 }
 
 test("Bot B automation uses only its account config and its own API", async () => {
