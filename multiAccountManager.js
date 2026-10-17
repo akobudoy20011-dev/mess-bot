@@ -79,6 +79,9 @@ class MultiAccountManager extends EventEmitter {
     const record = await this.store.get(accountId);
     if (!record) throw new Error("Account not found.");
     if (record.enabled === false) throw new Error("Account is disabled.");
+    if (record.status === "needs_reauth") {
+      throw Object.assign(new Error("This account requires a fresh session before it can reconnect."), { code: "SESSION_REJECTED" });
+    }
 
     let runtime = this.runtimes.get(accountId);
     if (runtime?.connecting) return runtime.connectPromise;
