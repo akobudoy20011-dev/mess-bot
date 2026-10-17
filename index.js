@@ -7091,11 +7091,13 @@ async function handleMessage(
   // from the dashboard, including commands, Banat, games, and automod.
   if (await isDashboardGroupArchived(threadId)) return;
 
-  // Keep spam monitoring independent of owner presence and the normal bot toggle.
-  // The detector serializes events per member and uses persistent group settings.
-  void antiSpam.onMessage(api, event).catch(error => {
+  // Respect this account's saved anti-spam/moderation controls.
+  // Legacy single-account events have no account config and retain prior behavior.
+  if (event?.__eclipseAccountConfig?.antiSpamEnabled !== false && event?.__eclipseAccountConfig?.moderationEnabled !== false) {
+    void antiSpam.onMessage(api, event).catch(error => {
     console.error("[AUTOMOD-SPAM] Unhandled message-check error:", error);
-  });
+    });
+  }
 
   const senderIsAdmin =
     isAdmin(senderId);
