@@ -9,7 +9,7 @@ function safeError(error) {
   return message.slice(0, 240);
 }
 
-function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = console }) {
+function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = console, connector = null }) {
   let store = null;
   let manager = null;
   let initPromise = null;
@@ -162,7 +162,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       await store.init();
       manager = new MultiAccountManager({
         store,
-        connector: createFcaConnector({ logger }),
+        connector: connector || createFcaConnector({ logger }),
         onMessage,
         logger,
       });
