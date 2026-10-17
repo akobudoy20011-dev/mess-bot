@@ -28,6 +28,8 @@ test("account runtimes connect and route events independently", async () => {
     async list() { return [...records.values()]; },
     async get(id) { return records.get(id) || null; },
     async getSession(id) { return sessions.get(id) || null; },
+    async getConfig() { return {}; },
+    async setConfig() {},
     async setStatus(id, status) { if (records.has(id)) records.get(id).status = status; },
     async remove(id) { records.delete(id); sessions.delete(id); },
   };
