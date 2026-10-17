@@ -133,7 +133,7 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
       const threadId=validGroup(req,res); if(!threadId)return;
       const actor=actorId(req) || "owner-token";
       const { isOwner, ADMIN_IDS } = require("./permissions");
-      if(!ownerTokenMatches(req.body?.owner_token) && (!actorId(req) || !isOwner(actor))) return res.status(403).json({ok:false,code:"OWNER_REQUIRED",error:"Set DASHBOARD_OWNER_TOKEN in Render and enter it to authorize permanent-admin changes."});
+      if(!ownerPasswordMatches(req.body?.owner_password ?? req.body?.owner_token) && (!actorId(req) || !isOwner(actor))) return res.status(403).json({ok:false,code:"OWNER_REQUIRED",error:"Set DASHBOARD_OWNER_PASSWORD in Render (at least 6 characters) and enter it to authorize trusted-admin changes."});
       const userId=String(req.params.userId||"").trim();
       if(!/^\d{6,20}$/.test(userId)) return res.status(400).json({ok:false,error:"Invalid member ID."});
       if(ADMIN_IDS.has(userId)) return res.status(409).json({ok:false,error:"Original owners cannot be removed here."});
