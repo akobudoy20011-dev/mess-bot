@@ -32,9 +32,12 @@ class MultiAccountManager extends EventEmitter {
     if (typeof connector !== "function") {
       throw new TypeError("A per-account connector function is required.");
     }
+    if (typeof onMessage !== "function") {
+      throw new TypeError("An account-isolated message handler is required; refusing to connect accounts with a silent no-op handler.");
+    }
     this.store = store;
     this.connector = connector;
-    this.onMessage = typeof onMessage === "function" ? onMessage : async () => {};
+    this.onMessage = onMessage;
     this.logger = logger;
     this.runtimes = new Map();
     this.stopping = false;
