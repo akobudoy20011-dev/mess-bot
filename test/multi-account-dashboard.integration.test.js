@@ -182,6 +182,7 @@ if (process.env.TEST_DATABASE_URL) {
     const previous=process.env.MULTI_ACCOUNT_ENCRYPTION_KEY;
     process.env.MULTI_ACCOUNT_ENCRYPTION_KEY="cd".repeat(32);
     const h=createHarness(pool);
+    let restarted = null;
     try {
       await h.runtime.initialize();
       await pool.query("TRUNCATE TABLE messenger_account_sessions CASCADE");
@@ -219,7 +220,7 @@ if (process.env.TEST_DATABASE_URL) {
       // runtime must requeue the persisted running row and resume it.
       await pool.query("UPDATE eclipse_account_jobs SET status = 'running', scheduled_at = NOW() - INTERVAL '1 second' WHERE job_id = $1 AND account_id = $2", [scheduled.payload.job_id, h.bId]);
       await h.runtime.shutdown();
-      const restarted=createHarness(pool);
+      restarted=createHarness(pool);
       await restarted.runtime.initialize();
       const reconnected=await restarted.invoke("POST","/api/dashboard/accounts/:id/connect",{params:{id:h.bId}});
       assert.equal(reconnected.statusCode,202);
@@ -232,6 +233,7 @@ if (process.env.TEST_DATABASE_URL) {
       await restarted.runtime.shutdown();
     } finally {
       await h.runtime.shutdown();
+      if (restarted) await restarted.runtime.shutdown();
       await pool.end();
       if(previous===undefined) delete process.env.MULTI_ACCOUNT_ENCRYPTION_KEY; else process.env.MULTI_ACCOUNT_ENCRYPTION_KEY=previous;
     }
