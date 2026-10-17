@@ -15,6 +15,71 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
   let initPromise = null;
   let initError = null;
 
+  const GROUP_ID_RE = /^\\d{6,32}$/;
+  const USER_ID_RE = /^\\d{6,20}$/;
+  let accountStateReady = false;
+  let accountStatePromise = null;
+
+  async function ensureAccountState() {
+    if (accountStateReady) return;
+    if (accountStatePromise) return accountStatePromise;
+    accountStatePromise = (async () => {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS eclipse_account_group_state (
+          account_id TEXT NOT NULL,
+          thread_id TEXT NOT NULL,
+          settings JSONB NOT NULL DEFAULT '{}'::jsonb,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (account_id, thread_id)
+        )
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS eclipse_account_analytics (
+          account_id TEXT PRIMARY KEY,
+          events_received BIGINT NOT NULL DEFAULT 0,
+          messages_handled BIGINT NOT NULL DEFAULT 0,
+          handler_errors BIGINT NOT NULL DEFAULT 0,
+          last_event_at TIMESTAMPTZ,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+      accountStateReady = true;
+    })().catch((error) => {
+      accountStatePromise = null;
+      throw error;
+    });
+    return accountStatePromise;
+  }
+
+  async function getScopedApi(res, accountId) {
+    const active = await getManager(res);
+    if (!active) return null;
+    const api = active.getApi(String(accountId || ""));
+    if (!api) {
+      res.status(409).json({ ok: false, error: "This account is not connected.", code: "ACCOUNT_NOT_CONNECTED" });
+      return null;
+    }
+    return api;
+  }
+
+  function callApi(api, method, ...args) {
+    return new Promise((resolve, reject) => {
+      if (typeof api?.[method] !== "function") {
+        reject(Object.assign(new Error("This account connector does not support " + method + "."), { code: "ACCOUNT_API_UNSUPPORTED" }));
+        return;
+      }
+      let settled = false;
+      const callback = (error, value) => {
+        if (settled) return;
+        settled = true;
+        error ? reject(error) : resolve(value);
+      };
+      try {
+        api[method](...args, callback);
+      } catch (error) { reject(error); }
+    });
+  }
+
   function initialize() {
     if (manager) return Promise.resolve(manager);
     if (initPromise) return initPromise;
@@ -199,6 +264,161 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       });
     } catch (error) {
       res.status(502).json({ ok: false, error: safeError(error), code: "ACCOUNT_THREADS_FAILED" });
+    }
+  });
+
+  // Account-scoped group operations and persistent group settings. Every
+  // route resolves the requested account API; none can fall back to Bot A.
+  app.get("/api/dashboard/accounts/:id/groups", auth, async (req, res) => {
+    const api = await getScopedApi(res, req.params.id);
+    if (!api) return;
+    try {
+      const rows = await callApi(api, "getThreadList", 100, null, []);
+      const groups = (Array.isArray(rows) ? rows : []).map((item) => ({
+        threadID: String(item.threadID || item.threadKey?.threadFbId || ""),
+        name: String(item.name || item.snippet || "Unnamed group").slice(0, 160),
+        isGroup: Boolean(item.isGroup),
+        participantIDs: Array.isArray(item.participantIDs) ? item.participantIDs.map(String).filter((id) => USER_ID_RE.test(id)) : [],
+        timestamp: Number(item.timestamp || 0) || null,
+      })).filter((item) => item.threadID && item.isGroup);
+      res.json({ ok: true, accountId: String(req.params.id), groups });
+    } catch (error) {
+      const status = error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502;
+      res.status(status).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_GROUPS_FAILED" });
+    }
+  });
+
+  app.get("/api/dashboard/accounts/:id/groups/:threadID", auth, async (req, res) => {
+    const threadID = String(req.params.threadID || "");
+    if (!GROUP_ID_RE.test(threadID)) return res.status(400).json({ ok: false, error: "Invalid thread ID." });
+    const api = await getScopedApi(res, req.params.id);
+    if (!api) return;
+    try {
+      const [info, state] = await Promise.all([
+        callApi(api, "getThreadInfo", threadID),
+        (async () => {
+          await ensureAccountState();
+          const result = await pool.query("SELECT settings, updated_at FROM eclipse_account_group_state WHERE account_id = $1 AND thread_id = $2", [String(req.params.id), threadID]);
+          return result.rows?.[0] || null;
+        })(),
+      ]);
+      res.json({ ok: true, accountId: String(req.params.id), threadID, info, settings: state?.settings || {}, settingsUpdatedAt: state?.updated_at || null });
+    } catch (error) {
+      const status = error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502;
+      res.status(status).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_GROUP_INFO_FAILED" });
+    }
+  });
+
+  app.put("/api/dashboard/accounts/:id/groups/:threadID/settings", auth, async (req, res) => {
+    const accountId = String(req.params.id || "");
+    const threadID = String(req.params.threadID || "");
+    if (!GROUP_ID_RE.test(threadID)) return res.status(400).json({ ok: false, error: "Invalid thread ID." });
+    const settings = req.body?.settings;
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+      return res.status(400).json({ ok: false, error: "settings must be an object." });
+    }
+    const allowed = new Set(["automationEnabled", "archived", "notes"]);
+    const keys = Object.keys(settings);
+    if (!keys.length || keys.some((key) => !allowed.has(key))) {
+      return res.status(400).json({ ok: false, error: "Only automationEnabled, archived, and notes can be stored as account-scoped group settings." });
+    }
+    const clean = {};
+    for (const key of keys) {
+      if (key === "automationEnabled" || key === "archived") {
+        if (typeof settings[key] !== "boolean") return res.status(400).json({ ok: false, error: key + " must be a boolean." });
+        clean[key] = settings[key];
+      } else {
+        clean.notes = String(settings.notes || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, 500);
+      }
+    }
+    try {
+      await ensureAccountState();
+      const result = await pool.query(
+        "INSERT INTO eclipse_account_group_state (account_id, thread_id, settings) VALUES ($1, $2, $3::jsonb) ON CONFLICT (account_id, thread_id) DO UPDATE SET settings = eclipse_account_group_state.settings || EXCLUDED.settings, updated_at = NOW() RETURNING settings, updated_at",
+        [accountId, threadID, JSON.stringify(clean)]
+      );
+      res.json({ ok: true, accountId, threadID, settings: result.rows[0].settings, updatedAt: result.rows[0].updated_at });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: safeError(error), code: "ACCOUNT_GROUP_SETTINGS_FAILED" });
+    }
+  });
+
+  app.post("/api/dashboard/accounts/:id/groups/:threadID/title", auth, async (req, res) => {
+    const threadID = String(req.params.threadID || "");
+    const title = String(req.body?.title || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim();
+    if (!GROUP_ID_RE.test(threadID) || !title || title.length > 100) {
+      return res.status(400).json({ ok: false, error: "Valid threadID and a title of 1–100 characters are required." });
+    }
+    const api = await getScopedApi(res, req.params.id);
+    if (!api) return;
+    try {
+      // ws3-fca's title operation is explicitly checked; no global API fallback.
+      await callApi(api, "setTitle", title, threadID);
+      res.json({ ok: true, accountId: String(req.params.id), threadID, title });
+    } catch (error) {
+      const status = error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502;
+      res.status(status).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_GROUP_TITLE_FAILED" });
+    }
+  });
+
+  app.post("/api/dashboard/accounts/:id/groups/:threadID/members/:userID/remove", auth, async (req, res) => {
+    const threadID = String(req.params.threadID || "");
+    const userID = String(req.params.userID || "");
+    if (!GROUP_ID_RE.test(threadID) || !USER_ID_RE.test(userID)) return res.status(400).json({ ok: false, error: "Invalid thread or user ID." });
+    const api = await getScopedApi(res, req.params.id);
+    if (!api) return;
+    try {
+      const info = await callApi(api, "getThreadInfo", threadID);
+      const members = Array.isArray(info?.participantIDs) ? info.participantIDs.map(String) : [];
+      if (!members.includes(userID)) return res.status(404).json({ ok: false, error: "That member is not in this account's group." });
+      await callApi(api, "removeUserFromGroup", userID, threadID);
+      res.json({ ok: true, accountId: String(req.params.id), threadID, removedUserID: userID });
+    } catch (error) {
+      const status = error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502;
+      res.status(status).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_MEMBER_REMOVE_FAILED" });
+    }
+  });
+
+  app.post("/api/dashboard/accounts/:id/broadcast", auth, async (req, res) => {
+    const accountId = String(req.params.id || "");
+    const threadIDs = Array.isArray(req.body?.threadIDs) ? [...new Set(req.body.threadIDs.map(String))] : [];
+    const message = String(req.body?.message || "").trim();
+    if (!threadIDs.length || threadIDs.length > 25 || threadIDs.some((id) => !GROUP_ID_RE.test(id))) {
+      return res.status(400).json({ ok: false, error: "Choose 1–25 valid destination thread IDs." });
+    }
+    if (!message || message.length > 5000) return res.status(400).json({ ok: false, error: "message must be 1–5000 characters." });
+    const api = await getScopedApi(res, accountId);
+    if (!api) return;
+    const results = [];
+    for (const threadID of threadIDs) {
+      try {
+        await callApi(api, "sendMessage", message, threadID);
+        results.push({ threadID, sent: true });
+      } catch (error) {
+        results.push({ threadID, sent: false, error: safeError(error) });
+      }
+    }
+    res.json({ ok: true, accountId, results, sent: results.filter((item) => item.sent).length, failed: results.filter((item) => !item.sent).length });
+  });
+
+  app.get("/api/dashboard/accounts/:id/analytics", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      const status = await active.getStatus(String(req.params.id));
+      if (!status) return res.status(404).json({ ok: false, error: "Account not found." });
+      await ensureAccountState();
+      const result = await pool.query("SELECT events_received, messages_handled, handler_errors, last_event_at FROM eclipse_account_analytics WHERE account_id = $1", [String(req.params.id)]);
+      const persisted = result.rows?.[0] || {};
+      res.json({ ok: true, accountId: String(req.params.id), connection: status, analytics: {
+        eventsReceived: Number(persisted.events_received ?? status.eventsReceived ?? 0),
+        messagesHandled: Number(persisted.messages_handled ?? status.messagesHandled ?? 0),
+        handlerErrors: Number(persisted.handler_errors ?? status.handlerErrors ?? 0),
+        lastEventAt: persisted.last_event_at || status.lastEventAt || null,
+        note: "Persistent totals are populated by account-scoped event processing; counters may be zero while Bot B automation remains safety-locked."
+      }});
+    } catch (error) {
+      res.status(500).json({ ok: false, error: safeError(error), code: "ACCOUNT_ANALYTICS_FAILED" });
     }
   });
 
