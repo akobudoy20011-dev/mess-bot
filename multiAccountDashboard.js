@@ -846,8 +846,17 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     if (!active) return;
     try {
       const accountId = String(req.params.id);
-      const account = await active.remove(accountId);
       await ensureAccountState();
+      const grants = await pool.query("SELECT thread_id, user_id FROM eclipse_account_temp_admins WHERE account_id = $1 AND status = 'active'", [accountId]);
+      if (grants.rows?.length) {
+        const api = active.getApi(accountId);
+        if (!api) return res.status(409).json({ ok: false, error: "This account has active temporary-admin grants. Reconnect it and revoke/expire those grants before deleting the session.", code: "ACTIVE_TEMP_ADMIN_GRANTS" });
+        for (const grant of grants.rows) {
+          await callApi(api, "changeAdminStatus", String(grant.thread_id), String(grant.user_id), false);
+        }
+        await pool.query("UPDATE eclipse_account_temp_admins SET status = 'revoked', updated_at = NOW() WHERE account_id = $1 AND status = 'active'", [accountId]);
+      }
+      const account = await active.remove(accountId);
       await pool.query("DELETE FROM eclipse_account_group_state WHERE account_id = $1", [accountId]);
       await pool.query("DELETE FROM eclipse_account_analytics WHERE account_id = $1", [accountId]);
       await pool.query("DELETE FROM eclipse_account_jobs WHERE account_id = $1", [accountId]);
