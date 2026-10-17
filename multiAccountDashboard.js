@@ -64,7 +64,29 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     }
   });
 
-  app.get("/api/dashboard/accounts/:id/config", auth, async (req, res) => {\n    const active = await getManager(res);\n    if (!active) return;\n    try {\n      const result = await active.getConfig(String(req.params.id));\n      if (!result) return res.status(404).json({ ok: false, error: "Account not found." });\n      res.json({ ok: true, ...result });\n    } catch (error) { res.status(500).json({ ok: false, error: safeError(error) }); }\n  });\n\n  app.put("/api/dashboard/accounts/:id/config", auth, async (req, res) => {\n    const active = await getManager(res);\n    if (!active) return;\n    try {\n      const result = await active.setConfig(String(req.params.id), req.body?.config);\n      res.json({ ok: true, ...result });\n    } catch (error) {\n      const code = /not found/i.test(error?.message || "") ? 404 : 400;\n      res.status(code).json({ ok: false, error: safeError(error) });\n    }\n  });\n\n  app.get("/api/dashboard/accounts/:id/status", auth, async (req, res) => {
+  app.get("/api/dashboard/accounts/:id/config", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      const result = await active.getConfig(String(req.params.id));
+      if (!result) return res.status(404).json({ ok: false, error: "Account not found." });
+      res.json({ ok: true, ...result });
+    } catch (error) { res.status(500).json({ ok: false, error: safeError(error) }); }
+  });
+
+  app.put("/api/dashboard/accounts/:id/config", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      const result = await active.setConfig(String(req.params.id), req.body?.config);
+      res.json({ ok: true, ...result });
+    } catch (error) {
+      const code = /not found/i.test(error?.message || "") ? 404 : 400;
+      res.status(code).json({ ok: false, error: safeError(error) });
+    }
+  });
+
+  app.get("/api/dashboard/accounts/:id/status", auth, async (req, res) => {
     const active = await getManager(res);
     if (!active) return;
     try {
