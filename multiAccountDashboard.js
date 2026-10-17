@@ -1,0 +1,129 @@
+"use strict";
+
+const { MultiAccountManager } = require("./multiAccountManager");
+const { MultiAccountSessionStore } = require("./multiAccountSessionStore");
+const { createFcaConnector } = require("./multiAccountFcaConnector");
+
+function safeError(error) {
+  const message = String(error?.message || error || "Request failed.");
+  return message.slice(0, 240);
+}
+
+function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = console }) {
+  let store = null;
+  let manager = null;
+  let initPromise = null;
+  let initError = null;
+
+  function initialize() {
+    if (manager) return Promise.resolve(manager);
+    if (initPromise) return initPromise;
+    initPromise = (async () => {
+      if (!process.env.MULTI_ACCOUNT_ENCRYPTION_KEY) {
+        throw new Error("Set MULTI_ACCOUNT_ENCRYPTION_KEY to enable multi-account sessions.");
+      }
+      store = new MultiAccountSessionStore({ pool });
+      await store.init();
+      manager = new MultiAccountManager({
+        store,
+        connector: createFcaConnector({ logger }),
+        onMessage,
+        logger,
+      });
+      await manager.initialize();
+      logger.info?.("[MULTI-ACCOUNT] Persistent account manager initialized.");
+      return manager;
+    })().catch((error) => {
+      initError = error;
+      initPromise = null;
+      throw error;
+    });
+    return initPromise;
+  }
+
+  async function getManager(res) {
+    try {
+      return await initialize();
+    } catch (error) {
+      res.status(503).json({
+        ok: false,
+        error: safeError(error),
+        code: process.env.MULTI_ACCOUNT_ENCRYPTION_KEY ? "MULTI_ACCOUNT_INIT_FAILED" : "MULTI_ACCOUNT_KEY_REQUIRED",
+      });
+      return null;
+    }
+  }
+
+  app.get("/api/dashboard/accounts", auth, async (_req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      res.json({ ok: true, accounts: await active.list() });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: safeError(error) });
+    }
+  });
+
+  app.post("/api/dashboard/accounts", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    const label = String(req.body?.label || "").trim();
+    const session = req.body?.appState ?? req.body?.session;
+    if (!label || label.length > 80) {
+      return res.status(400).json({ ok: false, error: "label must be 1–80 characters." });
+    }
+    if (!Array.isArray(session) || session.length < 1 || session.length > 500) {
+      return res.status(400).json({ ok: false, error: "appState must be a non-empty cookie array (maximum 500 entries)." });
+    }
+    try {
+      const account = await active.add({ label, session });
+      // Session is encrypted before it is persisted; never echo it in the response.
+      res.status(201).json({ ok: true, account });
+    } catch (error) {
+      res.status(400).json({ ok: false, error: safeError(error) });
+    }
+  });
+
+  app.post("/api/dashboard/accounts/:id/connect", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      res.status(202).json({ ok: true, account: await active.connect(String(req.params.id)) });
+    } catch (error) {
+      const code = error?.code === "SESSION_REJECTED" ? 409 : /not found/i.test(error?.message || "") ? 404 : 400;
+      res.status(code).json({ ok: false, error: safeError(error), code: error?.code || "ACCOUNT_CONNECT_FAILED" });
+    }
+  });
+
+  app.post("/api/dashboard/accounts/:id/disconnect", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      res.json({ ok: true, account: await active.disconnect(String(req.params.id)) });
+    } catch (error) {
+      res.status(400).json({ ok: false, error: safeError(error) });
+    }
+  });
+
+  app.delete("/api/dashboard/accounts/:id", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      res.json({ ok: true, account: await active.remove(String(req.params.id)) });
+    } catch (error) {
+      res.status(400).json({ ok: false, error: safeError(error) });
+    }
+  });
+
+  return {
+    initialize,
+    async shutdown() {
+      if (manager) await manager.shutdown();
+    },
+    get status() {
+      return { initialized: Boolean(manager), initializing: Boolean(initPromise), error: initError ? safeError(initError) : null };
+    },
+  };
+}
+
+module.exports = { registerMultiAccountDashboard };
