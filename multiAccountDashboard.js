@@ -52,9 +52,21 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
           action TEXT NOT NULL,
           status TEXT NOT NULL,
           detail TEXT,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+          scheduled_at TIMESTAMPTZ,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `);
+      await pool.query("ALTER TABLE eclipse_account_jobs ADD COLUMN IF NOT EXISTS payload JSONB NOT NULL DEFAULT '{}'::jsonb");
+      await pool.query("ALTER TABLE eclipse_account_jobs ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ");
+      await pool.query("ALTER TABLE eclipse_account_jobs ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0");
+      await pool.query("ALTER TABLE eclipse_account_jobs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()");
+      await pool.query("CREATE INDEX IF NOT EXISTS idx_eclipse_account_jobs_due ON eclipse_account_jobs(status, scheduled_at)");
+      // A process crash may leave a job in running state. Requeue it for
+      // idempotent nickname resumption after the account reconnects.
+      await pool.query("UPDATE eclipse_account_jobs SET status = 'pending', updated_at = NOW() WHERE status = 'running' AND action = 'nickname'");
       accountStateReady = true;
     })().catch((error) => {
       accountStatePromise = null;
@@ -463,6 +475,47 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     }
     res.json({ ok: true, accountId, results, sent: results.filter((item) => item.sent).length, failed: results.filter((item) => !item.sent).length });
   });
+
+  // Persistent nickname jobs are resumed after restart when their owning
+  // account is connected. A database row is the source of truth, not a timer.
+  let jobRunnerBusy = false;
+  async function runDueNicknameJobs() {
+    if (jobRunnerBusy || !manager) return;
+    jobRunnerBusy = true;
+    try {
+      await ensureAccountState();
+      const due = await pool.query("SELECT job_id, account_id, thread_id, target_user_id, payload, attempts FROM eclipse_account_jobs WHERE action = 'nickname' AND status = 'pending' AND (scheduled_at IS NULL OR scheduled_at <= NOW()) ORDER BY scheduled_at NULLS FIRST, job_id ASC LIMIT 10");
+      for (const job of due.rows || []) {
+        const accountId = String(job.account_id);
+        const threadID = String(job.thread_id);
+        const userID = String(job.target_user_id);
+        const lockKey = accountId + ":" + threadID;
+        if (nicknameLocks.has(lockKey)) continue;
+        const api = manager.getApi(accountId);
+        if (!api) continue; // remain pending until this account reconnects
+        nicknameLocks.set(lockKey, true);
+        const claimed = await pool.query("UPDATE eclipse_account_jobs SET status = 'running', attempts = attempts + 1, updated_at = NOW() WHERE job_id = $1 AND account_id = $2 AND status = 'pending' RETURNING job_id", [job.job_id, accountId]);
+        if (!claimed.rows?.length) { nicknameLocks.delete(lockKey); continue; }
+        try {
+          const info = await callApi(api, "getThreadInfo", threadID);
+          const members = Array.isArray(info?.participantIDs) ? info.participantIDs.map(String) : [];
+          if (!members.includes(userID)) throw new Error("Target member is no longer in this account's group.");
+          const nickname = String(job.payload?.nickname || "").trim();
+          if (!nickname || nickname.length > 50) throw new Error("Stored nickname is invalid.");
+          await callApi(api, "changeNickname", nickname, threadID, userID);
+          await pool.query("UPDATE eclipse_account_jobs SET status = 'completed', detail = $2, updated_at = NOW() WHERE job_id = $1 AND account_id = $3", [job.job_id, "Nickname updated.", accountId]);
+        } catch (error) {
+          const attempts = Number(job.attempts || 0) + 1;
+          const status = attempts < 3 && error.code !== "ACCOUNT_API_UNSUPPORTED" ? "pending" : "failed";
+          await pool.query("UPDATE eclipse_account_jobs SET status = $2, detail = $3, updated_at = NOW() WHERE job_id = $1 AND account_id = $4", [job.job_id, status, safeError(error), accountId]);
+        } finally { nicknameLocks.delete(lockKey); }
+      }
+    } catch (error) {
+      logger.warn?.("[MULTI-ACCOUNT] Nickname job runner failed:", safeError(error));
+    } finally { jobRunnerBusy = false; }
+  }
+  const nicknameJobTimer = setInterval(() => { void runDueNicknameJobs(); }, 5000);
+  nicknameJobTimer.unref?.();
 
   // Nickname mutations use a per-account lock and persistent job log. Do
   // not call the legacy nickname guard because its locks/blocklist are global.
