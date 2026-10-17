@@ -248,12 +248,30 @@ const EXTRA_PUNCHLINES = [
   "parang beta version na ayaw mag-update."
 ];
 
+const EXTRA_FORMATS = [
+  (opener, subject, punchline) => `${opener}: ${subject}; ${punchline}`,
+  (opener, subject, punchline) => `${subject}? ${opener}... ${punchline}`,
+  (opener, subject, punchline) => `${opener}, pag ikaw ang ${subject}, ${punchline}`,
+  (opener, subject, punchline) => `kung usapan ay ${subject}, ikaw ang example: ${punchline}`,
+  (opener, subject, punchline) => `${opener}, may award para sa ${subject}: ${punchline}`,
+  (opener, subject, punchline) => `${subject} ka talaga — ${punchline} ${opener}.`,
+  (opener, subject, punchline) => `imagine being ${subject}; ${punchline} ${opener}.`,
+  (opener, subject, punchline) => `${opener}, parang ${subject} na... ${punchline}`,
+  (opener, subject, punchline) => `sa dami ng sinabi mo, ${subject} ang dating — ${punchline}`,
+  (opener, subject, punchline) => `${opener}: ${punchline} Ikaw yung ${subject}.`,
+];
+
 function generateExtraBanatLines() {
   const lines = [];
-  for (const opener of EXTRA_OPENERS) {
-    for (const subject of EXTRA_SUBJECTS) {
-      for (const punchline of EXTRA_PUNCHLINES) {
-        lines.push(`${opener}, ${subject}, ${punchline}`);
+  for (let i = 0; i < EXTRA_OPENERS.length; i++) {
+    for (let j = 0; j < EXTRA_SUBJECTS.length; j++) {
+      for (let k = 0; k < EXTRA_PUNCHLINES.length; k++) {
+        const formatIndex = (i * 7 + j * 3 + k) % EXTRA_FORMATS.length;
+        lines.push(EXTRA_FORMATS[formatIndex](
+          EXTRA_OPENERS[i],
+          EXTRA_SUBJECTS[j],
+          EXTRA_PUNCHLINES[k]
+        ));
       }
     }
   }
