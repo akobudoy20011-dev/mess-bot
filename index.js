@@ -3647,7 +3647,8 @@ const multiAccountRuntime = registerMultiAccountDashboard({
   auth: requireDashboardAccess,
   pool: { query: (...args) => db.query(...args) },
   onMessage: async (context) => {
-    multiAccountRuntime.recordLiveChatEvent(context);
+    try { multiAccountRuntime.recordLiveChatEvent(context); }
+    catch (error) { console.warn("[BOT-B LIVE CHAT] Could not buffer event:", error?.message || error); }
     if (!accountMessageProcessor) return false;
     try {
       return await accountMessageProcessor.handle(context);
