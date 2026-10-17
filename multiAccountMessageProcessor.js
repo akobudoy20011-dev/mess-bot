@@ -5,6 +5,8 @@
 function createAccountMessageProcessor({ manager, pool, logger = console }) {
   const windows = new Map();
   const recentMessageIds = new Map();
+  const sendWindows = new Map();
+  const lastSendAt = new Map();
   const MAX_LINES = 500;
   const WINDOW_MS = 8000;
   const MAX_MESSAGES = 9;
@@ -35,8 +37,18 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
     return true;
   }
 
-  async function send(api, text, threadID) {
+  async function send(api, text, threadID, accountId, config = {}) {
     if (!api || typeof api.sendMessage !== "function") throw new Error("Account sendMessage is unavailable.");
+    const id = String(accountId);
+    const now = Date.now();
+    const previous = lastSendAt.get(id) || 0;
+    if (now - previous < 1000) throw Object.assign(new Error("Bot B send pacing is active; retry shortly."), { code: "ACCOUNT_SEND_RATE_LIMITED" });
+    const cap = Number.isInteger(Number(config.trafficLimitPerMinute)) ? Math.max(1, Math.min(120, Number(config.trafficLimitPerMinute))) : 30;
+    const prior = (sendWindows.get(id) || []).filter(at => now - at < 60000);
+    if (prior.length >= cap) throw Object.assign(new Error("Bot B account traffic limit reached for this minute."), { code: "ACCOUNT_SEND_RATE_LIMITED" });
+    prior.push(now);
+    sendWindows.set(id, prior);
+    lastSendAt.set(id, now);
     await new Promise((resolve, reject) => api.sendMessage(text, threadID, error => error ? reject(error) : resolve()));
   }
 
@@ -83,15 +95,15 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
       const action = command[1].toLowerCase();
       const argument = String(command[2] || "").trim();
       if (action === "status") {
-        await send(api, "Bot B is connected. Automatic replies: " + (config.automationEnabled === true ? "ON" : "OFF") + ". Anti-spam: " + (config.antiSpamEnabled === true ? "ON" : "OFF") + ".", threadID);
+        await send(api, "Bot B is connected. Automatic replies: " + (config.automationEnabled === true ? "ON" : "OFF") + ". Anti-spam: " + (config.antiSpamEnabled === true ? "ON" : "OFF") + ".", threadID, accountId, config);
       } else if (action === "automation" && /^(on|off)$/i.test(argument)) {
         const enabled = argument.toLowerCase() === "on";
         await setConfig(accountId, { automationEnabled: enabled });
-        await send(api, "Bot B automatic replies " + (enabled ? "enabled" : "disabled") + " for this account.", threadID);
+        await send(api, "Bot B automatic replies " + (enabled ? "enabled" : "disabled") + " for this account.", threadID, accountId, config);
       } else if (action === "admins" && /^list$/i.test(argument)) {
-        await send(api, "Bot B admin IDs: " + (adminIds.join(", ") || "(none configured)") + ".", threadID);
+        await send(api, "Bot B admin IDs: " + (adminIds.join(", ") || "(none configured)") + ".", threadID, accountId, config);
       } else {
-        await send(api, "Commands: /eclipse status, /eclipse automation on|off, /eclipse admins list", threadID);
+        await send(api, "Commands: /eclipse status, /eclipse automation on|off, /eclipse admins list", threadID, accountId, config);
       }
       return markHandled(accountId);
     }
@@ -118,7 +130,7 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
       : [];
     if (!lines.length) return false;
     const line = lines[Math.floor(Math.random() * lines.length)].slice(0, 1500);
-    await send(api, line, threadID);
+    await send(api, line, threadID, accountId, config);
     return markHandled(accountId);
   }
 
