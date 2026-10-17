@@ -909,6 +909,11 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     async sendMessage(accountId, api, message, threadID) {
       return sendScopedMessage(String(accountId), api, message, threadID);
     },
+    async removeMember(accountId, api, userID, threadID) {
+      const id = String(accountId);
+      if (!manager || manager.getApi(id) !== api) throw Object.assign(new Error("Refusing to use a different account API."), { code: "ACCOUNT_API_SCOPE_MISMATCH" });
+      return callApi(api, "removeUserFromGroup", String(userID), String(threadID));
+    },
 
     async getAccountStatus(accountId) {
       if (!manager) return null;
