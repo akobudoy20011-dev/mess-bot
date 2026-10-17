@@ -152,6 +152,56 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     } catch (error) { res.status(500).json({ ok: false, error: safeError(error) }); }
   });
 
+  app.get("/api/dashboard/accounts/:id/settings", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      const result = await active.getConfig(String(req.params.id));
+      if (!result) return res.status(404).json({ ok: false, error: "Account not found." });
+      const config = result.config || {};
+      res.json({ ok: true, accountId: String(req.params.id), settings: {
+        automationEnabled: config.automationEnabled === true,
+        antiSpamEnabled: config.antiSpamEnabled === true,
+        moderationEnabled: config.moderationEnabled === true,
+        adminUserIds: Array.isArray(config.adminUserIds) ? config.adminUserIds : [],
+        banatLines: Array.isArray(config.banatLines) ? config.banatLines : [],
+        trafficLimitPerMinute: config.trafficLimitPerMinute || 30
+      }});
+    } catch (error) { res.status(500).json({ ok: false, error: safeError(error) }); }
+  });
+
+  app.put("/api/dashboard/accounts/:id/settings", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    const input = req.body?.settings;
+    if (!input || typeof input !== "object" || Array.isArray(input)) return res.status(400).json({ ok: false, error: "settings must be an object." });
+    const settings = {};
+    for (const key of Object.keys(input)) {
+      if (!["automationEnabled", "antiSpamEnabled", "moderationEnabled", "adminUserIds", "banatLines", "trafficLimitPerMinute"].includes(key)) {
+        return res.status(400).json({ ok: false, error: "Unsupported account setting: " + key });
+      }
+      const value = input[key];
+      if (["automationEnabled", "antiSpamEnabled", "moderationEnabled"].includes(key)) {
+        if (typeof value !== "boolean") return res.status(400).json({ ok: false, error: key + " must be boolean." });
+        settings[key] = value;
+      } else if (key === "adminUserIds") {
+        if (!Array.isArray(value) || value.length > 100 || value.some(id => !USER_ID_RE.test(String(id)))) return res.status(400).json({ ok: false, error: "adminUserIds must contain up to 100 numeric Messenger user IDs." });
+        settings[key] = [...new Set(value.map(String))];
+      } else if (key === "banatLines") {
+        if (!Array.isArray(value) || value.length > 500 || value.some(line => typeof line !== "string" || !line.trim() || line.length > 1500)) return res.status(400).json({ ok: false, error: "banatLines must contain up to 500 non-empty lines, each no longer than 1500 characters." });
+        settings[key] = value.map(line => line.trim());
+      } else {
+        const number = Number(value);
+        if (!Number.isInteger(number) || number < 1 || number > 120) return res.status(400).json({ ok: false, error: "trafficLimitPerMinute must be an integer from 1 to 120." });
+        settings[key] = number;
+      }
+    }
+    try {
+      const result = await active.setConfig(String(req.params.id), settings);
+      res.json({ ok: true, ...result });
+    } catch (error) { res.status(/not found/i.test(error?.message || "") ? 404 : 400).json({ ok: false, error: safeError(error) }); }
+  });
+
   app.put("/api/dashboard/accounts/:id/config", auth, async (req, res) => {
     const active = await getManager(res);
     if (!active) return;
