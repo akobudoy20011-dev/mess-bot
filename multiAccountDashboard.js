@@ -15,8 +15,8 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
   let initPromise = null;
   let initError = null;
 
-  const GROUP_ID_RE = /^\\d{6,32}$/;
-  const USER_ID_RE = /^\\d{6,20}$/;
+  const GROUP_ID_RE = /^\d{6,32}$/;
+  const USER_ID_RE = /^\d{6,20}$/;
   let accountStateReady = false;
   let accountStatePromise = null;
   const liveChats = new Map();
@@ -494,7 +494,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
         if (typeof settings[key] !== "boolean") return res.status(400).json({ ok: false, error: key + " must be a boolean." });
         clean[key] = settings[key];
       } else {
-        clean.notes = String(settings.notes || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, 500);
+        clean.notes = String(settings.notes || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 500);
       }
     }
     try {
