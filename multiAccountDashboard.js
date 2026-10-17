@@ -35,7 +35,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       seq: ++state.seq,
       messageID: String(event.messageID || event.messageId || "") || null,
       senderID: senderID || null,
-      text: String(event.body || "").replace(/\\u0000/g, "").slice(0, 2000),
+      text: String(event.body || "").replace(/\u0000/g, "").slice(0, 2000),
       own: Boolean(ownID && senderID === ownID),
       at: Number(event.timestamp) > 0 ? Number(event.timestamp) : Date.now()
     });
@@ -511,7 +511,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
 
   app.post("/api/dashboard/accounts/:id/groups/:threadID/title", auth, async (req, res) => {
     const threadID = String(req.params.threadID || "");
-    const title = String(req.body?.title || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim();
+    const title = String(req.body?.title || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim();
     if (!GROUP_ID_RE.test(threadID) || !title || title.length > 100) {
       return res.status(400).json({ ok: false, error: "Valid threadID and a title of 1–100 characters are required." });
     }
@@ -635,7 +635,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     const accountId = String(req.params.id || "");
     const threadID = String(req.body?.threadID || "");
     const userID = String(req.body?.userID || "");
-    const reason = String(req.body?.reason || "Dashboard moderation").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, 200);
+    const reason = String(req.body?.reason || "Dashboard moderation").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
     if (!GROUP_ID_RE.test(threadID) || !USER_ID_RE.test(userID)) return res.status(400).json({ ok: false, error: "Valid thread and user IDs are required." });
     const active = await getManager(res);
     if (!active) return;
@@ -745,7 +745,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     const accountId = String(req.params.id || "");
     const threadID = String(req.body?.threadID || "");
     const userID = String(req.body?.userID || "");
-    const nickname = String(req.body?.nickname || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim();
+    const nickname = String(req.body?.nickname || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim();
     const scheduledAtInput = req.body?.scheduledAt;
     const scheduledAt = scheduledAtInput ? new Date(scheduledAtInput) : null;
     if (!GROUP_ID_RE.test(threadID) || !USER_ID_RE.test(userID) || !nickname || nickname.length > 50) {
