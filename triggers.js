@@ -2236,13 +2236,22 @@ async function getTriggerReply(
       const isFlirtyBanatGroup =
         group.name === "banat-natural";
 
-      const fallbackReply = isFlirtyBanatGroup
-        ? banatContextualPick(
-            group.replies,
+      // Route ordinary "Jaiden" trigger hits through the same expanded,
+      // thread-wide no-repeat pool as dashboard-targeted Jaiden mode.
+      // Otherwise only dashboard mode can access the 1,200-entry pool and
+      // ordinary trigger hits keep cycling the smaller legacy array.
+      const fallbackReply = group.name === "jaiden"
+        ? pickBanatJaidenReply(
             threadId,
-            rawText
+            String(options?.targetName || "").trim() || "you"
           )
-        : getNextReply(group);
+        : isFlirtyBanatGroup
+          ? banatContextualPick(
+              group.replies,
+              threadId,
+              rawText
+            )
+          : getNextReply(group);
 
       if (!fallbackReply) {
         return null;
