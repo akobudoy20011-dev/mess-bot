@@ -27,7 +27,7 @@ function harness(configs) {
       }
       if (sql.startsWith("SELECT warned_at FROM eclipse_account_spam_warnings")) {
         const row = warnings.get(params.join(":"));
-        return { rows: row ? [{ warned_at: row.warned_at }] : [] };
+        return { rows: row ? [{ warned_at: row.warned_at, count: row.count }] : [] };
       }
       if (sql.startsWith("INSERT INTO eclipse_account_spam_warnings")) {
         const key = params.join(":");
@@ -157,4 +157,41 @@ test("Bot B removes a locally banned user who rejoins, using only that account A
   });
   assert.equal(handled,true);
   assert.deepEqual(removed,[["333333","123456789"]]);
+});
+
+
+test("Bot B repeat-spam escalation removes only a verified non-admin through the selected account API", async () => {
+  const configs = new Map([["b", { automationEnabled: false, antiSpamEnabled: true, moderationEnabled: true, adminUserIds: [] }]]);
+  const { processor, warnings } = harness(configs);
+  warnings.set("b:123456789:333333", { count: 2, warned_at: new Date(Date.now() - 180000) });
+  const removed = [];
+  const api = {
+    accountId: "b",
+    getCurrentUserID: () => "222222",
+    sendMessage: (_text, _thread, cb) => cb(null, {}),
+    getThreadInfo: (_thread, cb) => cb(null, { participantIDs: ["333333", "222222"], adminIDs: ["222222"] }),
+    removeUserFromGroup: (userID, threadID, cb) => { removed.push([userID, threadID]); cb(null, {}); }
+  };
+  for (let i = 0; i < 10; i++) {
+    await processor.handle({ accountId: "b", api, event: { type: "message", threadID: "123456789", senderID: "333333", body: "spam " + i, messageID: "escalation-" + i } });
+  }
+  assert.deepEqual(removed, [["333333", "123456789"]]);
+});
+
+test("Bot B repeat-spam escalation fails closed when admin roles are unavailable", async () => {
+  const configs = new Map([["b", { automationEnabled: false, antiSpamEnabled: true, moderationEnabled: true, adminUserIds: [] }]]);
+  const { processor, warnings } = harness(configs);
+  warnings.set("b:123456789:333333", { count: 2, warned_at: new Date(Date.now() - 180000) });
+  let removed = 0;
+  const api = {
+    accountId: "b",
+    getCurrentUserID: () => "222222",
+    sendMessage: (_text, _thread, cb) => cb(null, {}),
+    getThreadInfo: (_thread, cb) => cb(null, { participantIDs: ["333333"] }),
+    removeUserFromGroup: (_userID, _thread, cb) => { removed++; cb(null, {}); }
+  };
+  for (let i = 0; i < 10; i++) {
+    await processor.handle({ accountId: "b", api, event: { type: "message", threadID: "123456789", senderID: "333333", body: "spam " + i, messageID: "unsafe-escalation-" + i } });
+  }
+  assert.equal(removed, 0);
 });
