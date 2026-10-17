@@ -1,0 +1,224 @@
+"use strict";
+
+const { EventEmitter } = require("node:events");
+const { randomUUID } = require("node:crypto");
+
+const ALLOWED_STATES = new Set([
+  "saved",
+  "connecting",
+  "connected",
+  "disconnected",
+  "needs_reauth",
+  "error",
+]);
+
+/**
+ * Owns independent account runtimes. The connector is injected so each
+ * account gets its own API instance and listener rather than sharing globals.
+ *
+ * connector({ account, session, onEvent, onState }) must resolve to an object
+ * with an API instance and an optional async close() method:
+ *   { api, close }
+ * Message handlers must use the accountId supplied in onEvent.
+ */
+class MultiAccountManager extends EventEmitter {
+  constructor({ store, connector, onMessage, logger = console, reconnect = {} }) {
+    super();
+    if (!store || typeof store.list !== "function" ||
+        typeof store.save !== "function" ||
+        typeof store.getSession !== "function") {
+      throw new TypeError("A persistent account store is required.");
+    }
+    if (typeof connector !== "function") {
+      throw new TypeError("A per-account connector function is required.");
+    }
+    this.store = store;
+    this.connector = connector;
+    this.onMessage = typeof onMessage === "function" ? onMessage : async () => {};
+    this.logger = logger;
+    this.runtimes = new Map();
+    this.stopping = false;
+    this.baseBackoffMs = Math.max(1000, Number(reconnect.baseMs) || 2000);
+    this.maxBackoffMs = Math.max(this.baseBackoffMs, Number(reconnect.maxMs) || 300000);
+  }
+
+  async initialize() {
+    const accounts = await this.store.list();
+    for (const account of accounts) {
+      if (account.enabled !== false && account.status !== "needs_reauth") {
+        // Startup reconnects are isolated; one failed account cannot prevent
+        // the other saved accounts from being restored.
+        this.connect(account.id).catch((error) => {
+          this.logger.error?.("[MULTI-ACCOUNT] Startup reconnect failed:", error?.message || error);
+        });
+      }
+    }
+    return accounts.length;
+  }
+
+  async add({ label, session, accountId = randomUUID() }) {
+    if (!label || typeof label !== "string" || !label.trim()) {
+      throw new TypeError("Account label is required.");
+    }
+    if (this.runtimes.has(accountId)) {
+      throw new Error("Account ID already exists.");
+    }
+    await this.store.save({
+      id: accountId,
+      label: label.trim().slice(0, 80),
+      enabled: true,
+      status: "saved",
+      createdAt: new Date().toISOString(),
+    }, session);
+    this.emit("account", { id: accountId, status: "saved" });
+    return { id: accountId, label: label.trim().slice(0, 80), status: "saved" };
+  }
+
+  async connect(accountId) {
+    if (this.stopping) throw new Error("Account manager is shutting down.");
+    const record = await this.store.get(accountId);
+    if (!record) throw new Error("Account not found.");
+    if (record.enabled === false) throw new Error("Account is disabled.");
+
+    let runtime = this.runtimes.get(accountId);
+    if (runtime?.connecting) return runtime.connectPromise;
+    if (runtime?.api) return { id: accountId, status: "connected" };
+
+    if (!runtime) {
+      runtime = { id: accountId, api: null, close: null, connecting: false,
+        attempts: 0, retryTimer: null, generation: 0, connectPromise: null };
+      this.runtimes.set(accountId, runtime);
+    }
+
+    runtime.connecting = true;
+    const generation = ++runtime.generation;
+    await this.store.setStatus?.(accountId, "connecting");
+    this.emit("account", { id: accountId, status: "connecting" });
+
+    runtime.connectPromise = (async () => {
+      try {
+        const session = await this.store.getSession(accountId);
+        if (!session) throw Object.assign(new Error("Saved session is unavailable."), { code: "SESSION_MISSING" });
+        const connected = await this.connector({
+          account: record,
+          session,
+          onEvent: (event) => {
+            if (generation !== runtime.generation || runtime.api == null) return;
+            Promise.resolve(this.onMessage({ accountId, account: record, api: runtime.api, event }))
+              .catch((error) => this.logger.error?.("[MULTI-ACCOUNT] Message handler failed:", error?.message || error));
+          },
+          onState: (state, error) => this._handleState(accountId, generation, state, error),
+        });
+        if (!connected || !connected.api) throw new Error("Connector did not return an API instance.");
+        if (generation !== runtime.generation || this.stopping) {
+          await connected.close?.();
+          return { id: accountId, status: "superseded" };
+        }
+        runtime.api = connected.api;
+        runtime.close = typeof connected.close === "function" ? connected.close : null;
+        runtime.attempts = 0;
+        runtime.connecting = false;
+        await this.store.setStatus?.(accountId, "connected");
+        this.emit("account", { id: accountId, status: "connected" });
+        return { id: accountId, status: "connected" };
+      } catch (error) {
+        runtime.connecting = false;
+        const needsReauth = error?.code === "SESSION_REJECTED" || error?.code === "SESSION_MISSING";
+        await this.store.setStatus?.(accountId, needsReauth ? "needs_reauth" : "error");
+        this.emit("account", { id: accountId, status: needsReauth ? "needs_reauth" : "error", error: error?.message });
+        if (!needsReauth && !this.stopping) this._scheduleReconnect(accountId, runtime);
+        throw error;
+      }
+    })();
+    return runtime.connectPromise;
+  }
+
+  async _handleState(accountId, generation, state, error) {
+    const runtime = this.runtimes.get(accountId);
+    if (!runtime || runtime.generation !== generation) return;
+    if (state === "session_rejected" || state === "needs_reauth") {
+      runtime.generation++;
+      await this._closeRuntime(runtime);
+      await this.store.setStatus?.(accountId, "needs_reauth");
+      this.emit("account", { id: accountId, status: "needs_reauth", error: error?.message });
+      return;
+    }
+    if (state === "disconnected" || state === "error") {
+      await this._closeRuntime(runtime);
+      await this.store.setStatus?.(accountId, state);
+      this.emit("account", { id: accountId, status, error: error?.message });
+      if (!this.stopping) this._scheduleReconnect(accountId, runtime);
+    }
+  }
+
+  _scheduleReconnect(accountId, runtime) {
+    if (runtime.retryTimer || this.stopping) return;
+    runtime.attempts++;
+    const exponential = Math.min(this.maxBackoffMs, this.baseBackoffMs * (2 ** Math.min(runtime.attempts - 1, 16)));
+    const jittered = Math.round(exponential * (0.8 + Math.random() * 0.4));
+    runtime.retryTimer = setTimeout(() => {
+      runtime.retryTimer = null;
+      this.connect(accountId).catch(() => {});
+    }, jittered);
+    runtime.retryTimer.unref?.();
+  }
+
+  async _closeRuntime(runtime) {
+    const close = runtime.close;
+    runtime.api = null;
+    runtime.close = null;
+    if (close) {
+      try { await close(); } catch (error) {
+        this.logger.warn?.("[MULTI-ACCOUNT] Runtime close failed:", error?.message || error);
+      }
+    }
+  }
+
+  async disconnect(accountId) {
+    const runtime = this.runtimes.get(accountId);
+    if (runtime) {
+      runtime.generation++;
+      if (runtime.retryTimer) clearTimeout(runtime.retryTimer);
+      runtime.retryTimer = null;
+      runtime.connecting = false;
+      await this._closeRuntime(runtime);
+      this.runtimes.delete(accountId);
+    }
+    await this.store.setStatus?.(accountId, "disconnected");
+    this.emit("account", { id: accountId, status: "disconnected" });
+    return { id: accountId, status: "disconnected" };
+  }
+
+  async remove(accountId) {
+    await this.disconnect(accountId);
+    await this.store.remove?.(accountId);
+    this.emit("account", { id: accountId, status: "removed" });
+    return { id: accountId, status: "removed" };
+  }
+
+  async list() {
+    const records = await this.store.list();
+    return records.map(({ id, label, enabled, status, createdAt }) => ({
+      id, label, enabled: enabled !== false,
+      status: this.runtimes.get(id)?.api ? "connected" : (status || "saved"),
+      createdAt,
+    }));
+  }
+
+  getApi(accountId) {
+    return this.runtimes.get(accountId)?.api || null;
+  }
+
+  async shutdown() {
+    this.stopping = true;
+    await Promise.all([...this.runtimes.values()].map(async (runtime) => {
+      if (runtime.retryTimer) clearTimeout(runtime.retryTimer);
+      runtime.retryTimer = null;
+      runtime.generation++;
+      await this._closeRuntime(runtime);
+    }));
+    this.runtimes.clear();
+  }
+}
+
+module.exports = { MultiAccountManager, ALLOWED_STATES };
