@@ -101,7 +101,7 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
       ? config.adminUserIds.map(String).filter(id => /^\d{6,20}$/.test(id))
       : [];
     const isAdmin = adminIds.includes(senderID);
-    const command = body.match(/^\\/eclipse\\s+(automation|admins|status)(?:\\s+([\\s\\S]+))?$/i);
+    const command = body.match(/^\/eclipse\s+(automation|admins|status)(?:\s+([\s\S]+))?$/i);
 
     if (command && isAdmin) {
       const action = command[1].toLowerCase();
