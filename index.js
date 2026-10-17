@@ -273,6 +273,8 @@ const ACTIVE_THREAD_EXPIRY_MS =
 
 const lastRandomRoastByThread = new Map();
 const activeThreads = new Map();
+// Multi-account broadcasts must only target threads observed by the originating account.
+const activeThreadsByAccount = new Map();
 const dashboardKnownGroups = new Map();
 const dashboardSetNNJobs = new Map();
 const dashboardRemoveNNJobs = new Map();
@@ -6966,7 +6968,8 @@ function attemptLogin() {
             });
 
             registerActiveThread(
-              threadID
+              threadID,
+              event?.__eclipseAccountId || null
             );
 
             void registerGCActivity(
@@ -7019,7 +7022,8 @@ void initializeMessengerSession();
 // ============================================================
 
 function registerActiveThread(
-  threadID
+  threadID,
+  accountId = null
 ) {
   if (!threadID) {
     return;
@@ -7028,10 +7032,13 @@ function registerActiveThread(
   const now =
     Date.now();
 
-  activeThreads.set(
-    String(threadID),
-    now
-  );
+  const normalizedThreadID = String(threadID);
+  activeThreads.set(normalizedThreadID, now);
+  if (accountId) {
+    const accountKey = String(accountId);
+    if (!activeThreadsByAccount.has(accountKey)) activeThreadsByAccount.set(accountKey, new Map());
+    activeThreadsByAccount.get(accountKey).set(normalizedThreadID, now);
+  }
 
   void db.isBibleVerseEnabled(
     String(threadID)
@@ -10129,7 +10136,8 @@ async function handleMessage(
             broadcastToAllThreads(
               api,
               pendingBroadcast.message,
-              imagePath
+              imagePath,
+              event?.__eclipseAccountId || null
             );
 
           if (!result.queued) {
@@ -10362,7 +10370,8 @@ async function handleMessage(
       broadcastToAllThreads(
         api,
         message,
-        imagePath
+        imagePath,
+        event?.__eclipseAccountId || null
       );
 
     if (!result.queued) {
@@ -11503,7 +11512,8 @@ function cleanupBroadcastFingerprintMap() {
 function broadcastToAllThreads(
   api,
   message,
-  imagePath = null
+  imagePath = null,
+  accountId = null
 ) {
   if (
     !message ||
@@ -11521,10 +11531,8 @@ function broadcastToAllThreads(
 
   registerActiveThreadCleanup();
 
-  const threads =
-    Array.from(
-      activeThreads.keys()
-    );
+  const accountThreads = accountId ? activeThreadsByAccount.get(String(accountId)) : null;
+  const threads = Array.from((accountId ? (accountThreads || new Map()) : activeThreads).keys());
 
   if (
     threads.length === 0
