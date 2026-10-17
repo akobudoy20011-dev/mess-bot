@@ -700,10 +700,15 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       const info = await callApi(api, "getThreadInfo", threadID);
       const members = Array.isArray(info?.participantIDs) ? info.participantIDs.map(String) : [];
       if (!members.includes(userID)) return res.status(404).json({ ok: false, error: "That user is not a member of this account's group." });
-      await callApi(api, "changeAdminStatus", threadID, userID, true);
       await ensureAccountState();
       const expiresAt = new Date(Date.now() + durationMinutes * 60000).toISOString();
       await pool.query("INSERT INTO eclipse_account_temp_admins (account_id, thread_id, user_id, expires_at, status) VALUES ($1, $2, $3, $4, 'active') ON CONFLICT (account_id, thread_id, user_id) DO UPDATE SET expires_at = EXCLUDED.expires_at, status = 'active', updated_at = NOW()", [accountId, threadID, userID, expiresAt]);
+      try {
+        await callApi(api, "changeAdminStatus", threadID, userID, true);
+      } catch (error) {
+        await pool.query("UPDATE eclipse_account_temp_admins SET status = 'failed', updated_at = NOW() WHERE account_id = $1 AND thread_id = $2 AND user_id = $3", [accountId, threadID, userID]);
+        throw error;
+      }
       res.status(201).json({ ok: true, accountId, threadID, userID, expiresAt });
     } catch (error) { res.status(error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_TEMP_ADMIN_FAILED" }); }
   });
