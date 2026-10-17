@@ -259,6 +259,17 @@ function pickTriggerVariant(scope, triggerName, variants, options = {}) {
   return pickFromBag(scope, `trigger:${triggerName}`, variants, options);
 }
 
+function clearPool(poolName, scope = null) {
+  const suffix = `::${String(poolName || "default")}`;
+  const exactKey = scope == null ? null : keyFor(scope, poolName);
+  for (const key of bags.keys()) {
+    if (key.endsWith(suffix) && (exactKey == null || key === exactKey)) {
+      bags.delete(key);
+    }
+  }
+  persistBags();
+}
+
 function clear(scope = null) {
   if (scope == null) {
     bags.clear();
@@ -281,4 +292,5 @@ module.exports = {
   pickUnusedWeighted,
   pickTriggerVariant,
   clear,
+  clearPool,
 };
