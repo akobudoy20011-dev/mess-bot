@@ -253,14 +253,20 @@ class MultiAccountManager extends EventEmitter {
     const record = await this.store.get(accountId);
     if (!record) throw new Error("Account not found.");
     if (!config || typeof config !== "object" || Array.isArray(config)) throw new TypeError("config must be an object.");
-    const allowed = new Set(["automationEnabled", "trafficLimitPerMinute"]);
+    const allowed = new Set(["automationEnabled", "antiSpamEnabled", "moderationEnabled", "adminUserIds", "banatLines", "trafficLimitPerMinute"]);
     const current = await this.store.getConfig(accountId);
     const next = { ...current };
     for (const [key, value] of Object.entries(config)) {
       if (!allowed.has(key)) throw new TypeError("Unsupported account setting: " + key);
-      if (["automationEnabled", "antiSpamEnabled", "moderationEnabled", "broadcastEnabled"].includes(key)) {
+      if (["automationEnabled", "antiSpamEnabled", "moderationEnabled"].includes(key)) {
         if (typeof value !== "boolean") throw new TypeError(key + " must be boolean.");
         next[key] = value;
+      } else if (key === "adminUserIds") {
+        if (!Array.isArray(value) || value.length > 100 || value.some(id => !/^\\d{6,20}$/.test(String(id)))) throw new TypeError("adminUserIds must contain up to 100 numeric Messenger IDs.");
+        next[key] = [...new Set(value.map(String))];
+      } else if (key === "banatLines") {
+        if (!Array.isArray(value) || value.length > 500 || value.some(line => typeof line !== "string" || !line.trim() || line.length > 1500)) throw new TypeError("banatLines must contain up to 500 non-empty lines up to 1500 characters.");
+        next[key] = value.map(line => line.trim());
       } else {
         const number = Number(value);
         if (!Number.isInteger(number) || number < 1 || number > 120) throw new TypeError("trafficLimitPerMinute must be an integer from 1 to 120.");
