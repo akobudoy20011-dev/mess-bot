@@ -180,7 +180,7 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
               const adminIDs = Array.isArray(info?.adminIDs)
                 ? info.adminIDs.map(item => String(typeof item === "object" ? (item?.id || item?.userID || item?.userId || "") : item))
                 : null;
-              if (participantIDs.includes(senderID) && Array.isArray(adminIDs) && !adminIDs.includes(senderID) && !adminIds.includes(senderID)) {
+              if (participantIDs.includes(senderID) && Array.isArray(adminIDs) && adminIDs.length > 0 && !adminIDs.includes(senderID) && !adminIds.includes(senderID)) {
                 await manager.removeMember(accountId, api, senderID, threadID);
                 removed = true;
                 logger.warn?.("[BOT-B ANTI-SPAM] Removed repeat spammer " + senderID + " from account " + accountId + " group " + threadID);
