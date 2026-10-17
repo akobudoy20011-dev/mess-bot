@@ -7007,6 +7007,7 @@ async function handleMessage(
   event
 ) {
   assertTrafficGovernorApi(api, "MESSAGE ROUTER");
+  const botAccountID = String(typeof api.getCurrentUserID === "function" ? api.getCurrentUserID() : eclipseUserID || "").trim();
   watchdogHeartbeat();
 
   const {
@@ -7197,7 +7198,7 @@ async function handleMessage(
       }
 
       const botID = String(
-        typeof api.getCurrentUserID === "function" ? api.getCurrentUserID() : eclipseUserID || ""
+        typeof api.getCurrentUserID === "function" ? api.getCurrentUserID() : botAccountID || ""
       ).trim();
       if (botID && participantID === botID) {
         sendReplyWithTyping(api, "⛔ I can't set a nickname for the bot account.", threadID);
@@ -7276,7 +7277,7 @@ async function handleMessage(
       const botID = String(
         typeof api.getCurrentUserID === "function"
           ? api.getCurrentUserID()
-          : eclipseUserID || ""
+          : botAccountID || ""
       ).trim();
 
       const participantIDs = new Set(
@@ -7520,7 +7521,7 @@ async function handleMessage(
       const botID = String(
         typeof api.getCurrentUserID === "function"
           ? api.getCurrentUserID()
-          : eclipseUserID || ""
+          : botAccountID || ""
       ).trim();
 
       // Member lists differ across ws3-fca versions: participantIDs may be
@@ -8230,7 +8231,7 @@ async function handleMessage(
   // ==========================================================
 
   const reactionSenderAllowed =
-    (dashboardReactionConfig.eclipse_messages && senderId === eclipseUserID) ||
+    (dashboardReactionConfig.eclipse_messages && senderId === botAccountID) ||
     (dashboardReactionConfig.owner_messages && isOwner(senderId));
 
   if (
@@ -8248,7 +8249,7 @@ async function handleMessage(
       if (roastEnabled) {
         const messageID = String(event.messageID);
         const reactionLabel =
-          senderId === eclipseUserID ? "bot message" : "admin message";
+          senderId === botAccountID ? "bot message" : "admin message";
 
         const reactionCallback = (reactionError) => {
           if (reactionError) {
@@ -8315,8 +8316,8 @@ async function handleMessage(
   // response pipeline. Its message may be reacted to above, but it must
   // not cause another Banat reply.
   if (
-    eclipseUserID &&
-    senderId === eclipseUserID
+    botAccountID &&
+    senderId === botAccountID
   ) {
     return;
   }
