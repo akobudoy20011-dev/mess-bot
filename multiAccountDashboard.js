@@ -824,7 +824,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
         messagesHandled: Number(persisted.messages_handled ?? status.messagesHandled ?? 0),
         handlerErrors: Number(persisted.handler_errors ?? status.handlerErrors ?? 0),
         lastEventAt: persisted.last_event_at || status.lastEventAt || null,
-        note: "Persistent totals are populated by account-scoped event processing; counters may be zero while Bot B automation remains safety-locked."
+        note: "Persistent totals come from Bot B's independent account-scoped message processor; uptime and live connection state reset on process restart."
       }});
     } catch (error) {
       res.status(500).json({ ok: false, error: safeError(error), code: "ACCOUNT_ANALYTICS_FAILED" });
