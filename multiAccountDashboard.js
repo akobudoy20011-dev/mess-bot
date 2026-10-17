@@ -64,6 +64,30 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       await pool.query("ALTER TABLE eclipse_account_jobs ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0");
       await pool.query("ALTER TABLE eclipse_account_jobs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()");
       await pool.query("CREATE INDEX IF NOT EXISTS idx_eclipse_account_jobs_due ON eclipse_account_jobs(status, scheduled_at)");
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS eclipse_account_bans (
+          account_id TEXT NOT NULL,
+          thread_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          reason TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (account_id, thread_id, user_id)
+        )
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS eclipse_account_temp_admins (
+          account_id TEXT NOT NULL,
+          thread_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL,
+          status TEXT NOT NULL DEFAULT 'active',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (account_id, thread_id, user_id)
+        )
+      `);
+      await pool.query("CREATE INDEX IF NOT EXISTS idx_eclipse_temp_admin_expiry ON eclipse_account_temp_admins(status, expires_at)");
+
       // A process crash may leave a job in running state. Requeue it for
       // idempotent nickname resumption after the account reconnects.
       await pool.query("UPDATE eclipse_account_jobs SET status = 'pending', updated_at = NOW() WHERE status = 'running' AND action = 'nickname'");
@@ -516,6 +540,100 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
   }
   const nicknameJobTimer = setInterval(() => { void runDueNicknameJobs(); }, 5000);
   nicknameJobTimer.unref?.();
+
+  // Account-isolated local bans. The ban list is keyed by account + group +
+  // user, and group removal is executed only through that account's API.
+  app.get("/api/dashboard/accounts/:id/moderation/bans", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      await ensureAccountState();
+      const result = await pool.query("SELECT thread_id, user_id, reason, created_at FROM eclipse_account_bans WHERE account_id = $1 ORDER BY created_at DESC LIMIT 500", [String(req.params.id)]);
+      res.json({ ok: true, accountId: String(req.params.id), bans: result.rows || [] });
+    } catch (error) { res.status(500).json({ ok: false, error: safeError(error) }); }
+  });
+
+  app.post("/api/dashboard/accounts/:id/moderation/ban", auth, async (req, res) => {
+    const accountId = String(req.params.id || "");
+    const threadID = String(req.body?.threadID || "");
+    const userID = String(req.body?.userID || "");
+    const reason = String(req.body?.reason || "Dashboard moderation").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, 200);
+    if (!GROUP_ID_RE.test(threadID) || !USER_ID_RE.test(userID)) return res.status(400).json({ ok: false, error: "Valid thread and user IDs are required." });
+    const api = await getScopedApi(res, accountId);
+    if (!api) return;
+    try {
+      const info = await callApi(api, "getThreadInfo", threadID);
+      const members = Array.isArray(info?.participantIDs) ? info.participantIDs.map(String) : [];
+      if (!members.includes(userID)) return res.status(404).json({ ok: false, error: "That user is not a member of this account's group." });
+      await ensureAccountState();
+      await pool.query("INSERT INTO eclipse_account_bans (account_id, thread_id, user_id, reason) VALUES ($1, $2, $3, $4) ON CONFLICT (account_id, thread_id, user_id) DO UPDATE SET reason = EXCLUDED.reason, created_at = NOW()", [accountId, threadID, userID, reason]);
+      await callApi(api, "removeUserFromGroup", userID, threadID);
+      res.json({ ok: true, accountId, threadID, userID, banned: true, removed: true });
+    } catch (error) {
+      res.status(error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_BAN_FAILED" });
+    }
+  });
+
+  app.post("/api/dashboard/accounts/:id/moderation/unban", auth, async (req, res) => {
+    const accountId = String(req.params.id || "");
+    const threadID = String(req.body?.threadID || "");
+    const userID = String(req.body?.userID || "");
+    if (!GROUP_ID_RE.test(threadID) || !USER_ID_RE.test(userID)) return res.status(400).json({ ok: false, error: "Valid thread and user IDs are required." });
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      await ensureAccountState();
+      await pool.query("DELETE FROM eclipse_account_bans WHERE account_id = $1 AND thread_id = $2 AND user_id = $3", [accountId, threadID, userID]);
+      res.json({ ok: true, accountId, threadID, userID, banned: false });
+    } catch (error) { res.status(500).json({ ok: false, error: safeError(error) }); }
+  });
+
+  app.get("/api/dashboard/accounts/:id/temporary-admins", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      await ensureAccountState();
+      const result = await pool.query("SELECT thread_id, user_id, expires_at, status, created_at FROM eclipse_account_temp_admins WHERE account_id = $1 ORDER BY expires_at DESC LIMIT 500", [String(req.params.id)]);
+      res.json({ ok: true, accountId: String(req.params.id), temporaryAdmins: result.rows || [] });
+    } catch (error) { res.status(500).json({ ok: false, error: safeError(error) }); }
+  });
+
+  app.post("/api/dashboard/accounts/:id/temporary-admins", auth, async (req, res) => {
+    const accountId = String(req.params.id || "");
+    const threadID = String(req.body?.threadID || "");
+    const userID = String(req.body?.userID || "");
+    const durationMinutes = Number(req.body?.durationMinutes);
+    if (!GROUP_ID_RE.test(threadID) || !USER_ID_RE.test(userID) || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 720) {
+      return res.status(400).json({ ok: false, error: "Provide valid IDs and durationMinutes from 1 to 720." });
+    }
+    const api = await getScopedApi(res, accountId);
+    if (!api) return;
+    try {
+      const info = await callApi(api, "getThreadInfo", threadID);
+      const members = Array.isArray(info?.participantIDs) ? info.participantIDs.map(String) : [];
+      if (!members.includes(userID)) return res.status(404).json({ ok: false, error: "That user is not a member of this account's group." });
+      await callApi(api, "changeAdminStatus", threadID, userID, true);
+      await ensureAccountState();
+      const expiresAt = new Date(Date.now() + durationMinutes * 60000).toISOString();
+      await pool.query("INSERT INTO eclipse_account_temp_admins (account_id, thread_id, user_id, expires_at, status) VALUES ($1, $2, $3, $4, 'active') ON CONFLICT (account_id, thread_id, user_id) DO UPDATE SET expires_at = EXCLUDED.expires_at, status = 'active', updated_at = NOW()", [accountId, threadID, userID, expiresAt]);
+      res.status(201).json({ ok: true, accountId, threadID, userID, expiresAt });
+    } catch (error) { res.status(error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_TEMP_ADMIN_FAILED" }); }
+  });
+
+  app.delete("/api/dashboard/accounts/:id/temporary-admins/:threadID/:userID", auth, async (req, res) => {
+    const accountId = String(req.params.id || "");
+    const threadID = String(req.params.threadID || "");
+    const userID = String(req.params.userID || "");
+    if (!GROUP_ID_RE.test(threadID) || !USER_ID_RE.test(userID)) return res.status(400).json({ ok: false, error: "Invalid thread or user ID." });
+    const api = await getScopedApi(res, accountId);
+    if (!api) return;
+    try {
+      await callApi(api, "changeAdminStatus", threadID, userID, false);
+      await ensureAccountState();
+      await pool.query("UPDATE eclipse_account_temp_admins SET status = 'revoked', updated_at = NOW() WHERE account_id = $1 AND thread_id = $2 AND user_id = $3 AND status = 'active'", [accountId, threadID, userID]);
+      res.json({ ok: true, accountId, threadID, userID, revoked: true });
+    } catch (error) { res.status(error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_TEMP_ADMIN_REVOKE_FAILED" }); }
+  });
 
   // Nickname mutations use a per-account lock and persistent job log. Do
   // not call the legacy nickname guard because its locks/blocklist are global.
