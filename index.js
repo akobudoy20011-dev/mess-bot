@@ -3615,6 +3615,7 @@ async function checkDatabaseHealth() {
 
 
 const app = express();
+const { primaryOnlyDashboardScope } = require("./legacyDashboardScope");
 app.set("trust proxy", 1);
 
 app.use(express.json({
@@ -3639,6 +3640,11 @@ function requireDashboardAccess(req, res, next) {
 }
 
 app.use(dashboardCors);
+
+// All pre-multi-account dashboard routes are explicitly primary-account-only.
+// Bot B must use /api/dashboard/accounts/:id/... endpoints; passing a Bot B
+// account ID to a legacy route returns 409 instead of touching Bot A.
+app.use(primaryOnlyDashboardScope);
 
 // Bot B owns a dedicated processor and never enters Bot A's legacy message router.
 let accountMessageProcessor = null;
