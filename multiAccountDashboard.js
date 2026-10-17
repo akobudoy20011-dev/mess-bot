@@ -167,7 +167,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       typeof item === "object" && item
         ? (item.id || item.userID || item.userId || "")
         : item
-    )).filter(id => /^\\d{6,20}$/.test(id));
+    )).filter(id => /^\d{6,20}$/.test(id));
   }
 
   const accountSendTimes = new Map();
