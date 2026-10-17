@@ -930,6 +930,11 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     async sendMessage(accountId, api, message, threadID) {
       return sendScopedMessage(String(accountId), api, message, threadID);
     },
+    // Explicit scheduler hook is also used by integration tests; production
+    // still invokes it from the unref'ed timer.
+    async runDueJobs() {
+      return runDueNicknameJobs();
+    },
     async removeMember(accountId, api, userID, threadID) {
       const id = String(accountId);
       if (!manager || manager.getApi(id) !== api) throw Object.assign(new Error("Refusing to use a different account API."), { code: "ACCOUNT_API_SCOPE_MISMATCH" });
