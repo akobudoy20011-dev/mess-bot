@@ -892,6 +892,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
   return {
     initialize,
     async shutdown() {
+      clearInterval(nicknameJobTimer);
       if (manager) await manager.shutdown();
     },
     async getConfig(accountId) {
