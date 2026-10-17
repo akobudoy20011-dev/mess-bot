@@ -196,6 +196,16 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       if (!manager) return null;
       return manager.getConfig(accountId);
     },
+    // Expose only the requested account's live API to trusted route registrars.
+    // Callers must handle null as disconnected and must never fall back to Bot A.
+    getApi(accountId) {
+      if (!manager) return null;
+      return manager.getApi(String(accountId));
+    },
+    async getAccountStatus(accountId) {
+      if (!manager) return null;
+      return manager.getStatus(String(accountId));
+    },
     get status() {
       return { initialized: Boolean(manager), initializing: Boolean(initPromise), error: initError ? safeError(initError) : null };
     },
