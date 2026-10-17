@@ -508,6 +508,17 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     jobRunnerBusy = true;
     try {
       await ensureAccountState();
+      const expired = await pool.query("SELECT account_id, thread_id, user_id FROM eclipse_account_temp_admins WHERE status = 'active' AND expires_at <= NOW() ORDER BY expires_at ASC LIMIT 20");
+      for (const grant of expired.rows || []) {
+        const scopedApi = manager.getApi(String(grant.account_id));
+        if (!scopedApi) continue;
+        try {
+          await callApi(scopedApi, "changeAdminStatus", String(grant.thread_id), String(grant.user_id), false);
+          await pool.query("UPDATE eclipse_account_temp_admins SET status = 'expired', updated_at = NOW() WHERE account_id = $1 AND thread_id = $2 AND user_id = $3 AND status = 'active'", [String(grant.account_id), String(grant.thread_id), String(grant.user_id)]);
+        } catch (error) {
+          logger.warn?.("[MULTI-ACCOUNT] Temporary-admin expiry failed for account " + String(grant.account_id) + ": " + safeError(error));
+        }
+      }
       const due = await pool.query("SELECT job_id, account_id, thread_id, target_user_id, payload, attempts FROM eclipse_account_jobs WHERE action = 'nickname' AND status = 'pending' AND (scheduled_at IS NULL OR scheduled_at <= NOW()) ORDER BY scheduled_at NULLS FIRST, job_id ASC LIMIT 10");
       for (const job of due.rows || []) {
         const accountId = String(job.account_id);
