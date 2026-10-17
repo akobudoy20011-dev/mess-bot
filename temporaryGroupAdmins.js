@@ -205,8 +205,29 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
       }));
       const owners=[...ADMIN_IDS].map(user_id=>({user_id, role:"Bot owner (global)", removable:false, source:"bot"}));
       const result=await db.query("SELECT user_id FROM dashboard_group_permanent_admins WHERE thread_id=$1 ORDER BY added_at ASC",[threadId]);
-      const trusted=(result.rows||[]).map(row=>String(row.user_id)).filter(id=>!ADMIN_IDS.has(id) && !nativeIds.includes(id)).map(user_id=>({user_id,role:"Dashboard permanent administrator",removable:true,source:"dashboard"}));
-      return res.json({ok:true,group_admins_available:nativeRows.length>0,admins:[...nativeAdmins,...owners.filter(owner=>!nativeIds.includes(owner.user_id)),...trusted]});
+      const trusted=(result.rows||[]).map(row=>String(row.user_id)).filter(id=>!ADMIN_IDS.has(id) && !nativeIds.includes(id)).map(user_id=>({user_id,role:"Trusted administrator",removable:true,source:"dashboard"}));
+      const admins=[...nativeAdmins,...owners.filter(owner=>!nativeIds.includes(owner.user_id)),...trusted];
+      // Names are display-only; numeric IDs remain the identity keys.
+      if (api && typeof api.getUserInfo === "function" && admins.length) {
+        const ids=[...new Set(admins.map(row=>row.user_id))];
+        const userInfo=await new Promise(resolve=>{
+          let settled=false;
+          const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value&&typeof value==="object"?value:{});};
+          const timer=setTimeout(()=>finish({}),5000);
+          try {
+            const value=api.getUserInfo(ids,(error,data)=>finish(error?{}:data));
+            if(value&&typeof value.then==="function") value.then(finish,()=>finish({}));
+          } catch { finish({}); }
+        });
+        for (const row of admins) {
+          const profile=userInfo?.[row.user_id] || (Array.isArray(userInfo) ? userInfo.find(item=>String(item?.userID??item?.id??"")===row.user_id) : null);
+          const name=String(profile?.name || profile?.fullName || profile?.displayName || [profile?.firstName,profile?.lastName].filter(Boolean).join(" ") || "").trim().slice(0,100);
+          if(name && !/^\d+$/.test(name)) row.name=name;
+          const photo=profile?.thumbSrc || profile?.profilePic || profile?.photoUrl || profile?.imageUrl;
+          if(typeof photo==="string" && /^https:\/\//i.test(photo)) row.photo_url=photo.slice(0,1000);
+        }
+      }
+      return res.json({ok:true,group_admins_available:nativeRows.length>0,admins});
     } catch(error) {
       console.error("[TEMP ADMIN] permanent-admin list failed:",String(error?.message||error).slice(0,160));
       return res.status(500).json({ok:false,error:"Could not load configured permanent administrators."});
