@@ -177,6 +177,10 @@ class MultiAccountManager extends EventEmitter {
       return;
     }
     if (state === "disconnected" || state === "error") {
+      // Invalidate a connector that has not resolved yet as well as events
+      // from the old runtime, so a late connector resolution cannot mark a
+      // disconnected account as connected again.
+      runtime.generation++;
       runtime.connecting = false;
       await this._closeRuntime(runtime);
       await this.store.setStatus?.(accountId, state);
