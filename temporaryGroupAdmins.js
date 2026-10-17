@@ -205,7 +205,12 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
       }));
       const owners=[...ADMIN_IDS].map(user_id=>({user_id, role:"Bot owner (global)", removable:false, source:"bot"}));
       const result=await db.query("SELECT user_id FROM dashboard_group_permanent_admins WHERE thread_id=$1 ORDER BY added_at ASC",[threadId]);
-      const trusted=(result.rows||[]).map(row=>String(row.user_id)).filter(id=>!ADMIN_IDS.has(id) && !nativeIds.includes(id)).map(user_id=>({user_id,role:"Trusted administrator",removable:true,source:"dashboard"}));
+      const trustedIds=new Set((result.rows||[]).map(row=>String(row.user_id)));
+      for (const row of nativeAdmins) {
+        row.trusted = trustedIds.has(row.user_id);
+        if (row.trusted) row.role = "Trusted administrator · Messenger admin";
+      }
+      const trusted=(result.rows||[]).map(row=>String(row.user_id)).filter(id=>!ADMIN_IDS.has(id) && !nativeIds.includes(id)).map(user_id=>({user_id,role:"Trusted administrator",removable:true,source:"dashboard",trusted:true}));
       const admins=[...nativeAdmins,...owners.filter(owner=>!nativeIds.includes(owner.user_id)),...trusted];
       // Use the same resolver as the dashboard member picker. This handles
       // threadInfo, threadList.userInfo, batched getUserInfo, cached and learned
