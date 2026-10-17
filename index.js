@@ -3603,9 +3603,17 @@ const multiAccountRuntime = registerMultiAccountDashboard({
   app,
   auth: requireDashboardAccess,
   pool: { query: (...args) => db.query(...args) },
-  onMessage: async ({ api, event }) => {
+  onMessage: async ({ accountId, api, event }) => {
+    // Account settings are resolved for every event, so updates take effect
+    // without reconnecting. Undefined settings retain the legacy default.
+    const scoped = await multiAccountRuntime.getConfig(accountId);
+    const config = scoped?.config || {};
+    if (config.automationEnabled === false) {
+      console.log("[MULTI-ACCOUNT] Automation disabled; event skipped for account " + String(accountId));
+      return;
+    }
     const guardedApi = installTrafficGovernor(api);
-    await handleMessage(guardedApi, event);
+    await handleMessage(guardedApi, { ...event, __eclipseAccountId: accountId });
   },
   logger: console,
 });
