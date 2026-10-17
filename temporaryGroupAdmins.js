@@ -15,7 +15,7 @@ function ownerPasswordRateLimitKey(req) {
   return String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 100);
 }
 
-function ownerPasswordAllowed(req, res, candidate, actorIsOwner) {
+function ownerPasswordAllowed(req, res, candidate, actorIsOwner, passwordMatches) {
   const key = ownerPasswordRateLimitKey(req);
   const now = Date.now();
   let entry = ownerPasswordAttempts.get(key);
@@ -29,7 +29,7 @@ function ownerPasswordAllowed(req, res, candidate, actorIsOwner) {
     ownerPasswordAttempts.delete(key);
     entry = null;
   }
-  if (ownerPasswordMatches(candidate)) {
+  if (typeof passwordMatches === "function" && passwordMatches(candidate)) {
     ownerPasswordAttempts.delete(key);
     return true;
   }
@@ -162,7 +162,7 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
       const actor=actorId(req) || "owner-token";
       const { isOwner } = require("./permissions");
       const actorIsOwner = Boolean(actorId(req) && isOwner(actor));
-      if (!ownerPasswordAllowed(req, res, req.body?.owner_password ?? req.body?.owner_token, actorIsOwner)) return;
+      if (!ownerPasswordAllowed(req, res, req.body?.owner_password ?? req.body?.owner_token, actorIsOwner, ownerPasswordMatches)) return;
       const userId=String(req.body?.user_id ?? req.body?.userId ?? "").trim();
       if(!/^\d{6,20}$/.test(userId)) return res.status(400).json({ok:false,error:"Enter a valid numeric Messenger member ID."});
       if(isOwner(userId)) return res.status(409).json({ok:false,error:"This ID is already an original owner."});
