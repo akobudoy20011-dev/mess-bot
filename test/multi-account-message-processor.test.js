@@ -38,9 +38,12 @@ function harness(configs) {
   const manager = {
     async sendMessage(_accountId, api, text, threadID) {
       await new Promise((resolve, reject) => api.sendMessage(text, threadID, error => error ? reject(error) : resolve()));
+    },
+    async removeMember(_accountId, api, userID, threadID) {
+      await new Promise((resolve, reject) => api.removeUserFromGroup(userID, threadID, error => error ? reject(error) : resolve()));
     }
   };
-  return { processor: createAccountMessageProcessor({ manager, pool, logger: { warn() {} } }), writes, groupSettings };
+  return { processor: createAccountMessageProcessor({ manager, pool, logger: { warn() {} } }), writes, groupSettings, warnings };
 }
 
 test("Bot B automation uses only its account config and its own API", async () => {
@@ -112,4 +115,24 @@ test("a persisted group-level automation disable overrides account-level enablem
   const handled = await processor.handle({accountId:"b",api,event:{type:"message",threadID:"123456789",senderID:"333333",body:"hello",messageID:"group-disabled"}});
   assert.equal(handled,false);
   assert.equal(sent,0);
+});
+
+
+test("repeat spam removal is account-scoped and requires verified non-admin membership", async () => {
+  const configs = new Map([["b", { automationEnabled: false, antiSpamEnabled: true, moderationEnabled: true, adminUserIds: [] }]]);
+  const { processor, warnings } = harness(configs);
+  warnings.set("b:123456789:333333", {count:1,warned_at:new Date(Date.now()-180000)});
+  const removals = [];
+  const sent = [];
+  const api = {
+    getCurrentUserID: () => "999999",
+    getThreadInfo: (_thread, cb) => cb(null,{participantIDs:["333333"],adminIDs:[]}),
+    removeUserFromGroup: (userID,threadID,cb) => { removals.push([userID,threadID]); cb(null,{}); },
+    sendMessage: (text,thread,cb) => { sent.push([text,thread]); cb(null,{}); }
+  };
+  for (let i=0;i<10;i++) {
+    await processor.handle({accountId:"b",api,event:{type:"message",threadID:"123456789",senderID:"333333",body:"repeat "+i,messageID:"repeat-"+i}});
+  }
+  assert.deepEqual(removals,[["333333","123456789"]]);
+  assert.equal(sent.length,0);
 });
