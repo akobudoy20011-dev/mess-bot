@@ -117,6 +117,11 @@ test("account routes isolate group discovery, broadcast, nickname, moderation, a
     assert.equal(h.calls.b[0].message,"only Bot B");
 
     await h.invoke("PUT","/api/dashboard/accounts/:id/settings",{params:{id:h.bId},body:{settings:{moderationEnabled:true,adminUserIds:["333333"],automationEnabled:false,banatLines:["B only"]}}});
+    await h.invoke("POST","/api/dashboard/accounts/:id/groups/:threadID/title",{params:{id:h.bId,threadID:"123456789"},body:{title:"B renamed"}});
+    assert.equal(h.calls.b.some(x=>x.type==="title"&&x.title==="B renamed"),true);
+    const memberRemoval=await h.invoke("POST","/api/dashboard/accounts/:id/groups/:threadID/members/:userID/remove",{params:{id:h.bId,threadID:"123456789",userID:"333333"}});
+    assert.equal(memberRemoval.payload.removedUserID,"333333");
+    assert.equal(h.calls.a.length,0);
     await h.invoke("POST","/api/dashboard/accounts/:id/nickname-jobs",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",nickname:"Scoped"}});
     assert.equal(h.calls.b.some(x=>x.type==="nickname"&&x.nickname==="Scoped"),true);
     const scheduled=await h.invoke("POST","/api/dashboard/accounts/:id/nickname-jobs",{params:{id:h.bId},body:{threadID:"123456789",userID:"333333",nickname:"Later",scheduledAt:new Date(Date.now()+60000).toISOString()}});
