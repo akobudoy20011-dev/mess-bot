@@ -92,7 +92,10 @@ test("account settings validate values and persist independently", async () => {
   ]);
   const configs = new Map([["a", {}], ["b", {}]]);
   const store = {
+    async list() { return [...records.values()]; },
+    async save(record) { records.set(record.id, { ...record }); },
     async get(id) { return records.get(id) || null; },
+    async getSession() { return sampleSession; },
     async getConfig(id) { return { ...(configs.get(id) || {}) }; },
     async setConfig(id, config) { configs.set(id, { ...config }); },
   };
