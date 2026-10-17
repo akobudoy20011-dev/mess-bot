@@ -160,6 +160,10 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     async shutdown() {
       if (manager) await manager.shutdown();
     },
+    async getConfig(accountId) {
+      if (!manager) return null;
+      return manager.getConfig(accountId);
+    },
     get status() {
       return { initialized: Boolean(manager), initializing: Boolean(initPromise), error: initError ? safeError(initError) : null };
     },
