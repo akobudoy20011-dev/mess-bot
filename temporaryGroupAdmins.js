@@ -207,24 +207,51 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
       const result=await db.query("SELECT user_id FROM dashboard_group_permanent_admins WHERE thread_id=$1 ORDER BY added_at ASC",[threadId]);
       const trusted=(result.rows||[]).map(row=>String(row.user_id)).filter(id=>!ADMIN_IDS.has(id) && !nativeIds.includes(id)).map(user_id=>({user_id,role:"Trusted administrator",removable:true,source:"dashboard"}));
       const admins=[...nativeAdmins,...owners.filter(owner=>!nativeIds.includes(owner.user_id)),...trusted];
-      // Names are display-only; numeric IDs remain the identity keys.
-      if (api && typeof api.getUserInfo === "function" && admins.length) {
-        const ids=[...new Set(admins.map(row=>row.user_id))];
-        const userInfo=await new Promise(resolve=>{
-          let settled=false;
-          const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value&&typeof value==="object"?value:{});};
-          const timer=setTimeout(()=>finish({}),5000);
+      // Use the same resolver as the dashboard member picker. This handles
+      // threadInfo, threadList.userInfo, batched getUserInfo, cached and learned
+      // names instead of turning unresolved profiles into the misleading
+      // generic label "Facebook User".
+      if (api && admins.length) {
+        try {
+          const { resolveGroupMembers } = require("./memberNameResolver");
+          const resolved = await resolveGroupMembers(api, threadId, { timeoutMs: 4500 });
+          const byId = new Map((resolved.members || []).map(member => [String(member.user_id), member]));
+          for (const row of admins) {
+            const member = byId.get(String(row.user_id));
+            if (member?.resolved && member.name) row.name = member.name;
+          }
+        } catch (nameError) {
+          console.warn("[TEMP ADMIN] shared member-name resolver failed:", String(nameError?.message || nameError).slice(0, 140));
+        }
+        // Profile photos are optional; names remain useful when Messenger does
+        // not return a photo URL. Use the same normalized batched lookup shape.
+        if (typeof api.getUserInfo === "function") {
           try {
-            const value=api.getUserInfo(ids,(error,data)=>finish(error?{}:data));
-            if(value&&typeof value.then==="function") value.then(finish,()=>finish({}));
-          } catch { finish({}); }
-        });
-        for (const row of admins) {
-          const profile=userInfo?.[row.user_id] || (Array.isArray(userInfo) ? userInfo.find(item=>String(item?.userID??item?.id??"")===row.user_id) : null);
-          const name=String(profile?.name || profile?.fullName || profile?.displayName || [profile?.firstName,profile?.lastName].filter(Boolean).join(" ") || "").trim().slice(0,100);
-          if(name && !/^\d+$/.test(name)) row.name=name;
-          const photo=profile?.thumbSrc || profile?.profilePic || profile?.photoUrl || profile?.imageUrl;
-          if(typeof photo==="string" && /^https:\/\//i.test(photo)) row.photo_url=photo.slice(0,1000);
+            const ids = [...new Set(admins.map(row => row.user_id))];
+            const payload = await new Promise(resolve => {
+              let settled = false;
+              const finish = value => { if (settled) return; settled = true; clearTimeout(timer); resolve(value && typeof value === "object" ? value : {}); };
+              const timer = setTimeout(() => finish({}), 3500);
+              try {
+                const value = api.getUserInfo([ids], (error, data) => finish(error ? {} : data));
+                if (value && typeof value.then === "function") value.then(finish, () => finish({}));
+              } catch { finish({}); }
+            });
+            const root = payload?.data && typeof payload.data === "object" ? payload.data : payload;
+            for (const row of admins) {
+              const profile = root?.[row.user_id] ||
+                (Array.isArray(root) ? root.find(item => String(item?.userID ?? item?.userId ?? item?.id ?? "") === row.user_id) : null);
+              const photo = profile?.thumbSrc || profile?.profilePic || profile?.photoUrl || profile?.imageUrl || profile?.profilePicture;
+              if (typeof photo === "string" && /^https:\/\//i.test(photo)) row.photo_url = photo.slice(0, 1000);
+              // Do not overwrite a resolved member-picker name with generic API labels.
+              if (!row.name && profile) {
+                const name = require("./memberNameResolver").recordName(profile);
+                if (name) row.name = name;
+              }
+            }
+          } catch {
+            // Name resolution is the primary feature; photo lookup must not fail the endpoint.
+          }
         }
       }
       return res.json({ok:true,group_admins_available:nativeRows.length>0,admins});
