@@ -37,7 +37,11 @@ test("account runtimes connect and route events independently", async () => {
     store,
     logger: { error() {}, warn() {} },
     connector: async ({ account, onEvent, onState }) => {
-      const api = { accountId: account.id };
+      const api = {
+        accountId: account.id,
+        sendMessage(message, threadID, callback) { delivered.push({ type: "send", accountId: account.id, message, threadID }); callback(null, { messageID: account.id + "-sent" }); },
+        removeUserFromGroup(userID, threadID, callback) { delivered.push({ type: "remove", accountId: account.id, userID, threadID }); callback(null, true); },
+      };
       connectors.set(account.id, { api, onEvent, onState });
       if (account.id === "a") onEvent({ body: "early A" });
       return { api, close: async () => {} };
@@ -55,6 +59,10 @@ test("account runtimes connect and route events independently", async () => {
 
   assert.equal(manager.getApi("a").accountId, "a");
   assert.equal(manager.getApi("b").accountId, "b");
+  await manager.sendMessage("b", manager.getApi("b"), "only B", "thread-b");
+  await manager.removeMember("b", manager.getApi("b"), "123456", "thread-b");
+  assert.deepEqual(delivered.filter(item => item.type).map(({type,accountId})=>[type,accountId]), [["send","b"],["remove","b"]]);
+  await assert.rejects(manager.sendMessage("a", manager.getApi("b"), "cross-account", "thread-a"), /binding changed/);
   assert.deepEqual(delivered.map((item) => [item.accountId, item.apiId, item.event.body]), [
     ["a", "a", "early A"],
     ["a", "a", "from A"],
