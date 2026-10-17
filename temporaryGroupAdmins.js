@@ -4,6 +4,53 @@ const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
 const KICK_LIMIT = 3;
 const KICK_WINDOW_MS = 60_000;
 const actionWindows = new Map();
+const OWNER_PASSWORD_LIMIT = 5;
+const OWNER_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
+const OWNER_PASSWORD_LOCK_MS = 15 * 60 * 1000;
+const ownerPasswordAttempts = new Map();
+
+function ownerPasswordRateLimitKey(req) {
+  // Express trust-proxy is configured by the parent app; avoid request-body
+  // identity and use the normalized client address only.
+  return String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 100);
+}
+
+function ownerPasswordAllowed(req, res, candidate, actorIsOwner) {
+  const key = ownerPasswordRateLimitKey(req);
+  const now = Date.now();
+  let entry = ownerPasswordAttempts.get(key);
+  if (entry && entry.lockedUntil > now) {
+    const retryAfter = Math.max(1, Math.ceil((entry.lockedUntil - now) / 1000));
+    res.set("Retry-After", String(retryAfter));
+    res.status(429).json({ ok: false, code: "OWNER_PASSWORD_RATE_LIMITED", error: "Too many owner-password attempts. Try again later." });
+    return false;
+  }
+  if (entry && (now - entry.windowStartedAt >= OWNER_PASSWORD_WINDOW_MS || entry.lockedUntil <= now)) {
+    ownerPasswordAttempts.delete(key);
+    entry = null;
+  }
+  if (ownerPasswordMatches(candidate)) {
+    ownerPasswordAttempts.delete(key);
+    return true;
+  }
+  if (actorIsOwner) return true;
+  if (!entry) entry = { windowStartedAt: now, failures: 0, lockedUntil: 0 };
+  entry.failures += 1;
+  if (entry.failures >= OWNER_PASSWORD_LIMIT) entry.lockedUntil = now + OWNER_PASSWORD_LOCK_MS;
+  ownerPasswordAttempts.set(key, entry);
+  if (ownerPasswordAttempts.size > 5000) {
+    for (const [ip, attempt] of ownerPasswordAttempts) {
+      if (now - attempt.windowStartedAt >= OWNER_PASSWORD_WINDOW_MS && attempt.lockedUntil <= now) ownerPasswordAttempts.delete(ip);
+    }
+  }
+  if (entry.lockedUntil > now) {
+    res.set("Retry-After", String(Math.ceil((entry.lockedUntil - now) / 1000)));
+    res.status(429).json({ ok: false, code: "OWNER_PASSWORD_RATE_LIMITED", error: "Too many owner-password attempts. Try again later." });
+  } else {
+    res.status(403).json({ ok: false, code: "OWNER_REQUIRED", error: "Set DASHBOARD_OWNER_PASSWORD in Render (at least 6 characters) and enter it to authorize trusted-admin changes." });
+  }
+  return false;
+}
 
 function policyFor(role, expiresAt, now = Date.now()) {
   if (role !== "temporary" || !Number.isFinite(Date.parse(expiresAt || "")) || Date.parse(expiresAt) <= now) {
@@ -114,7 +161,8 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
       const threadId=validGroup(req,res); if(!threadId)return;
       const actor=actorId(req) || "owner-token";
       const { isOwner } = require("./permissions");
-      if(!ownerPasswordMatches(req.body?.owner_password ?? req.body?.owner_token) && (!actorId(req) || !isOwner(actor))) return res.status(403).json({ok:false,code:"OWNER_REQUIRED",error:"Set DASHBOARD_OWNER_PASSWORD in Render (at least 6 characters) and enter it to authorize trusted-admin changes."});
+      const actorIsOwner = Boolean(actorId(req) && isOwner(actor));
+      if (!ownerPasswordAllowed(req, res, req.body?.owner_password ?? req.body?.owner_token, actorIsOwner)) return;
       const userId=String(req.body?.user_id ?? req.body?.userId ?? "").trim();
       if(!/^\d{6,20}$/.test(userId)) return res.status(400).json({ok:false,error:"Enter a valid numeric Messenger member ID."});
       if(isOwner(userId)) return res.status(409).json({ok:false,error:"This ID is already an original owner."});
@@ -133,7 +181,8 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
       const threadId=validGroup(req,res); if(!threadId)return;
       const actor=actorId(req) || "owner-token";
       const { isOwner, ADMIN_IDS } = require("./permissions");
-      if(!ownerPasswordMatches(req.body?.owner_password ?? req.body?.owner_token) && (!actorId(req) || !isOwner(actor))) return res.status(403).json({ok:false,code:"OWNER_REQUIRED",error:"Set DASHBOARD_OWNER_PASSWORD in Render (at least 6 characters) and enter it to authorize trusted-admin changes."});
+      const actorIsOwner = Boolean(actorId(req) && isOwner(actor));
+      if (!ownerPasswordAllowed(req, res, req.body?.owner_password ?? req.body?.owner_token, actorIsOwner)) return;
       const userId=String(req.params.userId||"").trim();
       if(!/^\d{6,20}$/.test(userId)) return res.status(400).json({ok:false,error:"Invalid member ID."});
       if(ADMIN_IDS.has(userId)) return res.status(409).json({ok:false,error:"Original owners cannot be removed here."});
