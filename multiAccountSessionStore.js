@@ -69,6 +69,7 @@ class MultiAccountSessionStore {
       )
     `);
     await this.pool.query("CREATE INDEX IF NOT EXISTS messenger_account_sessions_enabled_idx ON messenger_account_sessions (enabled)");
+    await this.pool.query("CREATE TABLE IF NOT EXISTS messenger_account_config (account_id TEXT PRIMARY KEY REFERENCES messenger_account_sessions(id) ON DELETE CASCADE, config JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   }
 
   async save(record, session) {
@@ -127,6 +128,16 @@ class MultiAccountSessionStore {
       "UPDATE messenger_account_sessions SET enabled = $2, updated_at = NOW() WHERE id = $1",
       [id, Boolean(enabled)]
     );
+  }
+
+  async getConfig(id) {
+    const result = await this.pool.query("SELECT config FROM messenger_account_config WHERE account_id = $1", [id]);
+    return result.rows?.[0]?.config || {};
+  }
+
+  async setConfig(id, config) {
+    await this.pool.query("INSERT INTO messenger_account_config (account_id, config, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (account_id) DO UPDATE SET config = EXCLUDED.config, updated_at = NOW()", [id, JSON.stringify(config)]);
+    return config;
   }
 
   async remove(id) {
