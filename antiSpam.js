@@ -475,11 +475,13 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
     // inside those lookups, and reading thread lists would add expensive API work.
     // Request promotion directly; Messenger will reject it if the bot lacks
     // permission or the owner is no longer a participant.
+    let ownerRestorationSucceeded = false;
     try {
       if (!api || typeof api.changeAdminStatus !== "function") {
         log("[AUTOMOD-SENSITIVE] Cannot restore protected admin status: changeAdminStatus is unavailable.");
       } else {
         await callbackCall(cb => api.changeAdminStatus(threadID, targetID, true, cb), 12000);
+        ownerRestorationSucceeded = true;
         log(`[AUTOMOD-SENSITIVE] Protected administrator restoration request succeeded in ${threadID}.`);
       }
     } catch (error) {
@@ -490,6 +492,7 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
     // actor in this same group, and never the configured owner or the target.
     // This is opt-in via sensitive_admin_demote_actor_enabled.
     if (
+      ownerRestorationSucceeded &&
       String(config?.sensitive_admin_demote_actor_enabled ?? process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED ?? "false").toLowerCase() === "true" &&
       actorID &&
       actorID !== targetID &&
