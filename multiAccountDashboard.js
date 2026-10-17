@@ -531,8 +531,13 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     const threadID = String(req.params.threadID || "");
     const userID = String(req.params.userID || "");
     if (!GROUP_ID_RE.test(threadID) || !USER_ID_RE.test(userID)) return res.status(400).json({ ok: false, error: "Invalid thread or user ID." });
-    const api = await getScopedApi(res, req.params.id);
-    if (!api) return;
+    const active = await getManager(res);
+    if (!active) return;
+    const config = await active.getConfig(String(req.params.id));
+    if (!config) return res.status(404).json({ ok: false, error: "Account not found." });
+    if (config.config?.moderationEnabled !== true) return res.status(403).json({ ok: false, error: "Enable Bot B moderation in this account's settings first.", code: "ACCOUNT_MODERATION_DISABLED" });
+    const api = active.getApi(String(req.params.id));
+    if (!api) return res.status(409).json({ ok: false, error: "This account is not connected.", code: "ACCOUNT_NOT_CONNECTED" });
     try {
       const info = await callApi(api, "getThreadInfo", threadID);
       const members = Array.isArray(info?.participantIDs) ? info.participantIDs.map(String) : [];
