@@ -28,7 +28,7 @@ test("account runtimes connect and route events independently", async () => {
     async list() { return [...records.values()]; },
     async get(id) { return records.get(id) || null; },
     async getSession(id) { return sessions.get(id) || null; },
-    async getConfig() { return {}; },
+    async getConfig(id) { return id === "b" ? { trafficLimitPerMinute: 1 } : {}; },
     async setConfig() {},
     async setStatus(id, status) { if (records.has(id)) records.get(id).status = status; },
     async remove(id) { records.delete(id); sessions.delete(id); },
@@ -62,6 +62,7 @@ test("account runtimes connect and route events independently", async () => {
   assert.equal(manager.getApi("a").accountId, "a");
   assert.equal(manager.getApi("b").accountId, "b");
   await manager.sendMessage("b", manager.getApi("b"), "only B", "thread-b");
+  await assert.rejects(manager.sendMessage("b", manager.getApi("b"), "over limit", "thread-b"), error => error.code === "ACCOUNT_SEND_RATE_LIMITED");
   await manager.removeMember("b", manager.getApi("b"), "123456", "thread-b");
   assert.deepEqual(delivered.filter(item => item.type).map(({type,accountId})=>[type,accountId]), [["send","b"],["remove","b"]]);
   await assert.rejects(manager.sendMessage("a", manager.getApi("b"), "cross-account", "thread-a"), /binding changed/);
