@@ -8,6 +8,7 @@ function harness(configs) {
   const writes = [];
   const warnings = new Map();
   const groupSettings = new Map();
+  const bans = new Set();
   const pool = {
     async query(sql, params) {
       if (sql.startsWith("SELECT config")) return { rows: configs.has(params[0]) ? [{ config: configs.get(params[0]) }] : [] };
@@ -16,6 +17,9 @@ function harness(configs) {
         configs.set(params[0], config);
         writes.push([params[0], config]);
         return { rows: [] };
+      }
+      if (sql.startsWith("SELECT 1 FROM eclipse_account_bans")) {
+        return { rows: bans.has(params.join(":")) ? [{ one: 1 }] : [] };
       }
       if (sql.startsWith("SELECT settings FROM eclipse_account_group_state")) {
         const row = groupSettings.get(params[0] + ":" + params[1]);
@@ -43,7 +47,7 @@ function harness(configs) {
       await new Promise((resolve, reject) => api.removeUserFromGroup(userID, threadID, error => error ? reject(error) : resolve()));
     }
   };
-  return { processor: createAccountMessageProcessor({ manager, pool, logger: { warn() {} } }), writes, groupSettings, warnings };
+  return { processor: createAccountMessageProcessor({ manager, pool, logger: { warn() {} } }), writes, groupSettings, warnings, bans };
 }
 
 test("Bot B automation uses only its account config and its own API", async () => {
@@ -135,4 +139,22 @@ test("repeat spam removal is account-scoped and requires verified non-admin memb
   }
   assert.deepEqual(removals,[["333333","123456789"]]);
   assert.equal(sent.length,0);
+});
+
+
+test("Bot B removes a locally banned user who rejoins, using only that account API", async () => {
+  const configs = new Map([["b", { automationEnabled: false, adminUserIds: [] }]]);
+  const { processor, bans } = harness(configs);
+  bans.add("b:123456789:333333");
+  const removed = [];
+  const api = {
+    getCurrentUserID: () => "999999",
+    removeUserFromGroup: (userID,threadID,cb) => { removed.push([userID,threadID]); cb(null,{}); }
+  };
+  const handled = await processor.handle({
+    accountId:"b", api,
+    event:{type:"event",logMessageType:"log:subscribe",threadID:"123456789",logMessageData:{addedParticipants:[{userFbId:"333333"}]}}
+  });
+  assert.equal(handled,true);
+  assert.deepEqual(removed,[["333333","123456789"]]);
 });
