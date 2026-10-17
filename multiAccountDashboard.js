@@ -687,7 +687,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       const members = Array.isArray(info?.participantIDs) ? info.participantIDs.map(String) : [];
       if (!members.includes(userID)) return res.status(404).json({ ok: false, error: "That user is not a member of this account's group." });
       const adminIDs = getVerifiedAdminIDs(info);
-      if (!adminIDs || adminIDs.includes(userID)) return res.status(409).json({ ok: false, error: "Cannot ban this member because group-admin status could not be safely ruled out.", code: "MEMBER_ROLE_UNVERIFIED" });
+      if (!adminIDs?.length || adminIDs.includes(userID)) return res.status(409).json({ ok: false, error: "Cannot ban this member because group-admin status could not be safely ruled out.", code: "MEMBER_ROLE_UNVERIFIED" });
       await ensureAccountState();
       await pool.query("INSERT INTO eclipse_account_bans (account_id, thread_id, user_id, reason) VALUES ($1, $2, $3, $4) ON CONFLICT (account_id, thread_id, user_id) DO UPDATE SET reason = EXCLUDED.reason, created_at = NOW()", [accountId, threadID, userID, reason]);
       await callApi(api, "removeUserFromGroup", userID, threadID);
@@ -741,7 +741,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       const members = Array.isArray(info?.participantIDs) ? info.participantIDs.map(String) : [];
       if (!members.includes(userID)) return res.status(404).json({ ok: false, error: "That user is not a member of this account's group." });
       const adminIDs = getVerifiedAdminIDs(info);
-      if (!adminIDs || adminIDs.includes(userID)) return res.status(409).json({ ok: false, error: "Cannot grant a temporary admin role because the member's existing admin status could not be safely verified.", code: "MEMBER_ROLE_UNVERIFIED" });
+      if (!adminIDs?.length || adminIDs.includes(userID)) return res.status(409).json({ ok: false, error: "Cannot grant a temporary admin role because the member's existing admin status could not be safely verified.", code: "MEMBER_ROLE_UNVERIFIED" });
       await ensureAccountState();
       const expiresAt = new Date(Date.now() + durationMinutes * 60000).toISOString();
       await pool.query("INSERT INTO eclipse_account_temp_admins (account_id, thread_id, user_id, expires_at, status) VALUES ($1, $2, $3, $4, 'active') ON CONFLICT (account_id, thread_id, user_id) DO UPDATE SET expires_at = EXCLUDED.expires_at, status = 'active', updated_at = NOW()", [accountId, threadID, userID, expiresAt]);
