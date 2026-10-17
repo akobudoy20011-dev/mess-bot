@@ -374,7 +374,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       await sendScopedMessage(accountId, api, message, threadID);
       res.json({ ok: true, accountId, threadID, sent: true });
     } catch (error) {
-      res.status(502).json({ ok: false, error: safeError(error), code: "ACCOUNT_SEND_FAILED" });
+      res.status(error.code === "ACCOUNT_SEND_RATE_LIMITED" ? 429 : error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_SEND_FAILED" });
     }
   });
 
@@ -451,7 +451,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       await sendScopedMessage(accountId, api, message, threadID);
       recordLiveChatEvent({ accountId, api, event: { type: "message", threadID, senderID: api.getCurrentUserID?.(), body: message, timestamp: Date.now() } });
       res.json({ ok: true, accountId, threadID, sent: true });
-    } catch (error) { res.status(error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_LIVECHAT_SEND_FAILED" }); }
+    } catch (error) { res.status(error.code === "ACCOUNT_SEND_RATE_LIMITED" ? 429 : error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_LIVECHAT_SEND_FAILED" }); }
   });
 
   // Account-scoped group operations and persistent group settings. Every
