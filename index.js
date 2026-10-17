@@ -3645,21 +3645,21 @@ const multiAccountRuntime = registerMultiAccountDashboard({
   app,
   auth: requireDashboardAccess,
   pool: { query: (...args) => db.query(...args) },
-  onMessage: async ({ accountId, api, event }) => {
-    // Account settings are resolved for every event, so updates take effect
-    // without reconnecting. Undefined settings retain the legacy default.
+  onMessage: async ({ accountId, event }) => {
+    // SECURITY BOUNDARY: the legacy handleMessage pipeline reads/writes
+    // thread-keyed global state and calls Bot A's global admin/moderation
+    // helpers. A separate Messenger API alone does not isolate those effects.
+    // Do not dispatch Bot B events into that pipeline until the handlers and
+    // persistent state are account-scoped. Account-specific send/thread APIs
+    // remain available through /api/dashboard/accounts/:id/*.
     const scoped = await multiAccountRuntime.getConfig(accountId);
     const config = scoped?.config || {};
-    if (config.automationEnabled === false) {
-      console.log("[MULTI-ACCOUNT] Automation disabled; event skipped for account " + String(accountId));
-      return;
+    if (config.automationEnabled === true) {
+      console.warn("[MULTI-ACCOUNT] Refusing unsafe legacy message dispatch for account " + String(accountId) + "; account-scoped message handlers are not enabled yet.");
     }
-    const guardedApi = installTrafficGovernor(api, { accountId, config });
-    await handleMessage(guardedApi, {
-      ...event,
-      __eclipseAccountId: accountId,
-      __eclipseAccountConfig: config,
-    });
+    // Intentionally fail closed: no Bot A handler, DB state, admin checks,
+    // moderation jobs, or nickname jobs are touched by Bot B inbound events.
+    void event;
   },
   logger: console,
 });
