@@ -70,7 +70,36 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
     const threadID = String(event?.threadID || event?.threadId || "");
     const senderID = String(event?.senderID || event?.senderId || "");
     const body = String(event?.body || "").trim().slice(0, 5000);
-    if (!threadID || !senderID || !["message", "message_reply"].includes(event.type)) return false;
+    if (!threadID) return false;
+
+    // Enforce local bans when a banned account rejoins a group. Event payload
+    // variants are normalized defensively; unknown shapes are ignored.
+    if (event.type === "event" && String(event.logMessageType || "") === "log:subscribe") {
+      const data = event.logMessageData || {};
+      const additions = Array.isArray(data.addedParticipants) ? data.addedParticipants
+        : Array.isArray(data.added_participants) ? data.added_participants : [];
+      let removedAny = false;
+      for (const participant of additions) {
+        const userID = String(typeof participant === "object"
+          ? (participant?.userFbId || participant?.userID || participant?.userId || participant?.id || "")
+          : participant);
+        if (!/^\\d{6,20}$/.test(userID)) continue;
+        const banned = await pool.query(
+          "SELECT 1 FROM eclipse_account_bans WHERE account_id = $1 AND thread_id = $2 AND user_id = $3 LIMIT 1",
+          [String(accountId), threadID, userID]
+        );
+        if (!banned.rows?.length || typeof manager?.removeMember !== "function") continue;
+        try {
+          await manager.removeMember(accountId, api, userID, threadID);
+          removedAny = true;
+          logger.warn?.("[BOT-B MODERATION] Removed locally banned rejoiner " + userID + " from account " + accountId + " group " + threadID);
+        } catch (error) {
+          logger.warn?.("[BOT-B MODERATION] Banned rejoin removal failed for account " + accountId + ": " + String(error?.message || error).slice(0, 120));
+        }
+      }
+      return removedAny ? markHandled(accountId) : false;
+    }
+    if (!senderID || !["message", "message_reply"].includes(event.type)) return false;
 
     const messageID = String(event.messageID || event.messageId || "");
     const dedupeKey = String(accountId) + ":" + messageID;
