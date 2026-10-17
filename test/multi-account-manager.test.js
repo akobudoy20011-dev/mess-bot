@@ -143,3 +143,27 @@ test("early session rejection clears the connecting latch", async () => {
   await manager.shutdown();
 });
 
+test("early disconnect cannot be overwritten by a late connector result", async () => {
+  const record = { id: "disconnect-race", label: "Race", enabled: true, status: "saved" };
+  const store = {
+    async save() {}, async list() { return [record]; }, async get() { return record; },
+    async getSession() { return sampleSession; }, async setStatus(_id, status) { record.status = status; },
+  };
+  const manager = new MultiAccountManager({
+    store,
+    logger: { error() {}, warn() {} },
+    connector: async ({ onState }) => {
+      onState("disconnected", new Error("socket closed during connect"));
+      return { api: { accountId: "late-api" }, close: async () => {} };
+    },
+    onMessage: async () => {},
+  });
+  const result = await manager.connect("disconnect-race");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(result.status, "superseded");
+  assert.equal(manager.getApi("disconnect-race"), null);
+  assert.equal(manager.runtimes.get("disconnect-race").connecting, false);
+  assert.equal(record.status, "disconnected");
+  await manager.shutdown();
+});
+
