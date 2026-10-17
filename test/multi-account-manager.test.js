@@ -65,7 +65,7 @@ test("account runtimes connect and route events independently", async () => {
   await manager.removeMember("b", manager.getApi("b"), "123456", "thread-b");
   assert.deepEqual(delivered.filter(item => item.type).map(({type,accountId})=>[type,accountId]), [["send","b"],["remove","b"]]);
   await assert.rejects(manager.sendMessage("a", manager.getApi("b"), "cross-account", "thread-a"), /binding changed/);
-  assert.deepEqual(delivered.map((item) => [item.accountId, item.apiId, item.event.body]), [
+  assert.deepEqual(delivered.filter(item => item.event).map((item) => [item.accountId, item.apiId, item.event.body]), [
     ["a", "a", "early A"],
     ["a", "a", "from A"],
     ["b", "b", "from B"],
