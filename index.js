@@ -1029,6 +1029,11 @@ function incomingEventKeys(event) {
   }
 
   const keys = [];
+  // Identical Messenger event IDs can exist across separate account sessions.
+  // Namespace deduplication by account so one account cannot suppress another.
+  const accountScope = event.__eclipseAccountId
+    ? "account:" + String(event.__eclipseAccountId) + ":"
+    : "";
 
   // For reactions, messageID usually identifies the message being reacted
   // to, not a unique reaction event. Deduplicate by actor + target + timestamp
@@ -1041,7 +1046,7 @@ function incomingEventKeys(event) {
     const timestamp = Number(event.timestamp || event.timestampMS || event.timestamp_ms || NaN);
     const reaction = String(event.reaction ?? event.reactionEmoji ?? event.emoji ?? event.reactionType ?? "");
     if (threadID && actorID && Number.isFinite(timestamp)) {
-      return [`reaction:${threadID}:${actorID}:${targetMessageID}:${timestamp}:${reaction}`];
+      return [`${accountScope}reaction:${threadID}:${actorID}:${targetMessageID}:${timestamp}:${reaction}`];
     }
     // Without an event timestamp, don't use the target message ID as a
     // dedup key; doing so would suppress every later reaction to that message.
@@ -1056,7 +1061,7 @@ function incomingEventKeys(event) {
   ).trim();
 
   if (messageID) {
-    keys.push(`id:${messageID}`);
+    keys.push(`${accountScope}id:${messageID}`);
     return keys;
   }
 
@@ -1081,7 +1086,7 @@ function incomingEventKeys(event) {
     body
   ) {
     keys.push(
-      `semantic:${threadID}:${senderID}:${timestamp}:${body}`
+      `${accountScope}semantic:${threadID}:${senderID}:${timestamp}:${body}`
     );
 
     // Some reconnect paths can reproduce the same event with a tiny
@@ -1089,7 +1094,7 @@ function incomingEventKeys(event) {
     // without using a long-lived body-only fingerprint that could
     // suppress two legitimate identical commands minutes later.
     keys.push(
-      `semantic1s:${threadID}:${senderID}:${Math.floor(timestamp / 1000)}:${body}`
+      `${accountScope}semantic1s:${threadID}:${senderID}:${Math.floor(timestamp / 1000)}:${body}`
     );
   }
 
