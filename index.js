@@ -3596,6 +3596,19 @@ function requireDashboardAccess(req, res, next) {
 
 app.use(dashboardCors);
 
+// Persistent multi-account connections use separately encrypted sessions.
+// Message events pass through the existing Traffic Governor and message router.
+const multiAccountRuntime = registerMultiAccountDashboard({
+  app,
+  auth: requireDashboardAccess,
+  pool: { query: (...args) => db.query(...args) },
+  onMessage: async ({ api, event }) => {
+    const guardedApi = installTrafficGovernor(api);
+    await handleMessage(guardedApi, event);
+  },
+  logger: console,
+});
+
 // Authenticated, read-only Neon inspection and encrypted dashboard AI settings.
 registerDatabaseAiCenterRoutes(app, requireDashboardAccess);
 
@@ -12720,6 +12733,12 @@ async function gracefulShutdown(
 
   stopWatchdog();
   stopTrafficGovernor();
+
+  try {
+    await multiAccountRuntime?.shutdown?.();
+  } catch (error) {
+    console.error("[SYSTEM] Multi-account shutdown failed:", error);
+  }
 
   try {
     shutdownGames();
