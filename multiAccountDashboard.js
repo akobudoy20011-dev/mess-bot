@@ -574,7 +574,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       const members = Array.isArray(info?.participantIDs) ? info.participantIDs.map(String) : [];
       if (!members.includes(userID)) return res.status(404).json({ ok: false, error: "That member is not in this account's group." });
       const adminIDs = getVerifiedAdminIDs(info);
-      if (!adminIDs || adminIDs.includes(userID)) return res.status(409).json({ ok: false, error: "Cannot remove this member because group-admin status could not be safely ruled out.", code: "MEMBER_ROLE_UNVERIFIED" });
+      if (!adminIDs?.length || adminIDs.includes(userID)) return res.status(409).json({ ok: false, error: "Cannot remove this member because group-admin status could not be safely ruled out.", code: "MEMBER_ROLE_UNVERIFIED" });
       await callApi(api, "removeUserFromGroup", userID, threadID);
       res.json({ ok: true, accountId: String(req.params.id), threadID, removedUserID: userID });
     } catch (error) {
