@@ -77,7 +77,7 @@ function createHarness(poolOverride = null) {
       accountId:id,
       getCurrentUserID:()=>id==="a"?"111111":"222222",
       getThreadList:(_limit,_timestamp,_tags,cb)=>cb(null,[{threadID:"123456789",name:id==="a"?"Group A":"Group B",isGroup:true,participantIDs:["333333"]}]),
-      getThreadInfo:(threadID,cb)=>cb(null,{threadID,participantIDs:["333333"],name:"Group "+id}),
+      getThreadInfo:(threadID,cb)=>cb(null,{threadID,participantIDs:["333333",id==="a"?"111111":"222222"],adminIDs:[id==="a"?"111111":"222222"],name:"Group "+id}),
       sendMessage:(message,threadID,cb)=>{calls[id].push({type:"send",message,threadID});cb(null,{messageID:"sent"});},
       changeNickname:(nickname,threadID,userID,cb)=>{calls[id].push({type:"nickname",nickname,threadID,userID});cb(null,{});},
       removeUserFromGroup:(userID,threadID,cb)=>{calls[id].push({type:"remove",userID,threadID});cb(null,{});},
