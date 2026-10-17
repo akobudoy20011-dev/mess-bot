@@ -74,6 +74,7 @@ const { registerModerationRoutes } = require("./dashboardModeration");
 const { registerTemporaryAdminRoutes } = require("./temporaryGroupAdmins");
 const { registerDatabaseAiCenterRoutes } = require("./dashboardDatabaseAiCenter");
 const { registerMultiAccountDashboard } = require("./multiAccountDashboard");
+const { createAccountMessageProcessor } = require("./multiAccountMessageProcessor");
 
 const {
   ensureNicknameGuardTable,
@@ -3639,37 +3640,21 @@ function requireDashboardAccess(req, res, next) {
 
 app.use(dashboardCors);
 
-// Persistent multi-account connections use separately encrypted sessions.
-// Message events pass through the existing Traffic Governor and message router.
+// Bot B owns a dedicated processor and never enters Bot A's legacy message router.
+let accountMessageProcessor = null;
 const multiAccountRuntime = registerMultiAccountDashboard({
   app,
   auth: requireDashboardAccess,
   pool: { query: (...args) => db.query(...args) },
-  onMessage: async ({ accountId, event }) => {
-    // SECURITY BOUNDARY: the legacy handleMessage pipeline reads/writes
-    // thread-keyed global state and calls Bot A's global admin/moderation
-    // helpers. A separate Messenger API alone does not isolate those effects.
-    // Do not dispatch Bot B events into that pipeline until the handlers and
-    // persistent state are account-scoped. Account-specific send/thread APIs
-    // remain available through /api/dashboard/accounts/:id/*.
-    const scoped = await multiAccountRuntime.getConfig(accountId);
-    const config = scoped?.config || {};
-    if (config.automationEnabled === true) {
-      console.warn("[MULTI-ACCOUNT] Refusing unsafe legacy message dispatch for account " + String(accountId) + "; account-scoped message handlers are not enabled yet.");
-    }
-    // Persist only account-scoped telemetry. Do not touch Bot A thread state,
-    // admin checks, moderation jobs, or nickname jobs.
-    try {
-      await db.query(
-        "INSERT INTO eclipse_account_analytics (account_id, events_received, messages_handled, handler_errors, last_event_at) VALUES ($1, 1, 0, 0, NOW()) ON CONFLICT (account_id) DO UPDATE SET events_received = eclipse_account_analytics.events_received + 1, last_event_at = NOW(), updated_at = NOW()",
-        [String(accountId)]
-      );
-    } catch (error) {
-      console.warn("[MULTI-ACCOUNT] Could not persist account-scoped event telemetry:", error?.message || error);
-    }
-    void event;
-    return false; // manager must not count safety-dropped events as handled
+  onMessage: async (context) => {
+    if (!accountMessageProcessor) return false;
+    return accountMessageProcessor.handle(context);
   },
+  logger: console,
+});
+accountMessageProcessor = createAccountMessageProcessor({
+  manager: multiAccountRuntime,
+  pool: { query: (...args) => db.query(...args) },
   logger: console,
 });
 
