@@ -146,7 +146,7 @@ class MultiAccountManager extends EventEmitter {
     if (state === "disconnected" || state === "error") {
       await this._closeRuntime(runtime);
       await this.store.setStatus?.(accountId, state);
-      this.emit("account", { id: accountId, status, error: error?.message });
+      this.emit("account", { id: accountId, status: state, error: error?.message });
       if (!this.stopping) this._scheduleReconnect(accountId, runtime);
     }
   }
