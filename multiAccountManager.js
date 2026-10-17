@@ -308,6 +308,11 @@ class MultiAccountManager extends EventEmitter {
     return this.runtimes.get(accountId)?.api || null;
   }
 
+  // Shared send accounting covers automatic replies, live chat, broadcasts,
+  // and direct dashboard sends for this process.
+  _sendWindows = new Map();
+  _lastSendAt = new Map();
+
   // All Bot B mutations are explicitly bound to the supplied account API.
   // These helpers intentionally never consult the legacy/global Messenger API.
   _callAccountApi(accountId, method, ...args) {
@@ -327,9 +332,32 @@ class MultiAccountManager extends EventEmitter {
   }
 
   async sendMessage(accountId, api, message, threadID) {
-    const bound = this.getApi(String(accountId));
+    const id = String(accountId);
+    const bound = this.getApi(id);
     if (!bound || bound !== api) throw Object.assign(new Error("Account API binding changed; refusing to send."), { code: "ACCOUNT_NOT_CONNECTED" });
-    return this._callAccountApi(String(accountId), "sendMessage", message, String(threadID));
+    const record = await this.getConfig(id);
+    if (!record) throw Object.assign(new Error("Account not found."), { code: "ACCOUNT_NOT_FOUND" });
+    const rawLimit = Number(record.config?.trafficLimitPerMinute);
+    const limit = Number.isInteger(rawLimit) ? Math.max(1, Math.min(120, rawLimit)) : 30;
+    const now = Date.now();
+    if (now - (this._lastSendAt.get(id) || 0) < 1000) {
+      throw Object.assign(new Error("Bot B send pacing is active; retry shortly."), { code: "ACCOUNT_SEND_RATE_LIMITED" });
+    }
+    const recent = (this._sendWindows.get(id) || []).filter(at => now - at < 60000);
+    if (recent.length >= limit) throw Object.assign(new Error("This account's traffic limit has been reached for the current minute."), { code: "ACCOUNT_SEND_RATE_LIMITED" });
+    recent.push(now);
+    this._sendWindows.set(id, recent);
+    this._lastSendAt.set(id, now);
+    try {
+      return await this._callAccountApi(id, "sendMessage", message, String(threadID));
+    } catch (error) {
+      // Failed sends should not consume the account's traffic allowance.
+      const current = this._sendWindows.get(id) || [];
+      current.pop();
+      this._sendWindows.set(id, current);
+      if (this._lastSendAt.get(id) === now) this._lastSendAt.delete(id);
+      throw error;
+    }
   }
 
   async removeMember(accountId, api, userID, threadID) {
