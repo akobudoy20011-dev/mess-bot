@@ -41,6 +41,8 @@ test("forced Jaiden routing is connected to the Banat Jaiden pool", () => {
   assert.match(source, /require\("\.\/banat-jaiden"\)/);
   assert.match(source, /if \(options\?\.forceJaidenTarget === true\)/);
   assert.match(source, /pickBanatJaidenReply\(\s*threadId/);
+  // Ordinary messages matching the "jaiden" trigger must use the expanded pool too.
+  assert.match(source, /group\.name === "jaiden"[\s\S]{0,220}pickBanatJaidenReply\(/);
   const index = read("index.js");
   assert.match(index, /resolveTargetName\(api, threadID, dashboardTargetId/);
   assert.match(index, /savedName: savedBanatTarget\?\.target_name/);
