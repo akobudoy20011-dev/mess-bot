@@ -64,6 +64,18 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     }
   });
 
+  app.get("/api/dashboard/accounts/:id/status", auth, async (req, res) => {
+    const active = await getManager(res);
+    if (!active) return;
+    try {
+      const status = await active.getStatus(String(req.params.id));
+      if (!status) return res.status(404).json({ ok: false, error: "Account not found." });
+      res.json({ ok: true, account: status });
+    } catch (error) {
+      res.status(500).json({ ok: false, error: safeError(error) });
+    }
+  });
+
   app.post("/api/dashboard/accounts", auth, async (req, res) => {
     const active = await getManager(res);
     if (!active) return;
