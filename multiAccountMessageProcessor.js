@@ -49,15 +49,12 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
     prior.push(now);
     sendWindows.set(id, prior);
     lastSendAt.set(id, now);
-    if (typeof manager?.sendMessage === "function") {
-      try {
-        await manager.sendMessage(accountId, api, text, threadID);
-      } catch (error) {
-        if (error?.code === "ACCOUNT_SEND_RATE_LIMITED") return false;
-        throw error;
-      }
-    } else {
-      await new Promise((resolve, reject) => api.sendMessage(text, threadID, error => error ? reject(error) : resolve()));
+    if (typeof manager?.sendMessage !== "function") throw new Error("The account-scoped send governor is unavailable.");
+    try {
+      await manager.sendMessage(accountId, api, text, threadID);
+    } catch (error) {
+      if (error?.code === "ACCOUNT_SEND_RATE_LIMITED") return false;
+      throw error;
     }
     return true;
   }
