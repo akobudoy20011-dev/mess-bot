@@ -2,7 +2,7 @@
 
 // Dashboard LiveChat: records messages only while a dashboard chat is open.
 // History is in-memory, bounded, and cleared when the last open client closes.
-function createLiveChat({ getApi, log = console.log, maxPerThread = 100, idlePollMs = 5000 } = {}) {
+function createLiveChat({ getApi, sendMessage, log = console.log, maxPerThread = 100, idlePollMs = 5000 } = {}) {
   const threads = new Map();
   const clientCounts = new Map();
   const lastSendAt = new Map();
@@ -146,10 +146,15 @@ function createLiveChat({ getApi, log = console.log, maxPerThread = 100, idlePol
       if (now - previous < SEND_GAP_MS) return res.status(429).json({ ok: false, error: 'Please wait a moment before sending another message.' });
       lastSendAt.set(id, now);
       const api = typeof getApi === 'function' ? getApi() : null;
-      if (!api || typeof api.sendMessage !== 'function') return res.status(503).json({ ok: false, error: 'Messenger is not connected.' });
+      const transport = typeof sendMessage === 'function'
+        ? sendMessage
+        : api && typeof api.sendMessage === 'function'
+          ? (message, threadId, callback) => api.sendMessage(message, threadId, callback)
+          : null;
+      if (!transport) return res.status(503).json({ ok: false, error: 'Messenger is not connected.' });
       try {
         const result = await new Promise((resolve, reject) => {
-          api.sendMessage(text, id, (err, info) => err ? reject(err) : resolve(info || {}));
+          transport(text, id, (err, info) => err ? reject(err) : resolve(info || {}));
         });
         recordOwn(id, text, result && (result.messageID || result.messageId) || '');
         return res.json({ ok: true, message: text, message_id: result && (result.messageID || result.messageId) || null });
