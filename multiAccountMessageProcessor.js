@@ -74,7 +74,7 @@ function createAccountMessageProcessor({ manager, pool, logger = console }) {
     if (banned.rows?.length) return false;
 
     const adminIds = Array.isArray(config.adminUserIds)
-      ? config.adminUserIds.map(String).filter(id => /^\\d{6,20}$/.test(id))
+      ? config.adminUserIds.map(String).filter(id => /^\d{6,20}$/.test(id))
       : [];
     const isAdmin = adminIds.includes(senderID);
     const command = body.match(/^\\/eclipse\\s+(automation|admins|status)(?:\\s+([\\s\\S]+))?$/i);
