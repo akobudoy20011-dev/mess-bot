@@ -233,7 +233,7 @@ class MultiAccountManager extends EventEmitter {
     }));
   }
 
-  async getStatus(accountId) {
+  async getConfig(accountId) {\n    const record = await this.store.get(accountId);\n    if (!record) return null;\n    return { accountId, config: await this.store.getConfig(accountId) };\n  }\n\n  async setConfig(accountId, config) {\n    const record = await this.store.get(accountId);\n    if (!record) throw new Error("Account not found.");\n    if (!config || typeof config !== "object" || Array.isArray(config)) throw new TypeError("config must be an object.");\n    const allowed = new Set(["automationEnabled", "antiSpamEnabled", "moderationEnabled", "trafficLimitPerMinute", "broadcastEnabled"]);\n    const current = await this.store.getConfig(accountId);\n    const next = { ...current };\n    for (const [key, value] of Object.entries(config)) {\n      if (!allowed.has(key)) throw new TypeError("Unsupported account setting: " + key);\n      if (["automationEnabled", "antiSpamEnabled", "moderationEnabled", "broadcastEnabled"].includes(key)) {\n        if (typeof value !== "boolean") throw new TypeError(key + " must be boolean.");\n        next[key] = value;\n      } else {\n        const number = Number(value);\n        if (!Number.isInteger(number) || number < 1 || number > 120) throw new TypeError("trafficLimitPerMinute must be an integer from 1 to 120.");\n        next[key] = number;\n      }\n    }\n    await this.store.setConfig(accountId, next);\n    this.emit("config", { id: accountId });\n    return { accountId, config: next };\n  }\n\n  async getStatus(accountId) {
     const records = await this.store.list();
     const record = records.find((item) => item.id === accountId);
     if (!record) return null;
