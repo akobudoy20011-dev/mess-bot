@@ -170,20 +170,12 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     )).filter(id => /^\d{6,20}$/.test(id));
   }
 
-  const accountSendTimes = new Map();
   async function sendScopedMessage(accountId, api, message, threadID) {
     const id = String(accountId);
-    if (!manager) throw Object.assign(new Error("Account manager is not initialized."), { code: "ACCOUNT_NOT_CONNECTED" });
-    const accountConfig = await manager.getConfig(id);
-    if (!accountConfig) throw Object.assign(new Error("Account not found."), { code: "ACCOUNT_NOT_FOUND" });
-    const configuredLimit = Number(accountConfig.config?.trafficLimitPerMinute);
-    const limit = Number.isInteger(configuredLimit) ? Math.max(1, Math.min(120, configuredLimit)) : 30;
-    const now = Date.now();
-    const recent = (accountSendTimes.get(id) || []).filter(at => now - at < 60000);
-    if (recent.length >= limit) throw Object.assign(new Error("This account's traffic limit has been reached for the current minute."), { code: "ACCOUNT_SEND_RATE_LIMITED" });
-    recent.push(now);
-    accountSendTimes.set(id, recent);
-    return callApi(api, "sendMessage", message, threadID);
+    if (!manager || typeof manager.sendMessage !== "function") {
+      throw Object.assign(new Error("The account-scoped send governor is unavailable."), { code: "ACCOUNT_NOT_CONNECTED" });
+    }
+    return manager.sendMessage(id, api, message, threadID);
   }
 
   function initialize() {
