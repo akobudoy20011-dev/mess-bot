@@ -160,6 +160,22 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     });
   }
 
+  const accountSendTimes = new Map();
+  async function sendScopedMessage(accountId, api, message, threadID) {
+    const id = String(accountId);
+    if (!manager) throw Object.assign(new Error("Account manager is not initialized."), { code: "ACCOUNT_NOT_CONNECTED" });
+    const accountConfig = await manager.getConfig(id);
+    if (!accountConfig) throw Object.assign(new Error("Account not found."), { code: "ACCOUNT_NOT_FOUND" });
+    const configuredLimit = Number(accountConfig.config?.trafficLimitPerMinute);
+    const limit = Number.isInteger(configuredLimit) ? Math.max(1, Math.min(120, configuredLimit)) : 30;
+    const now = Date.now();
+    const recent = (accountSendTimes.get(id) || []).filter(at => now - at < 60000);
+    if (recent.length >= limit) throw Object.assign(new Error("This account's traffic limit has been reached for the current minute."), { code: "ACCOUNT_SEND_RATE_LIMITED" });
+    recent.push(now);
+    accountSendTimes.set(id, recent);
+    return callApi(api, "sendMessage", message, threadID);
+  }
+
   function initialize() {
     if (manager) return Promise.resolve(manager);
     if (initPromise) return initPromise;
@@ -355,12 +371,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       return res.status(503).json({ ok: false, error: "This account connector does not support sending messages." });
     }
     try {
-      await new Promise((resolve, reject) => {
-        api.sendMessage(message, threadID, (error, info) => {
-          if (error) reject(error);
-          else resolve(info);
-        });
-      });
+      await sendScopedMessage(accountId, api, message, threadID);
       res.json({ ok: true, accountId, threadID, sent: true });
     } catch (error) {
       res.status(502).json({ ok: false, error: safeError(error), code: "ACCOUNT_SEND_FAILED" });
@@ -437,7 +448,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     const api = await getScopedApi(res, accountId);
     if (!api) return;
     try {
-      await callApi(api, "sendMessage", message, threadID);
+      await sendScopedMessage(accountId, api, message, threadID);
       recordLiveChatEvent({ accountId, api, event: { type: "message", threadID, senderID: api.getCurrentUserID?.(), body: message, timestamp: Date.now() } });
       res.json({ ok: true, accountId, threadID, sent: true });
     } catch (error) { res.status(error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_LIVECHAT_SEND_FAILED" }); }
@@ -573,7 +584,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     const results = [];
     for (const threadID of threadIDs) {
       try {
-        await callApi(api, "sendMessage", message, threadID);
+        await sendScopedMessage(accountId, api, message, threadID);
         results.push({ threadID, sent: true });
       } catch (error) {
         results.push({ threadID, sent: false, error: safeError(error) });
@@ -893,6 +904,9 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       return manager.getApi(String(accountId));
     },
     recordLiveChatEvent,
+    async sendMessage(accountId, api, message, threadID) {
+      return sendScopedMessage(String(accountId), api, message, threadID);
+    },
 
     async getAccountStatus(accountId) {
       if (!manager) return null;
