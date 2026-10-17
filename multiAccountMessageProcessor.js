@@ -1,0 +1,108 @@
+"use strict";
+
+// Bot B has its own message router. It never imports or calls Bot A's
+// handleMessage, moderation helpers, global API, or thread-keyed state.
+function createAccountMessageProcessor({ manager, pool, logger = console }) {
+  const windows = new Map();
+  const recentMessageIds = new Map();
+  const MAX_LINES = 500;
+  const WINDOW_MS = 8000;
+  const MAX_MESSAGES = 9;
+
+  async function getConfig(accountId) {
+    const result = await pool.query(
+      "SELECT config FROM messenger_account_config WHERE account_id = $1",
+      [String(accountId)]
+    );
+    return result.rows?.[0]?.config || {};
+  }
+
+  async function setConfig(accountId, patch) {
+    const current = await getConfig(accountId);
+    const next = { ...current, ...patch };
+    await pool.query(
+      "INSERT INTO messenger_account_config (account_id, config, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (account_id) DO UPDATE SET config = EXCLUDED.config, updated_at = NOW()",
+      [String(accountId), JSON.stringify(next)]
+    );
+    return next;
+  }
+
+  async function send(api, text, threadID) {
+    if (!api || typeof api.sendMessage !== "function") throw new Error("Account sendMessage is unavailable.");
+    await new Promise((resolve, reject) => api.sendMessage(text, threadID, error => error ? reject(error) : resolve()));
+  }
+
+  async function handle({ accountId, account, api, event }) {
+    const threadID = String(event?.threadID || event?.threadId || "");
+    const senderID = String(event?.senderID || event?.senderId || "");
+    const body = String(event?.body || "").trim().slice(0, 5000);
+    if (!threadID || !senderID || !event || !["message", "message_reply"].includes(event.type)) return false;
+
+    const messageID = String(event.messageID || event.messageId || "");
+    const dedupeKey = String(accountId) + ":" + messageID;
+    if (messageID && recentMessageIds.has(dedupeKey)) return false;
+    if (messageID) {
+      recentMessageIds.set(dedupeKey, Date.now());
+      if (recentMessageIds.size > 5000) {
+        const cutoff = Date.now() - 120000;
+        for (const [key, at] of recentMessageIds) if (at < cutoff) recentMessageIds.delete(key);
+      }
+    }
+
+    const config = await getConfig(accountId);
+    const ownID = String(api?.getCurrentUserID?.() || "");
+    if (senderID === ownID) return false;
+
+    const adminIds = Array.isArray(config.adminUserIds)
+      ? config.adminUserIds.map(String).filter(id => /^\\d{6,20}$/.test(id))
+      : [];
+    const isAdmin = adminIds.includes(senderID);
+    const command = body.match(/^\\/eclipse\\s+(automation|admins|status)(?:\\s+([\\s\\S]+))?$/i);
+
+    if (command && isAdmin) {
+      const action = command[1].toLowerCase();
+      const argument = String(command[2] || "").trim();
+      if (action === "status") {
+        await send(api, "Bot B is connected. Automatic replies: " + (config.automationEnabled === true ? "ON" : "OFF") + ". Anti-spam: " + (config.antiSpamEnabled === true ? "ON" : "OFF") + ".", threadID);
+      } else if (action === "automation" && /^(on|off)$/i.test(argument)) {
+        const enabled = argument.toLowerCase() === "on";
+        await setConfig(accountId, { automationEnabled: enabled });
+        await send(api, "Bot B automatic replies " + (enabled ? "enabled" : "disabled") + " for this account.", threadID);
+      } else if (action === "admins" && /^list$/i.test(argument)) {
+        await send(api, "Bot B admin IDs: " + (adminIds.join(", ") || "(none configured)") + ".", threadID);
+      } else {
+        await send(api, "Commands: /eclipse status, /eclipse automation on|off, /eclipse admins list", threadID);
+      }
+      return true;
+    }
+
+    if (config.antiSpamEnabled === true && body) {
+      const key = String(accountId) + ":" + threadID + ":" + senderID;
+      const now = Date.now();
+      const previous = windows.get(key) || [];
+      const current = previous.filter(at => now - at < WINDOW_MS);
+      current.push(now);
+      windows.set(key, current);
+      if (windows.size > 10000) {
+        for (const [candidate, times] of windows) if (!times.length || now - times[times.length - 1] > WINDOW_MS * 3) windows.delete(candidate);
+      }
+      if (current.length > MAX_MESSAGES && !isAdmin) {
+        logger.warn?.("[BOT-B ANTI-SPAM] Account " + accountId + " exceeded per-sender threshold in " + threadID);
+        return true;
+      }
+    }
+
+    if (config.automationEnabled !== true || !body || isAdmin) return false;
+    const lines = Array.isArray(config.banatLines)
+      ? config.banatLines.map(line => String(line || "").trim()).filter(Boolean).slice(0, MAX_LINES)
+      : [];
+    if (!lines.length) return false;
+    const line = lines[Math.floor(Math.random() * lines.length)].slice(0, 1500);
+    await send(api, line, threadID);
+    return true;
+  }
+
+  return { handle, getConfig, setConfig };
+}
+
+module.exports = { createAccountMessageProcessor };
