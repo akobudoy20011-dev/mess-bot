@@ -120,7 +120,7 @@ class MultiAccountManager extends EventEmitter {
             runtime.eventsReceived++;
             runtime.lastEventAt = new Date().toISOString();
             Promise.resolve(this.onMessage({ accountId, account: record, api: runtime.api, event }))
-              .then(() => { runtime.messagesHandled++; })
+              .then((handled) => { if (handled !== false) runtime.messagesHandled++; })
               .catch((error) => { runtime.handlerErrors++; runtime.lastError = String(error?.message || error).slice(0, 240); this.logger.error?.("[MULTI-ACCOUNT] Message handler failed:", error?.message || error); });
           },
           onState: (state, error) => this._handleState(accountId, generation, state, error),
