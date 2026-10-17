@@ -112,7 +112,8 @@ test("account settings validate values and persist independently", async () => {
     trafficLimitPerMinute: 12,
   });
   assert.deepEqual((await manager.getConfig("b")).config, {});
-  await assert.rejects(manager.setConfig("a", { trafficLimitPerMinute: 121 }), /integer from 1 to 120/);\n  await assert.rejects(manager.setConfig("a", { antiSpamEnabled: false }), /Unsupported account setting/);
+  await assert.rejects(manager.setConfig("a", { trafficLimitPerMinute: 121 }), /integer from 1 to 120/);
+  await assert.rejects(manager.setConfig("a", { antiSpamEnabled: false }), /Unsupported account setting/);
   await assert.rejects(manager.setConfig("a", { antiSpamEnabled: "false" }), /Unsupported account setting/);
   await assert.rejects(manager.setConfig("missing", { automationEnabled: true }), /not found/i);
   await manager.shutdown();
