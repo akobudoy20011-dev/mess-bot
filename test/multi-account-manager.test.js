@@ -1,0 +1,83 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const { MultiAccountManager } = require("../multiAccountManager");
+const { MultiAccountSessionStore, encryptSession, decryptSession } = require("../multiAccountSessionStore");
+
+const key = crypto.randomBytes(32);
+const sampleSession = [{ key: "c_user", value: "test-user", domain: ".facebook.com" }];
+
+test("session encryption round-trips and ciphertext does not expose cookies", () => {
+  const encrypted = encryptSession(sampleSession, key);
+  assert.deepEqual(decryptSession(encrypted, key), sampleSession);
+  assert.equal(JSON.stringify(encrypted).includes("test-user"), false);
+  assert.throws(() => decryptSession(encrypted, crypto.randomBytes(32)));
+});
+
+test("session store requires a 32-byte external encryption key", () => {
+  assert.throws(() => new MultiAccountSessionStore({ pool: { query: async () => ({ rows: [] }) }, encryptionKey: "too-short" }), /32 bytes/);
+});
+
+test("account runtimes connect and route events independently", async () => {
+  const records = new Map();
+  const sessions = new Map();
+  const store = {
+    async save(record, session) { records.set(record.id, { ...record }); sessions.set(record.id, session); },
+    async list() { return [...records.values()]; },
+    async get(id) { return records.get(id) || null; },
+    async getSession(id) { return sessions.get(id) || null; },
+    async setStatus(id, status) { if (records.has(id)) records.get(id).status = status; },
+    async remove(id) { records.delete(id); sessions.delete(id); },
+  };
+  const delivered = [];
+  const connectors = new Map();
+  const manager = new MultiAccountManager({
+    store,
+    logger: { error() {}, warn() {} },
+    connector: async ({ account, onEvent, onState }) => {
+      const api = { accountId: account.id };
+      connectors.set(account.id, { api, onEvent, onState });
+      return { api, close: async () => {} };
+    },
+    onMessage: async (ctx) => delivered.push({ accountId: ctx.accountId, apiId: ctx.api.accountId, event: ctx.event }),
+  });
+
+  await manager.add({ accountId: "a", label: "Account A", session: sampleSession });
+  await manager.add({ accountId: "b", label: "Account B", session: sampleSession });
+  await Promise.all([manager.connect("a"), manager.connect("b")]);
+
+  connectors.get("a").onEvent({ body: "from A" });
+  connectors.get("b").onEvent({ body: "from B" });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(manager.getApi("a").accountId, "a");
+  assert.equal(manager.getApi("b").accountId, "b");
+  assert.deepEqual(delivered.map((item) => [item.accountId, item.apiId, item.event.body]), [
+    ["a", "a", "from A"],
+    ["b", "b", "from B"],
+  ]);
+
+  await manager.disconnect("a");
+  assert.equal(manager.getApi("a"), null);
+  assert.equal(manager.getApi("b").accountId, "b");
+  await manager.shutdown();
+});
+
+test("rejected session is marked for re-authentication without infinite retry", async () => {
+  const record = { id: "x", label: "X", enabled: true, status: "saved" };
+  const store = {
+    async save() {}, async list() { return [record]; }, async get() { return record; },
+    async getSession() { return sampleSession; }, async setStatus(_id, status) { record.status = status; },
+  };
+  const manager = new MultiAccountManager({
+    store,
+    logger: { error() {}, warn() {} },
+    connector: async () => { throw Object.assign(new Error("expired session"), { code: "SESSION_REJECTED" }); },
+  });
+  await assert.rejects(manager.connect("x"), /expired session/);
+  assert.equal(record.status, "needs_reauth");
+  assert.equal(manager.runtimes.get("x").retryTimer, null);
+  await manager.shutdown();
+});
