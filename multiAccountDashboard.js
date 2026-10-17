@@ -19,6 +19,28 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
   const USER_ID_RE = /^\\d{6,20}$/;
   let accountStateReady = false;
   let accountStatePromise = null;
+  const liveChats = new Map();
+  const liveChatOpen = new Set();
+  function liveChatKey(accountId, threadID) { return String(accountId) + ":" + String(threadID); }
+  function recordLiveChatEvent({ accountId, api, event }) {
+    if (!event || !["message", "message_reply"].includes(event.type)) return;
+    const threadID = String(event.threadID || event.threadId || "");
+    const key = liveChatKey(accountId, threadID);
+    if (!threadID || !liveChatOpen.has(key)) return;
+    let state = liveChats.get(key);
+    if (!state) { state = { seq: 0, messages: [] }; liveChats.set(key, state); }
+    const senderID = String(event.senderID || event.senderId || "");
+    const ownID = String(api?.getCurrentUserID?.() || "");
+    state.messages.push({
+      seq: ++state.seq,
+      messageID: String(event.messageID || event.messageId || "") || null,
+      senderID: senderID || null,
+      text: String(event.body || "").replace(/\\u0000/g, "").slice(0, 2000),
+      own: Boolean(ownID && senderID === ownID),
+      at: Number(event.timestamp) > 0 ? Number(event.timestamp) : Date.now()
+    });
+    if (state.messages.length > 100) state.messages.splice(0, state.messages.length - 100);
+  }
 
   async function ensureAccountState() {
     if (accountStateReady) return;
@@ -364,6 +386,51 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     } catch (error) {
       res.status(502).json({ ok: false, error: safeError(error), code: "ACCOUNT_THREADS_FAILED" });
     }
+  });
+
+  // Account-scoped Live Chat. Buffer keys include account ID, and all sends
+  // resolve the selected account's API with no Bot A fallback.
+  app.post("/api/dashboard/accounts/:id/livechat/:threadID/open", auth, async (req, res) => {
+    const accountId = String(req.params.id || "");
+    const threadID = String(req.params.threadID || "");
+    if (!GROUP_ID_RE.test(threadID)) return res.status(400).json({ ok: false, error: "Invalid thread ID." });
+    const api = await getScopedApi(res, accountId);
+    if (!api) return;
+    const key = liveChatKey(accountId, threadID);
+    liveChatOpen.add(key);
+    if (!liveChats.has(key)) liveChats.set(key, { seq: 0, messages: [] });
+    res.json({ ok: true, accountId, threadID, active: true });
+  });
+  app.post("/api/dashboard/accounts/:id/livechat/:threadID/close", auth, (req, res) => {
+    const key = liveChatKey(req.params.id, req.params.threadID);
+    liveChatOpen.delete(key);
+    liveChats.delete(key);
+    res.json({ ok: true, accountId: String(req.params.id), threadID: String(req.params.threadID), active: false });
+  });
+  app.get("/api/dashboard/accounts/:id/livechat/:threadID", auth, async (req, res) => {
+    const accountId = String(req.params.id || "");
+    const threadID = String(req.params.threadID || "");
+    const key = liveChatKey(accountId, threadID);
+    if (!liveChatOpen.has(key)) return res.status(409).json({ ok: false, error: "Open this account's live chat before polling." });
+    const api = await getScopedApi(res, accountId);
+    if (!api) return;
+    const state = liveChats.get(key) || { seq: 0, messages: [] };
+    const after = Math.max(0, Number.parseInt(String(req.query.after || "0"), 10) || 0);
+    res.json({ ok: true, accountId, threadID, latest_seq: state.seq, messages: state.messages.filter(item => item.seq > after) });
+  });
+  app.post("/api/dashboard/accounts/:id/livechat/:threadID/send", auth, async (req, res) => {
+    const accountId = String(req.params.id || "");
+    const threadID = String(req.params.threadID || "");
+    const message = String(req.body?.message || "").trim();
+    if (!GROUP_ID_RE.test(threadID) || !message || message.length > 2000) return res.status(400).json({ ok: false, error: "Valid thread ID and message (1–2000 characters) are required." });
+    if (!liveChatOpen.has(liveChatKey(accountId, threadID))) return res.status(409).json({ ok: false, error: "Open this account's live chat before sending." });
+    const api = await getScopedApi(res, accountId);
+    if (!api) return;
+    try {
+      await callApi(api, "sendMessage", message, threadID);
+      recordLiveChatEvent({ accountId, api, event: { type: "message", threadID, senderID: api.getCurrentUserID?.(), body: message, timestamp: Date.now() } });
+      res.json({ ok: true, accountId, threadID, sent: true });
+    } catch (error) { res.status(error.code === "ACCOUNT_API_UNSUPPORTED" ? 503 : 502).json({ ok: false, error: safeError(error), code: error.code || "ACCOUNT_LIVECHAT_SEND_FAILED" }); }
   });
 
   // Account-scoped group operations and persistent group settings. Every
@@ -779,6 +846,8 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       if (!manager) return null;
       return manager.getApi(String(accountId));
     },
+    recordLiveChatEvent,
+
     async getAccountStatus(accountId) {
       if (!manager) return null;
       return manager.getStatus(String(accountId));
