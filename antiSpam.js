@@ -390,6 +390,27 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
             log(`[AUTOMOD-SENSITIVE] Protected member admin restoration failed in ${threadID}: ${String(promotionError?.message || promotionError).slice(0, 160)}`);
           }
         }
+        const removalActorRaw = event?.author ?? event?.authorID ?? event?.senderID;
+        const removalActorID = idOf(removalActorRaw) || String(removalActorRaw ?? "").trim();
+        const removalActorDemotionEnabled = String(
+          config?.sensitive_admin_demote_actor_enabled ??
+          process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED ?? "true"
+        ).toLowerCase() === "true";
+        if (
+          removalActorDemotionEnabled && removalActorID &&
+          removalActorID !== removedID &&
+          !isBotOwnerId(removalActorID) && !isOwner(removalActorID) &&
+          typeof api.changeAdminStatus === "function"
+        ) {
+          try {
+            await callbackCall(cb => api.changeAdminStatus(threadID, removalActorID, false, cb), 12000);
+            log(`[AUTOMOD-SENSITIVE] Actor demotion request succeeded after protected-member removal in ${threadID}.`);
+          } catch (demotionError) {
+            log(`[AUTOMOD-SENSITIVE] Actor demotion failed after protected-member removal in ${threadID}: ${String(demotionError?.message || demotionError).slice(0, 160)}`);
+          }
+        } else {
+          log("[AUTOMOD-SENSITIVE] Removal actor demotion skipped: actor identity unavailable, actor is protected, or enforcement disabled.");
+        }
         try {
           await sendMessage(api, threadID, "Sensitive AutoMod: a protected administrator was removed. A re-add request was sent.");
         } catch (_) {}
