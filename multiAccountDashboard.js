@@ -634,7 +634,13 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
         const api = manager.getApi(accountId);
         if (!api) continue; // remain pending until this account reconnects
         nicknameLocks.set(lockKey, true);
-        const claimed = await pool.query("UPDATE eclipse_account_jobs SET status = 'running', attempts = attempts + 1, updated_at = NOW() WHERE job_id = $1 AND account_id = $2 AND status = 'pending' RETURNING job_id", [job.job_id, accountId]);
+        let claimed;
+        try {
+          claimed = await pool.query("UPDATE eclipse_account_jobs SET status = 'running', attempts = attempts + 1, updated_at = NOW() WHERE job_id = $1 AND account_id = $2 AND status = 'pending' RETURNING job_id", [job.job_id, accountId]);
+        } catch (error) {
+          nicknameLocks.delete(lockKey);
+          throw error;
+        }
         if (!claimed.rows?.length) { nicknameLocks.delete(lockKey); continue; }
         try {
           const info = await callApi(api, "getThreadInfo", threadID);
