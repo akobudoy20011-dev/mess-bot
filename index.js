@@ -2092,6 +2092,10 @@ function installTrafficGovernor(api, accountContext = null) {
         return rawApi;
       }
 
+      if (property === "__eclipseTrafficAccountContext") {
+        return accountContext;
+      }
+
       if (property === "sendMessage") {
         return function guardedSendMessage(
           message,
@@ -2157,7 +2161,8 @@ function trafficSendMessage(
     message,
     threadID,
     callback,
-    replyToMessageID
+    replyToMessageID,
+    api?.__eclipseTrafficAccountContext || null
   );
 }
 
