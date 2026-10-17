@@ -30,7 +30,8 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     let state = liveChats.get(key);
     if (!state) { state = { seq: 0, messages: [] }; liveChats.set(key, state); }
     const senderID = String(event.senderID || event.senderId || "");
-    const ownID = String(api?.getCurrentUserID?.() || "");
+    let ownID = "";
+    try { ownID = String(api?.getCurrentUserID?.() || ""); } catch (_) {}
     state.messages.push({
       seq: ++state.seq,
       messageID: String(event.messageID || event.messageId || "") || null,
