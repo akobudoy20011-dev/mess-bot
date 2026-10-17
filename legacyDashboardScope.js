@@ -6,6 +6,8 @@ function accountScopeFrom(req) {
   return String(
     req.get?.("x-messenger-account-id") ??
     req.get?.("x-dashboard-account-id") ??
+    req.get?.("x-selected-account-id") ??
+    req.get?.("x-bot-account-id") ??
     req.query?.accountId ??
     req.query?.account_id ??
     req.body?.accountId ??
