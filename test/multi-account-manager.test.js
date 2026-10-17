@@ -203,3 +203,28 @@ test("explicitly skipped account events are not counted as handled", async () =>
   assert.equal(runtime.handlerErrors, 0);
   await manager.shutdown();
 });
+
+
+test("buffered account events that are explicitly skipped are not counted as handled", async () => {
+  const record = { id: "buffered-skip", label: "Buffered", enabled: true, status: "saved" };
+  const store = {
+    async save() {}, async list() { return [record]; }, async get() { return record; },
+    async getSession() { return sampleSession; }, async setStatus(_id, status) { record.status = status; },
+  };
+  const manager = new MultiAccountManager({
+    store,
+    logger: { error() {}, warn() {} },
+    connector: async ({ onEvent }) => {
+      onEvent({ type: "message", threadID: "123456789", senderID: "333333" });
+      return { api: { accountId: "buffered-skip" }, close: async () => {} };
+    },
+    onMessage: async () => false,
+  });
+  await manager.connect("buffered-skip");
+  await new Promise(resolve => setImmediate(resolve));
+  const runtime = manager.runtimes.get("buffered-skip");
+  assert.equal(runtime.eventsReceived, 1);
+  assert.equal(runtime.messagesHandled, 0);
+  assert.equal(runtime.handlerErrors, 0);
+  await manager.shutdown();
+});
