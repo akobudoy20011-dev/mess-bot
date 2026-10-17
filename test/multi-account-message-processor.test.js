@@ -7,6 +7,7 @@ const { createAccountMessageProcessor } = require("../multiAccountMessageProcess
 function harness(configs) {
   const writes = [];
   const warnings = new Map();
+  const groupSettings = new Map();
   const pool = {
     async query(sql, params) {
       if (sql.startsWith("SELECT config")) return { rows: configs.has(params[0]) ? [{ config: configs.get(params[0]) }] : [] };
@@ -15,6 +16,10 @@ function harness(configs) {
         configs.set(params[0], config);
         writes.push([params[0], config]);
         return { rows: [] };
+      }
+      if (sql.startsWith("SELECT settings FROM eclipse_account_group_state")) {
+        const row = groupSettings.get(params[0] + ":" + params[1]);
+        return { rows: row ? [{ settings: row }] : [] };
       }
       if (sql.startsWith("SELECT warned_at FROM eclipse_account_spam_warnings")) {
         const row = warnings.get(params.join(":"));
@@ -30,7 +35,7 @@ function harness(configs) {
       return { rows: [] };
     }
   };
-  return { processor: createAccountMessageProcessor({ pool, logger: { warn() {} } }), writes };
+  return { processor: createAccountMessageProcessor({ pool, logger: { warn() {} } }), writes, groupSettings };
 }
 
 test("Bot B automation uses only its account config and its own API", async () => {
@@ -90,4 +95,16 @@ test("Bot B anti-spam warning state is account-scoped and persists across repeat
   }
   assert.equal(sent.length,1);
   assert.match(sent[0][0],/slow down/i);
+});
+
+
+test("a persisted group-level automation disable overrides account-level enablement", async () => {
+  const configs = new Map([["b", { automationEnabled: true, banatLines: ["must not send"] }]]);
+  const { processor, groupSettings } = harness(configs);
+  groupSettings.set("b:123456789", { automationEnabled: false });
+  let sent = 0;
+  const api = { getCurrentUserID: () => "999999", sendMessage: (_text, _thread, cb) => { sent++; cb(null, {}); } };
+  const handled = await processor.handle({accountId:"b",api,event:{type:"message",threadID:"123456789",senderID:"333333",body:"hello",messageID:"group-disabled"}});
+  assert.equal(handled,false);
+  assert.equal(sent,0);
 });
