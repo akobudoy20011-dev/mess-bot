@@ -127,6 +127,10 @@ class MultiAccountManager extends EventEmitter {
         });
         if (!connected || !connected.api) throw new Error("Connector did not return an API instance.");
         if (generation !== runtime.generation || this.stopping) {
+          // A disconnect/session-rejection callback can arrive before the
+          // connector resolves. Clear the connecting latch or every later
+          // connect attempt would keep reusing this superseded promise.
+          runtime.connecting = false;
           await connected.close?.();
           return { id: accountId, status: "superseded" };
         }
@@ -166,12 +170,14 @@ class MultiAccountManager extends EventEmitter {
     if (!runtime || runtime.generation !== generation) return;
     if (state === "session_rejected" || state === "needs_reauth") {
       runtime.generation++;
+      runtime.connecting = false;
       await this._closeRuntime(runtime);
       await this.store.setStatus?.(accountId, "needs_reauth");
       this.emit("account", { id: accountId, status: "needs_reauth", error: error?.message });
       return;
     }
     if (state === "disconnected" || state === "error") {
+      runtime.connecting = false;
       await this._closeRuntime(runtime);
       await this.store.setStatus?.(accountId, state);
       this.emit("account", { id: accountId, status: state, error: error?.message });
