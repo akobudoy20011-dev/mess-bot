@@ -262,7 +262,7 @@ class MultiAccountManager extends EventEmitter {
         if (typeof value !== "boolean") throw new TypeError(key + " must be boolean.");
         next[key] = value;
       } else if (key === "adminUserIds") {
-        if (!Array.isArray(value) || value.length > 100 || value.some(id => !/^\\d{6,20}$/.test(String(id)))) throw new TypeError("adminUserIds must contain up to 100 numeric Messenger IDs.");
+        if (!Array.isArray(value) || value.length > 100 || value.some(id => !/^\d{6,20}$/.test(String(id)))) throw new TypeError("adminUserIds must contain up to 100 numeric Messenger IDs.");
         next[key] = [...new Set(value.map(String))];
       } else if (key === "banatLines") {
         if (!Array.isArray(value) || value.length > 500 || value.some(line => typeof line !== "string" || !line.trim() || line.length > 1500)) throw new TypeError("banatLines must contain up to 500 non-empty lines up to 1500 characters.");
