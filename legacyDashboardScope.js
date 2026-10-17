@@ -29,6 +29,7 @@ function primaryOnlyDashboardScope(req, res, next) {
   const path = String(req.path || req.url || "").split("?")[0];
   if (
     !path.startsWith("/api/dashboard/") ||
+    path === "/api/dashboard/accounts" ||
     path.startsWith("/api/dashboard/accounts/") ||
     path.startsWith("/api/dashboard/ai-settings") ||
     path.startsWith("/api/dashboard/database/")
