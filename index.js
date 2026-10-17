@@ -3648,7 +3648,19 @@ const multiAccountRuntime = registerMultiAccountDashboard({
   pool: { query: (...args) => db.query(...args) },
   onMessage: async (context) => {
     if (!accountMessageProcessor) return false;
-    return accountMessageProcessor.handle(context);
+    try {
+      return await accountMessageProcessor.handle(context);
+    } catch (error) {
+      try {
+        await db.query(
+          "INSERT INTO eclipse_account_analytics (account_id, events_received, messages_handled, handler_errors, last_event_at) VALUES ($1, 0, 0, 1, NOW()) ON CONFLICT (account_id) DO UPDATE SET handler_errors = eclipse_account_analytics.handler_errors + 1, updated_at = NOW()",
+          [String(context.accountId)]
+        );
+      } catch (telemetryError) {
+        console.warn("[BOT-B] Could not persist handler error telemetry:", telemetryError?.message || telemetryError);
+      }
+      throw error;
+    }
   },
   logger: console,
 });
