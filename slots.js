@@ -2,6 +2,7 @@
 
 const db = require("./db");
 const { typeBeforeSend } = require("./typingIndicator");
+const { gameSendQueue } = require("./game-send-queue");
 
 const MAX_BET = 10_000_000;
 const XP_REWARD = 45;
@@ -148,7 +149,7 @@ const SLOTS_TYPING_DELAY_MS = Number.isFinite(configuredSlotsTypingDelay)
   : 350;
 
 function sendMessage(api, threadID, text) {
-  return typeBeforeSend(
+  return gameSendQueue.enqueue(threadID, () => typeBeforeSend(
     api,
     threadID,
     text,
@@ -164,7 +165,7 @@ function sendMessage(api, threadID, text) {
         resolve(null);
       }
     })
-  );
+  ));
 }
 
 async function getBalanceText(threadID, userID) {
