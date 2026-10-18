@@ -1,6 +1,8 @@
 "use strict";
 
 const db = require("./db");
+const { typeBeforeSend } = require("./typingIndicator");
+const { gameSendQueue } = require("./game-send-queue");
 
 const MAX_BET = 10_000_000;
 const XP_REWARD = 45;
@@ -141,18 +143,29 @@ function renderGrid(grid, winningSymbols) {
     .join("\n");
 }
 
+const configuredSlotsTypingDelay = Number(process.env.ECLIPSE_GAME_TYPING_DELAY_MS ?? 350);
+const SLOTS_TYPING_DELAY_MS = Number.isFinite(configuredSlotsTypingDelay)
+  ? Math.max(0, Math.min(1200, configuredSlotsTypingDelay))
+  : 350;
+
 function sendMessage(api, threadID, text) {
-  return new Promise((resolve) => {
-    try {
-      api.sendMessage(text, threadID, (error, info) => {
-        if (error) console.error("[slots] send:", error);
-        resolve(info || null);
-      });
-    } catch (error) {
-      console.error("[slots] send:", error);
-      resolve(null);
-    }
-  });
+  return gameSendQueue.enqueue(threadID, () => typeBeforeSend(
+    api,
+    threadID,
+    text,
+    { ms: SLOTS_TYPING_DELAY_MS },
+    () => new Promise((resolve) => {
+      try {
+        api.sendMessage(text, threadID, (error, info) => {
+          if (error) console.error("[slots] send:", error);
+          resolve(info || null);
+        });
+      } catch (error) {
+        console.error("[slots] send:", error);
+        resolve(null);
+      }
+    })
+  ));
 }
 
 async function getBalanceText(threadID, userID) {
