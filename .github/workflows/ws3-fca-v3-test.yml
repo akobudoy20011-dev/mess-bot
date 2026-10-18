@@ -22,7 +22,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          package-manager-cache: false
 
       - name: Install repository dependencies from lockfile
         run: npm ci
@@ -33,8 +32,7 @@ jobs:
       - name: Verify installed package and exports
         run: |
           node --version
-          npm ls ws3-fca --depth=0
-          node -e "console.log('ws3-fca exports:', Object.keys(require('ws3-fca')))"
+          node -e "const fs=require('fs');const path=require('path');const entry=require.resolve('ws3-fca');let dir=path.dirname(entry);while(dir!==path.dirname(dir)&&!fs.existsSync(path.join(dir,'package.json')))dir=path.dirname(dir);const pkg=JSON.parse(fs.readFileSync(path.join(dir,'package.json'),'utf8'));if(pkg.name!=='ws3-fca')throw new Error('Resolved package is not ws3-fca');console.log('Installed ws3-fca version:',pkg.version);if(pkg.version!=='3.5.2')throw new Error('Expected ws3-fca 3.5.2');console.log('Exports:',Object.keys(require('ws3-fca')))"
 
       - name: Run repository audit
         run: npm run audit
