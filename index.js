@@ -67,6 +67,7 @@ const db = require("./db");
 const trafficDeliveryStore = require("./trafficDeliveryHistory");
 const { resolveTargetName } = require("./targetName");
 const { createJaidenMessageQueue } = require("./jaiden-message-queue");
+const { createBanatSendQueue } = require("./banat-send-queue");
 const { registerGroupProfileRoutes, handleGroupProfileEvent } = require("./groupProfileRoutes");
 const { resolveGroupMembers, noteEvent: noteMemberNameEvent } = require("./memberNameResolver");
 const { createLiveChat } = require("./liveChat");
@@ -2121,6 +2122,45 @@ function trafficSendMessage(
     callback,
     replyToMessageID
   );
+}
+
+// One lightweight scheduler per Node process (and therefore per bot account).
+// Banat messages rotate fairly across groups with a four-second minimum gap.
+const banatSendQueue = createBanatSendQueue({
+  intervalMs: Number(process.env.ECLIPSE_BANAT_GROUP_SEND_INTERVAL_MS || 4000),
+  maxPendingPerThread: 100,
+  maxThreads: 1000,
+});
+
+function queuedBanatTrafficSendMessage(api, message, threadID, callback, replyToMessageID = null) {
+  const pending = banatSendQueue.enqueue(threadID, () => new Promise((resolve) => {
+    let settled = false;
+    const finish = (error, messageInfo) => {
+      if (settled) return;
+      settled = true;
+      try {
+        if (typeof callback === "function") callback(error, messageInfo);
+      } catch (callbackError) {
+        console.error("[BANAT-QUEUE] Send callback failed:", callbackError?.message || callbackError);
+      } finally {
+        resolve(messageInfo || null);
+      }
+    };
+    try {
+      trafficSendMessage(api, message, threadID, finish, replyToMessageID);
+    } catch (error) {
+      finish(error);
+    }
+  }));
+
+  pending.catch((error) => {
+    try {
+      if (typeof callback === "function") callback(error);
+    } catch (callbackError) {
+      console.error("[BANAT-QUEUE] Queue rejection callback failed:", callbackError?.message || callbackError);
+    }
+  });
+  return pending;
 }
 
 const trafficCleanupTimer = setInterval(() => {
@@ -12557,7 +12597,7 @@ function sendBanatReplyWithTyping(
     replyDelayMs,
     incomingText,
     {
-      trafficSendMessage,
+      trafficSendMessage: queuedBanatTrafficSendMessage,
       getRandomMemePath,
       skipTyping: options.skipTyping === true,
       returnSendOutcome: options.returnSendOutcome === true,
