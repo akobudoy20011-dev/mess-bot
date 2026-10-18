@@ -189,3 +189,46 @@ test("photo guard diagnostics distinguish a null thread-info response", async ()
     "diagnostics should distinguish a null thread-info response",
   );
 });
+
+
+test("profile guard pauses repeated checks after a definitive authentication rejection", async () => {
+  let threadInfoCalls = 0;
+  let threadListCalls = 0;
+  const db = {
+    async query(sql) {
+      if (sql.includes("SELECT thread_id, image_data")) {
+        return { rows: [{
+          thread_id: "test-auth-rejected",
+          image_data: null,
+          image_mime: null,
+          expected_image_url: null,
+          expected_title: "Expected group",
+          last_restore_at: null,
+        }] };
+      }
+      return { rows: [] };
+    },
+  };
+  const api = {
+    getThreadInfo(_threadId, callback) {
+      threadInfoCalls++;
+      callback(new Error("Facebook blocked the login"));
+    },
+    getThreadList() {
+      threadListCalls++;
+      throw new Error("should not be called after auth rejection");
+    },
+  };
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(" "));
+  try {
+    await runGuardCheck({ db, getApi: () => api });
+    await runGuardCheck({ db, getApi: () => api });
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(threadInfoCalls, 1, "the rejected API should not be queried repeatedly");
+  assert.equal(threadListCalls, 0, "authentication rejection must not trigger fallback requests");
+  assert.ok(warnings.some(message => message.includes("pausing guard until the API session changes")));
+});
