@@ -6342,6 +6342,11 @@ function getFacebookLoginErrorMessage(error) {
   return message || "Facebook login failed.";
 }
 
+function isDefinitiveFacebookAuthenticationRejection(error) {
+  const message = getFacebookLoginErrorMessage(error);
+  return /facebook blocked the login|error retrieving user.?id|not logged in|account restricted|login approval|checkpoint required|authentication (?:failed|rejected)|session (?:expired|invalid|rejected)|invalid (?:facebook )?session|no cookie or credentials found/i.test(message);
+}
+
 function fallbackFromRejectedDurableSession() {
   if (
     !deploymentAppState ||
@@ -6866,25 +6871,42 @@ function attemptLogin() {
           }
 
           if (listenError) {
-            // A listener/MQTT hiccup is not the same thing as a Facebook
-            // authentication failure. ws3-fca owns its reconnect/relogin
-            // path, so keep the known-good session marked connected and do
-            // not start a competing login loop.
-            listenFailureCount++;
+            const listenerErrorMessage = getFacebookLoginErrorMessage(listenError);
 
+            if (isDefinitiveFacebookAuthenticationRejection(listenerErrorMessage)) {
+              // A definitive authentication rejection is not a transient MQTT hiccup.
+              // Stop processing events from this listener and wait for an explicit,
+              // authorized recovery attempt instead of leaving the dashboard green.
+              dashboardLoginError = "Facebook rejected the Messenger session: " + listenerErrorMessage;
+              activeListenerGeneration = 0;
+              if (activeMessengerApi === api) activeMessengerApi = null;
+              watchdogSetMessengerConnected(false);
+              dashboardLastDisconnectedAt = new Date().toISOString();
+              if (rawApiForListener) listenerStartedApis.delete(rawApiForListener);
+              if (loginRetryTimer) {
+                clearTimeout(loginRetryTimer);
+                loginRetryTimer = null;
+              }
+              pushDashboardEvent("login-failed", "Messenger listener authentication was rejected; automatic retries are paused.", {
+                detail: listenerErrorMessage.slice(0, 240),
+                session_source: appStateSource,
+              });
+              console.error("[AUTH] Messenger listener rejected by Facebook; waiting for explicit dashboard recovery: " + listenerErrorMessage);
+              return;
+            }
+
+            // A non-authentication listener/MQTT hiccup is not proof that the
+            // session was rejected. Keep ws3-fca as the single recovery owner.
+            listenFailureCount++;
             console.error(
               "[LISTENER] ws3-fca reported a listener error " +
-                "(failure " +
-                listenFailureCount +
-                "):",
+                "(failure " + listenFailureCount + "):",
               listenError
             );
-
             console.warn(
               "[AUTH] ECLIPSE will not start a second login loop; " +
                 "ws3-fca owns listener/session recovery."
             );
-
             return;
           }
 
