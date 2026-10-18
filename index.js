@@ -6150,6 +6150,9 @@ async function getMessengerAuthDiagnostics() {
   if (connected) {
     state = "connected";
     recoveryAction = "No action required.";
+  } else if (messengerAuthenticationRejected) {
+    state = "authentication_rejected";
+    recoveryAction = "Facebook rejected the current Messenger session. Automatic retries are paused; complete any Facebook security review, then explicitly reconnect only after the account is cleared.";
   } else if (loginInProgress) {
     state = "connecting";
     recoveryAction = "Wait for the current validation attempt to finish.";
@@ -6197,6 +6200,7 @@ let appState;
 let deploymentAppState = null;
 let appStateSource = "none";
 let durableSessionRejected = false;
+let messengerAuthenticationRejected = false;
 
 try {
   appState =
@@ -6390,6 +6394,9 @@ function attemptLogin() {
     return;
   }
 
+  // A new attempt is only made at startup or by an explicit recovery action.
+  // Clear the previous rejection indicator while that attempt is in progress.
+  messengerAuthenticationRejected = false;
   loginInProgress = true;
   const thisGeneration = ++listenerGeneration;
 
@@ -6441,6 +6448,7 @@ function attemptLogin() {
 
       if (appStateSource !== "durable") {
         loginInProgress = false;
+        messengerAuthenticationRejected = isDefinitiveFacebookAuthenticationRejection(dashboardLoginError);
         dashboardLoginError =
           appStateSource === "fb_cookies"
             ? "FB_COOKIES was rejected by Facebook. Upload a fresh session export or cookie header."
@@ -6556,6 +6564,7 @@ function attemptLogin() {
 
         if (!fellBackToCookies && appStateSource !== "durable") {
           loginInProgress = false;
+          messengerAuthenticationRejected = isDefinitiveFacebookAuthenticationRejection(dashboardLoginError);
           dashboardLoginError =
             appStateSource === "fb_cookies"
               ? "FB_COOKIES was rejected by Facebook. Upload a fresh session export or cookie header."
@@ -6878,6 +6887,7 @@ function attemptLogin() {
               // Stop processing events from this listener and wait for an explicit,
               // authorized recovery attempt instead of leaving the dashboard green.
               dashboardLoginError = "Facebook rejected the Messenger session: " + listenerErrorMessage;
+              messengerAuthenticationRejected = true;
               activeListenerGeneration = 0;
               if (activeMessengerApi === api) activeMessengerApi = null;
               watchdogSetMessengerConnected(false);
