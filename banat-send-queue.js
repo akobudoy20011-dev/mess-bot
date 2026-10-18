@@ -19,6 +19,7 @@ function createBanatSendQueue(options = {}) {
   let processing = false;
   let pumpScheduled = false;
   let lastCompletedAt = 0;
+  let hasCompletedSend = false;
 
   function enqueue(threadID, send) {
     const thread = String(threadID || "").trim();
@@ -64,7 +65,9 @@ function createBanatSendQueue(options = {}) {
 
         const job = queue.shift();
 
-        const waitMs = Math.max(0, lastCompletedAt + intervalMs - clock());
+        const waitMs = hasCompletedSend
+          ? Math.max(0, lastCompletedAt + intervalMs - clock())
+          : 0;
         if (waitMs > 0) await sleep(waitMs);
 
         try {
@@ -74,6 +77,7 @@ function createBanatSendQueue(options = {}) {
           job.reject(error);
         } finally {
           lastCompletedAt = clock();
+          hasCompletedSend = true;
           const remaining = queues.get(thread);
           if (remaining && remaining.length) order.push(thread);
           else queues.delete(thread);
