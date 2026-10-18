@@ -487,7 +487,7 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
         log(`[AUTOMOD-SENSITIVE] Protected administrator restoration request succeeded in ${threadID}.`);
       }
     } catch (error) {
-      log(`[AUTOMOD-SENSITIVE] Protected administrator restoration failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
+      log(`[AUTOMOD-SENSITIVE] Owner admin restoration failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
     }
 
     // Optional, narrowly scoped enforcement: demote only the verified event
