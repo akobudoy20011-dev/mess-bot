@@ -6348,7 +6348,7 @@ function getFacebookLoginErrorMessage(error) {
 
 function isDefinitiveFacebookAuthenticationRejection(error) {
   const message = getFacebookLoginErrorMessage(error);
-  return /facebook blocked the login|error retrieving user.?id|not logged in|account restricted|login approval|checkpoint required|authentication (?:failed|rejected)|session (?:expired|invalid|rejected)|invalid (?:facebook )?session|no cookie or credentials found/i.test(message);
+  return /facebook blocked the login|error retrieving user.?id|not logged in|account restricted|login approval|checkpoint required|authentication (?:failed|rejected)|session (?:expired|invalid|rejected)|invalid (?:facebook )?session/i.test(message);
 }
 
 function fallbackFromRejectedDurableSession() {
@@ -6430,8 +6430,19 @@ function attemptLogin() {
       return;
     }
 
+    // A definitive Facebook rejection is not safe to retry with another
+    // saved session automatically. Stop here and wait for explicit recovery.
+    if (!isReplacementSession && isDefinitiveFacebookAuthenticationRejection(dashboardLoginError)) {
+      loginInProgress = false;
+      messengerAuthenticationRejected = true;
+      if (!activeMessengerApi) watchdogSetMessengerConnected(false);
+      dashboardLoginError = "Facebook rejected the Messenger session. Automatic retries are paused; complete any Facebook security review, then use explicit dashboard recovery when the account is cleared.";
+      console.warn("[AUTH] Definitive Facebook login rejection; automatic retries are paused pending dashboard recovery.");
+      return;
+    }
+
     // A stale durable checkpoint can also fail before ws3-fca invokes the
-    // normal login callback. Fall back to FB_COOKIES for that case too.
+    // normal login callback. Fall back to FB_COOKIES only for non-auth failures.
     if (!isReplacementSession) {
       const fellBackToCookies =
         fallbackFromRejectedDurableSession();
@@ -6556,6 +6567,17 @@ function attemptLogin() {
           dashboardLoginError =
             "Uploaded Facebook session was rejected. Upload a fresh session export or cookie header.";
           console.warn("[AUTH] Uploaded Facebook session rejected; waiting for dashboard recovery.");
+          return;
+        }
+
+        // Do not immediately switch from a rejected durable session to
+        // FB_COOKIES when Facebook explicitly rejects authentication.
+        if (isDefinitiveFacebookAuthenticationRejection(dashboardLoginError)) {
+          loginInProgress = false;
+          messengerAuthenticationRejected = true;
+          if (!activeMessengerApi) watchdogSetMessengerConnected(false);
+          dashboardLoginError = "Facebook rejected the Messenger session. Automatic retries are paused; complete any Facebook security review, then use explicit dashboard recovery when the account is cleared.";
+          console.warn("[AUTH] Definitive Facebook login rejection; waiting for explicit dashboard recovery.");
           return;
         }
 
