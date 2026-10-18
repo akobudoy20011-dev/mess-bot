@@ -6346,11 +6346,10 @@ function getFacebookLoginErrorMessage(error) {
   return message || "Facebook login failed.";
 }
 
+// Only explicit security/session rejection is definitive. Ambiguous library
+// login failures are intentionally handled by the ordinary recovery path.
 function isDefinitiveFacebookAuthenticationRejection(error) {
   const message = getFacebookLoginErrorMessage(error);
-  // Only classify explicit security/session rejection as definitive. ws3-fca's
-  // "Error retrieving userID" and "Facebook blocked the login" messages list
-  // possible causes; they do not prove an account restriction or invalid session.
   return /account restricted|login approval required|checkpoint required|authentication rejected|session (?:expired|invalid|rejected)|invalid (?:facebook )?session/i.test(message);
 }
 
