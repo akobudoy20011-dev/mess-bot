@@ -17,6 +17,7 @@ const lastRestoreAttempt = new Map();
 const mismatchObservations = new Map();
 let guardTimer = null;
 let guardRunning = false;
+let guardPausedApi = null;
 
 function cooldownLeft(threadId, kind) {
   const key = threadId + ":" + kind;
@@ -48,6 +49,11 @@ function messengerErrorMessage(error) {
     ? `Messenger error ${code}: ${message}`
     : message;
   return code ? `Messenger returned error code ${code}.` : "Unknown Messenger API error.";
+}
+
+function isAuthenticationRejection(error) {
+  const message = messengerErrorMessage(error);
+  return /facebook blocked the login|error retrieving user.?id|not logged in|account restricted|login approval|checkpoint required|authentication (?:failed|rejected)|session (?:expired|invalid|rejected)|invalid (?:facebook )?session|no cookie or credentials found/i.test(message);
 }
 
 function callApi(api, method, args) {
@@ -188,6 +194,11 @@ async function getThreadInfoWithFallback(api, threadId, threadListState) {
   try {
     info = await withTimeout(callApi(api, "getThreadInfo", [threadId]), 10_000);
   } catch (error) {
+    if (isAuthenticationRejection(error)) {
+      guardPausedApi = api;
+      console.warn("[PROFILE-GUARD] Messenger authentication rejected; pausing guard until the API session changes.");
+      return null;
+    }
     console.warn("[PROFILE-GUARD] getThreadInfo failed for " + threadId + ": " + String(error?.message || error).slice(0, 120));
   }
   const hasUsefulFields = value => Boolean(value && typeof value === "object" && (
@@ -219,6 +230,11 @@ async function getThreadInfoWithFallback(api, threadId, threadListState) {
         if (hasUsefulFields(listed)) return listed;
       }
     } catch (error) {
+      if (isAuthenticationRejection(error)) {
+        guardPausedApi = api;
+        console.warn("[PROFILE-GUARD] Messenger authentication rejected by thread-list fallback; pausing guard until the API session changes.");
+        return null;
+      }
       console.warn("[PROFILE-GUARD] thread-list fallback failed for " + threadId + ": " + String(error?.message || error).slice(0, 120));
     }
   }
@@ -236,6 +252,11 @@ async function runGuardCheck({ db, getApi, audit = () => {}, immediateThreadId =
   if (guardRunning) return;
   const api = getApi();
   if (!api || typeof api.getThreadInfo !== "function") return;
+  if (guardPausedApi === api) return;
+  if (guardPausedApi && guardPausedApi !== api) {
+    guardPausedApi = null;
+    console.log("[PROFILE-GUARD] API session changed; resuming profile checks.");
+  }
   guardRunning = true;
   try {
     const result = await db.query(
@@ -249,6 +270,7 @@ async function runGuardCheck({ db, getApi, audit = () => {}, immediateThreadId =
       let info;
       try {
         info = await getThreadInfoWithFallback(api, threadId, threadListState);
+        if (guardPausedApi === api) break;
       } catch (error) {
         console.warn("[PROFILE-GUARD] Info check failed for " + threadId + ": " + String(error?.message || error).slice(0, 140));
         continue;
