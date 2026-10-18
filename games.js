@@ -8,6 +8,7 @@ const gameRegistry = require("./game-registry");
 const { handleSlots: handleExternalSlots } = require("./slots");
 const socialGames = require("./social-games");
 const { typeBeforeSend } = require("./typingIndicator");
+const { gameSendQueue } = require("./game-send-queue");
 
 // ============================================================
 // CONFIG
@@ -365,7 +366,7 @@ const GAME_TYPING_DELAY_MS = Number.isFinite(configuredGameTypingDelay)
   : 350;
 
 function sendMessageAsync(api, threadID, text) {
-  return typeBeforeSend(
+  return gameSendQueue.enqueue(threadID, () => typeBeforeSend(
     api,
     threadID,
     text,
@@ -398,7 +399,7 @@ function sendMessageAsync(api, threadID, text) {
         finish(error);
       }
     })
-  );
+  ));
 }
 
 async function editMessageSafe(api, newText, messageID) {
