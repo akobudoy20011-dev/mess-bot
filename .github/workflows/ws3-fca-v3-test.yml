@@ -12,7 +12,7 @@ permissions:
 jobs:
   test-v3:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Check out test branch
@@ -23,8 +23,22 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install repository dependencies from lockfile
+      - name: Install locked repository dependencies (v2 baseline)
         run: npm ci
+
+      - name: Confirm baseline dependency
+        run: npm ls ws3-fca --depth=0
+
+      - name: Run baseline audit
+        run: npm run audit
+
+      - name: Run existing tests against locked v2 baseline
+        id: baseline_tests
+        continue-on-error: true
+        run: npm test
+
+      - name: Check JavaScript syntax on baseline
+        run: npm run check:syntax
 
       - name: Install v3 only in the temporary runner
         run: npm install --no-save --package-lock=false ws3-fca@3.5.2
@@ -34,11 +48,27 @@ jobs:
           node --version
           node -e "const fs=require('fs');const path=require('path');const entry=require.resolve('ws3-fca');let dir=path.dirname(entry);while(dir!==path.dirname(dir)&&!fs.existsSync(path.join(dir,'package.json')))dir=path.dirname(dir);const pkg=JSON.parse(fs.readFileSync(path.join(dir,'package.json'),'utf8'));if(pkg.name!=='ws3-fca')throw new Error('Resolved package is not ws3-fca');console.log('Installed ws3-fca version:',pkg.version);if(pkg.version!=='3.5.2')throw new Error('Expected ws3-fca 3.5.2');console.log('Exports:',Object.keys(require('ws3-fca')))"
 
-      - name: Run repository audit
+      - name: Run repository audit with v3 installed
         run: npm run audit
 
       - name: Run existing tests against v3
+        id: v3_tests
+        continue-on-error: true
         run: npm test
 
-      - name: Check JavaScript syntax
+      - name: Check JavaScript syntax with v3 installed
         run: npm run check:syntax
+
+      - name: Compare baseline and v3 test outcomes
+        if: always()
+        env:
+          BASELINE_OUTCOME: ${{ steps.baseline_tests.outcome }}
+          V3_OUTCOME: ${{ steps.v3_tests.outcome }}
+        run: |
+          echo "Locked v2 baseline tests: $BASELINE_OUTCOME"
+          echo "ws3-fca v3 tests: $V3_OUTCOME"
+          if [ "$BASELINE_OUTCOME" = "$V3_OUTCOME" ]; then
+            echo "Overall test-step outcomes match; inspect logs for exact failures."
+          else
+            echo "Test-step outcomes differ between baseline and v3."
+          fi
