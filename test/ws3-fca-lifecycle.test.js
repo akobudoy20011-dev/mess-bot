@@ -42,7 +42,7 @@ test("installed ws3-fca package exposes the real login function without invoking
 test("installed ws3-fca manifest and resolved entrypoint agree", () => {
   const { root, manifest } = packageRoot();
   assert.equal(manifest.name, "ws3-fca");
-  assert.match(manifest.version, /^\\d+\\.\\d+\\.\\d+/);
+  assert.match(manifest.version, /^\d+\.\d+\.\d+/);
   assert.ok(require.resolve("ws3-fca").startsWith(root + path.sep));
 });
 
