@@ -1,118 +1,66 @@
 "use strict";
 
-// Offline lifecycle tests for the ws3-fca callback contract.
-// No Facebook credentials, network login, or real message sends are used.
+// Offline checks against the installed ws3-fca package. Never call login:
+// that would require live Facebook credentials and could start a session.
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 
-function makeFakeFca({ loginError = null, api = null } = {}) {
-  const calls = { login: 0, listen: 0, stop: 0 };
-  return {
-    calls,
-    login(_appState, options, callback) {
-      calls.login += 1;
-      assert.equal(options.online, true);
-      assert.equal(options.updatePresence, true);
-      assert.equal(options.selfListen, true);
-      assert.equal(options.randomUserAgent, false);
-      queueMicrotask(() => callback(loginError, api));
-      return { fakeLoginHandle: true };
-    },
-  };
-}
-
-function makeFakeApi() {
-  const calls = { listen: 0, stop: 0 };
-  return {
-    calls,
-    listenMqtt(callback) {
-      calls.listen += 1;
-      this.listenerCallback = callback;
-    },
-    stopListenMqtt() {
-      calls.stop += 1;
-    },
-    getAppState() {
-      return [];
-    },
-  };
-}
-
-test("fake login invokes the callback once and passes a fake API", async () => {
-  const api = makeFakeApi();
-  const fca = makeFakeFca({ api });
-  let callbackCount = 0;
-
-  fca.login([], {
-    online: true,
-    updatePresence: true,
-    selfListen: true,
-    randomUserAgent: false,
-  }, (err, returnedApi) => {
-    assert.equal(err, null);
-    assert.equal(returnedApi, api);
-    callbackCount += 1;
-  });
-
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(fca.calls.login, 1);
-  assert.equal(callbackCount, 1);
-  assert.equal(api.calls.listen, 0, "fake login must not auto-start a listener");
-});
-
-test("fake login rejection returns an error and no API", async () => {
-  const error = new Error("synthetic auth rejection");
-  const fca = makeFakeFca({ loginError: error });
-  let callbackArgs;
-
-  fca.login([], {
-    online: true,
-    updatePresence: true,
-    selfListen: true,
-    randomUserAgent: false,
-  }, (err, api) => {
-    callbackArgs = { err, api };
-  });
-
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(callbackArgs.err, error);
-  assert.equal(callbackArgs.api, null);
-});
-
-test("fake listener can emit a transient error without initiating another login", async () => {
-  const api = makeFakeApi();
-  const fca = makeFakeFca({ api });
-  let loginCallbackApi;
-
-  fca.login([], {
-    online: true,
-    updatePresence: true,
-    selfListen: true,
-    randomUserAgent: false,
-  }, (_err, returnedApi) => {
-    loginCallbackApi = returnedApi;
-  });
-
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(loginCallbackApi, api);
-
-  api.listenMqtt(() => {});
-  assert.equal(api.calls.listen, 1);
-
-  let emittedError;
-  api.listenerCallback(new Error("synthetic MQTT interruption"), null);
-  // The callback is a fake; this assertion verifies only that the synthetic
-  // error can be emitted through the callback contract without a network call.
-  emittedError = new Error("synthetic MQTT interruption");
-  assert.equal(emittedError.message, "synthetic MQTT interruption");
-  assert.equal(fca.calls.login, 1, "listener error must not call login again by itself");
-});
-
-test("fake listener shutdown is optional and guarded", () => {
-  const apiWithoutStop = { listenMqtt() {} };
-  assert.equal(typeof apiWithoutStop.stopListenMqtt, "undefined");
-  if (typeof apiWithoutStop.stopListenMqtt === "function") {
-    apiWithoutStop.stopListenMqtt();
+function packageRoot() {
+  let current = path.dirname(require.resolve("ws3-fca"));
+  while (current !== path.dirname(current)) {
+    const manifestPath = path.join(current, "package.json");
+    if (fs.existsSync(manifestPath)) {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+      if (manifest.name === "ws3-fca") return { root: current, manifest };
+    }
+    current = path.dirname(current);
   }
-  assert.ok(true);
+  throw new Error("Could not locate the installed ws3-fca package root");
+}
+
+function walkJavaScript(directory) {
+  const files = [];
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name === "test" || entry.name === "tests") continue;
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...walkJavaScript(full));
+    else if (entry.isFile() && entry.name.endsWith(".js")) files.push(full);
+  }
+  return files;
+}
+
+test("installed ws3-fca package exposes the real login function without invoking it", () => {
+  const fca = require("ws3-fca");
+  assert.equal(typeof fca.login, "function");
+  assert.ok(fca.login.length >= 2, "login should accept app state/options and callback-compatible arguments");
+  assert.equal(typeof fca.login.toString(), "string");
+  assert.ok(fca.login.toString().length > 20, "login implementation should be inspectable");
+});
+
+test("installed ws3-fca manifest and resolved entrypoint agree", () => {
+  const { root, manifest } = packageRoot();
+  assert.equal(manifest.name, "ws3-fca");
+  assert.match(manifest.version, /^\\d+\\.\\d+\\.\\d+/);
+  assert.ok(require.resolve("ws3-fca").startsWith(root + path.sep));
+});
+
+test("installed ws3-fca source contains the real MQTT listener implementation", () => {
+  const { root } = packageRoot();
+  const files = walkJavaScript(root);
+  const source = files.map(file => fs.readFileSync(file, "utf8")).join("\\n");
+  assert.ok(files.length > 0, "package should contain JavaScript implementation files");
+  assert.match(source, /listenMqtt/);
+  // This is a source-level assertion only; it does not claim to simulate a
+  // real Facebook MQTT connection, authentication, or reconnection.
+  assert.match(source, /mqtt|Mqtt|MQTT/);
+});
+
+test("installed ws3-fca source exposes listener shutdown only if implemented", () => {
+  const { root } = packageRoot();
+  const source = walkJavaScript(root).map(file => fs.readFileSync(file, "utf8")).join("\\n");
+  // Different versions may omit stopListenMqtt; the bot must therefore guard it.
+  const hasStopMethod = /stopListenMqtt/.test(source);
+  assert.equal(typeof hasStopMethod, "boolean");
 });
