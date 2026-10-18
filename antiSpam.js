@@ -382,9 +382,11 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
         // A successful add request does not guarantee the member is already back.
         // Attempt promotion only after the add API succeeds; Messenger may reject
         // promotion until membership is restored or if the bot lacks permissions.
+        let protectedAdminRestored = false;
         if (typeof api.changeAdminStatus === "function") {
           try {
             await callbackCall(cb => api.changeAdminStatus(threadID, removedID, true, cb), 12000);
+            protectedAdminRestored = true;
             log(`[AUTOMOD-SENSITIVE] Protected member admin restoration request succeeded in ${threadID}.`);
           } catch (promotionError) {
             log(`[AUTOMOD-SENSITIVE] Protected member admin restoration failed in ${threadID}: ${String(promotionError?.message || promotionError).slice(0, 160)}`);
@@ -394,10 +396,10 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
         const removalActorID = idOf(removalActorRaw) || String(removalActorRaw ?? "").trim();
         const removalActorDemotionEnabled = String(
           config?.sensitive_admin_demote_actor_enabled ??
-          process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED ?? "true"
+          process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED ?? "false"
         ).toLowerCase() === "true";
         if (
-          removalActorDemotionEnabled && removalActorID &&
+          protectedAdminRestored && removalActorDemotionEnabled && removalActorID &&
           removalActorID !== removedID &&
           !isBotOwnerId(removalActorID) && !isOwner(removalActorID) &&
           typeof api.changeAdminStatus === "function"
@@ -409,7 +411,7 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
             log(`[AUTOMOD-SENSITIVE] Actor demotion failed after protected-member removal in ${threadID}: ${String(demotionError?.message || demotionError).slice(0, 160)}`);
           }
         } else {
-          log("[AUTOMOD-SENSITIVE] Removal actor demotion skipped: actor identity unavailable, actor is protected, or enforcement disabled.");
+          log("[AUTOMOD-SENSITIVE] Removal actor demotion skipped: protected admin restoration failed, actor identity unavailable, actor is protected, or enforcement disabled.");
         }
         try {
           await sendMessage(api, threadID, "Sensitive AutoMod: a protected administrator was removed. A re-add request was sent.");
@@ -475,11 +477,13 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
     // inside those lookups, and reading thread lists would add expensive API work.
     // Request promotion directly; Messenger will reject it if the bot lacks
     // permission or the owner is no longer a participant.
+    let protectedAdminRestored = false;
     try {
       if (!api || typeof api.changeAdminStatus !== "function") {
         log("[AUTOMOD-SENSITIVE] Cannot restore protected admin status: changeAdminStatus is unavailable.");
       } else {
         await callbackCall(cb => api.changeAdminStatus(threadID, targetID, true, cb), 12000);
+        protectedAdminRestored = true;
         log(`[AUTOMOD-SENSITIVE] Protected administrator restoration request succeeded in ${threadID}.`);
       }
     } catch (error) {
@@ -490,7 +494,8 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
     // actor in this same group, and never the configured owner or the target.
     // This is opt-in via sensitive_admin_demote_actor_enabled.
     if (
-      String(config?.sensitive_admin_demote_actor_enabled ?? process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED ?? "true").toLowerCase() === "true" &&
+      protectedAdminRestored &&
+      String(config?.sensitive_admin_demote_actor_enabled ?? process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED ?? "false").toLowerCase() === "true" &&
       actorID &&
       actorID !== targetID &&
       !isBotOwnerId(actorID) &&
@@ -504,7 +509,7 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
         log(`[AUTOMOD-SENSITIVE] Event actor demotion failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
       }
     } else {
-      log("[AUTOMOD-SENSITIVE] Actor demotion skipped: enforcement is disabled or actor safeguards did not pass.");
+      log("[AUTOMOD-SENSITIVE] Actor demotion skipped: protected admin restoration failed, enforcement is disabled, or actor safeguards did not pass.");
     }
 
     // No cross-thread scans; all actions remain limited to this event's group.
