@@ -46,8 +46,11 @@ test("forced Jaiden routing is connected to the Banat Jaiden pool", () => {
   assert.match(source, /require\("\.\/banat-jaiden"\)/);
   assert.match(source, /if \(options\?\.forceJaidenTarget === true\)/);
   assert.match(source, /pickBanatJaidenReply\(\s*threadId/);
-  // Ordinary messages matching the "jaiden" trigger must use the expanded pool too.
-  assert.match(source, /group\.name === "jaiden"[\s\S]{0,220}pickBanatJaidenReply\(/);
+  // Only dashboard-forced Jaiden mode uses the auto-personalized pool.
+  // Ordinary explicit Jaiden triggers retain their existing static reply pool.
+  assert.match(source, /if \(options\?\.forceJaidenTarget === true\)[\s\S]{0,420}pickBanatJaidenReply\(/);
+  assert.ok(source.includes("const fallbackReply = isFlirtyBanatGroup"));
+  assert.ok(source.includes("options?.forceJaidenTarget === true && /\\bjaiden\\b/i.test"));
   const index = read("index.js");
   assert.match(index, /resolveTargetName\(api, threadID, dashboardTargetId/);
   assert.match(index, /savedName: savedBanatTarget\?\.target_name/);
