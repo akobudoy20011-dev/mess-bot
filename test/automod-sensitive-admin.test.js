@@ -88,7 +88,7 @@ test("Sensitive AutoMod does not demote the actor when Messenger rejects owner r
   });
   await detector.onGroupEvent(api, removalEvent());
   assert.deepEqual(demotions, [{ threadID: "group-1", userID: "owner-id", status: true }]);
-  assert.ok(logs.some(message => /Owner admin restoration failed/.test(message)));
+  assert.ok(logs.some(message => /Protected administrator restoration failed/.test(message)));
   assert.ok(logs.some(message => /Actor demotion skipped/.test(message)));
   } finally {
     if (previous === undefined) delete process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
