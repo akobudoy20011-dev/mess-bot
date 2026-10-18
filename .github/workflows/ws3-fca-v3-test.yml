@@ -1,0 +1,46 @@
+name: Isolated ws3-fca v3 compatibility test
+
+on:
+  push:
+    branches:
+      - "test/ws3-fca-v3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-v3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out test branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install repository dependencies from lockfile
+        run: npm ci
+
+      - name: Install v3 only in the temporary runner
+        run: npm install --no-save --package-lock=false ws3-fca@3.5.2
+
+      - name: Verify installed package and exports
+        run: |
+          node --version
+          npm ls ws3-fca --depth=0
+          node -e "console.log('ws3-fca exports:', Object.keys(require('ws3-fca')))"
+
+      - name: Run repository audit
+        run: npm run audit
+
+      - name: Run existing tests against v3
+        run: npm test
+
+      - name: Check JavaScript syntax
+        run: npm run check:syntax
