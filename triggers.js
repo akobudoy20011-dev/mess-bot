@@ -2236,22 +2236,17 @@ async function getTriggerReply(
       const isFlirtyBanatGroup =
         group.name === "banat-natural";
 
-      // Route ordinary "Jaiden" trigger hits through the same expanded,
-      // thread-wide no-repeat pool as dashboard-targeted Jaiden mode.
-      // Otherwise only dashboard mode can access the 1,200-entry pool and
-      // ordinary trigger hits keep cycling the smaller legacy array.
-      const fallbackReply = group.name === "jaiden"
-        ? pickBanatJaidenReply(
+      // Automatic target-name substitution belongs exclusively to the
+      // dashboard-controlled Jaiden mode handled by forceJaidenTarget above.
+      // Ordinary explicit "Jaiden" trigger hits keep their original static
+      // reply pool and never infer or insert another member's display name.
+      const fallbackReply = isFlirtyBanatGroup
+        ? banatContextualPick(
+            group.replies,
             threadId,
-            String(options?.targetName || "").trim() || "you"
+            rawText
           )
-        : isFlirtyBanatGroup
-          ? banatContextualPick(
-              group.replies,
-              threadId,
-              rawText
-            )
-          : getNextReply(group);
+        : getNextReply(group);
 
       if (!fallbackReply) {
         return null;
@@ -2272,14 +2267,9 @@ async function getTriggerReply(
         reply = enforceBanatAddressStyle(reply, senderId);
       }
 
-      if (/\bjaiden\b/i.test(String(fallbackReply || ""))) {
-        replyTargetName =
-          String(options?.targetName || "").trim() ||
-          await resolveReplyTargetName(api, event);
-
-        if (replyTargetName) {
-          reply = reply.replace(/\bjaiden\b/gi, replyTargetName);
-        }
+      if (options?.forceJaidenTarget === true && /\bjaiden\b/i.test(String(fallbackReply || ""))) {
+        replyTargetName = String(options?.targetName || "").trim() || "you";
+        reply = reply.replace(/\bjaiden\b/gi, replyTargetName);
       }
 
       // Use the Jaiden pool verbatim so each entry can be exhausted once.
