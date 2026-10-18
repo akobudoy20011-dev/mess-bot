@@ -5678,7 +5678,7 @@ app.get(
 app.post(
   "/api/dashboard/commands/execute",
   requireDashboardAccess,
-  (req, res) => {
+  async (req, res) => {
     const threadID = String(req.body?.thread_id || "").trim();
     const command = String(req.body?.command || "").trim();
     const ownerId = dashboardOwnerId();
@@ -5697,18 +5697,22 @@ app.post(
       return res.status(400).json({ ok: false, allowed_commands: Array.from(allowed), error: "This playground only executes allowlisted, low-risk commands." });
     }
 
-    pushDashboardEvent("command", "Dashboard command " + command + " sent to thread " + threadID + ".");
-    void handleMessage(activeMessengerApi, {
-      threadID,
-      senderID: ownerId,
-      body: command,
-      isGroup: true,
-    }).catch((error) => {
+    try {
+      // Await the actual message pipeline so the dashboard cannot report a
+      // successful dispatch while the command handler has already failed.
+      await handleMessage(activeMessengerApi, {
+        threadID,
+        senderID: ownerId,
+        body: command,
+        isGroup: true,
+      });
+      pushDashboardEvent("command", "Dashboard command " + command + " processed for thread " + threadID + ".");
+      return res.status(200).json({ ok: true, accepted: true, command, thread_id: threadID, message: "Command processed by ECLIPSE; check the selected Messenger conversation for its reply." });
+    } catch (error) {
       console.error("[DASHBOARD] Command playground execution failed:", error);
-      pushDashboardEvent("error", "Command playground execution failed.");
-    });
-
-    return res.status(202).json({ ok: true, accepted: true, command, thread_id: threadID, message: "Command dispatched to Messenger; its reply appears in the selected conversation." });
+      pushDashboardEvent("error", "Dashboard command execution failed for thread " + threadID + ".");
+      return res.status(500).json({ ok: false, error: "Command execution failed. Check the bot's dashboard events and runtime logs for details." });
+    }
   }
 );
 
