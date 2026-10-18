@@ -9,7 +9,6 @@ const { handleSlots: handleExternalSlots } = require("./slots");
 const socialGames = require("./social-games");
 const { typeBeforeSend } = require("./typingIndicator");
 const { gameSendQueue } = require("./game-send-queue");
-const { gameSendQueue } = require("./game-send-queue");
 
 // ============================================================
 // CONFIG
@@ -400,43 +399,7 @@ function sendMessageAsync(api, threadID, text) {
         finish(error);
       }
     })
-  ));
-  ));
-}tion sendMessageAsync(api, threadID, text) {
-  return gameSendQueue.enqueue(threadID, () => typeBeforeSend(
-    api,
-    threadID,
-    text,
-    { ms: GAME_TYPING_DELAY_MS },
-    () => new Promise((resolve, reject) => {
-      let finished = false;
-
-      const finish = (error, messageInfo) => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(timeout);
-
-        if (error) {
-          reject(error);
-          return;
-        }
-
-        resolve(messageInfo || null);
-      };
-
-      const timeout = setTimeout(() => {
-        finish(new Error("game message send timed out"));
-      }, GAME_SEND_TIMEOUT_MS);
-
-      try {
-        api.sendMessage(text, threadID, (error, messageInfo) =>
-          finish(error, messageInfo)
-        );
-      } catch (error) {
-        finish(error);
-      }
-    })
-  ));
+   ));
 }
 
 async function editMessageSafe(api, newText, messageID) {
