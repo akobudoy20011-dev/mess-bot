@@ -201,7 +201,7 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
         row?.id ?? row?.userID ?? row?.userId ?? row?.uid ?? row ?? ""
       ).trim()).filter(id => /^\d{6,32}$/.test(id)))];
       const nativeAdmins = nativeIds.map(user_id => ({
-        user_id, role: "This group's Messenger administrator", removable: false, source: "messenger"
+        user_id, role: ADMIN_IDS.has(user_id) ? "Original bot owner · Messenger admin" : "This group's Messenger administrator", removable: false, source: "messenger", original_owner: ADMIN_IDS.has(user_id)
       }));
       const owners=[...ADMIN_IDS].map(user_id=>({user_id, role:"Bot owner (global)", removable:false, source:"bot"}));
       const result=await db.query("SELECT user_id FROM dashboard_group_permanent_admins WHERE thread_id=$1 ORDER BY added_at ASC",[threadId]);
