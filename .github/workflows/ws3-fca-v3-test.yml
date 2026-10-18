@@ -72,3 +72,5 @@ jobs:
           else
             echo "Test-step outcomes differ between baseline and v3."
           fi
+
+# Includes offline API contract tests from test/ws3-fca-compatibility.test.js.
