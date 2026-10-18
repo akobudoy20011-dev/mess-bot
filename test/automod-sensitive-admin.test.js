@@ -80,6 +80,9 @@ test("Sensitive AutoMod ignores admin removals that do not target the bot owner"
 });
 
 test("Sensitive AutoMod does not demote the actor when Messenger rejects owner restoration", async () => {
+  const previous = process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
+  process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = "false";
+  try {
   const { detector, api, demotions, logs } = makeHarness({
     restoreError: new Error("permission denied: bot is not a group admin"),
   });
@@ -87,9 +90,16 @@ test("Sensitive AutoMod does not demote the actor when Messenger rejects owner r
   assert.deepEqual(demotions, [{ threadID: "group-1", userID: "owner-id", status: true }]);
   assert.ok(logs.some(message => /Owner admin restoration failed/.test(message)));
   assert.ok(logs.some(message => /Actor demotion skipped/.test(message)));
+  } finally {
+    if (previous === undefined) delete process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
+    else process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = previous;
+  }
 });
 
 test("Sensitive AutoMod never scans or demotes the actor in other groups", async () => {
+  const previous = process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
+  process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = "false";
+  try {
   const { detector, api, demotions } = makeHarness({
     threads: [
       { threadID: "group-1" },
@@ -108,13 +118,24 @@ test("Sensitive AutoMod never scans or demotes the actor in other groups", async
   assert.deepEqual(demotions, [
     { threadID: "group-1", userID: "owner-id", status: true },
   ]);
+  } finally {
+    if (previous === undefined) delete process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
+    else process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = previous;
+  }
 });
 
 test("Sensitive AutoMod stays scoped to the triggering group if thread enumeration fails", async () => {
+  const previous = process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
+  process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = "false";
+  try {
   const { detector, api, demotions } = makeHarness();
   api.getThreadList = (_limit, _timestamp, _tags, callback) => callback(new Error("offline"));
   await detector.onGroupEvent(api, removalEvent());
   assert.deepEqual(demotions, [
     { threadID: "group-1", userID: "owner-id", status: true },
   ]);
+  } finally {
+    if (previous === undefined) delete process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
+    else process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = previous;
+  }
 });
