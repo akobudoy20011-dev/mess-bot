@@ -6150,6 +6150,9 @@ async function getMessengerAuthDiagnostics() {
   if (connected) {
     state = "connected";
     recoveryAction = "No action required.";
+  } else if (messengerAuthenticationRejected) {
+    state = "authentication_rejected";
+    recoveryAction = "Facebook rejected the current Messenger session. Automatic retries are paused; complete any Facebook security review, then explicitly reconnect only after the account is cleared.";
   } else if (loginInProgress) {
     state = "connecting";
     recoveryAction = "Wait for the current validation attempt to finish.";
@@ -6197,6 +6200,7 @@ let appState;
 let deploymentAppState = null;
 let appStateSource = "none";
 let durableSessionRejected = false;
+let messengerAuthenticationRejected = false;
 
 try {
   appState =
@@ -6342,6 +6346,11 @@ function getFacebookLoginErrorMessage(error) {
   return message || "Facebook login failed.";
 }
 
+function isDefinitiveFacebookAuthenticationRejection(error) {
+  const message = getFacebookLoginErrorMessage(error);
+  return /facebook blocked the login|error retrieving user.?id|not logged in|account restricted|login approval|checkpoint required|authentication (?:failed|rejected)|session (?:expired|invalid|rejected)|invalid (?:facebook )?session/i.test(message);
+}
+
 function fallbackFromRejectedDurableSession() {
   if (
     !deploymentAppState ||
@@ -6385,6 +6394,9 @@ function attemptLogin() {
     return;
   }
 
+  // A new attempt is only made at startup or by an explicit recovery action.
+  // Clear the previous rejection indicator while that attempt is in progress.
+  messengerAuthenticationRejected = false;
   loginInProgress = true;
   const thisGeneration = ++listenerGeneration;
 
@@ -6418,8 +6430,19 @@ function attemptLogin() {
       return;
     }
 
+    // A definitive Facebook rejection is not safe to retry with another
+    // saved session automatically. Stop here and wait for explicit recovery.
+    if (!isReplacementSession && isDefinitiveFacebookAuthenticationRejection(dashboardLoginError)) {
+      loginInProgress = false;
+      messengerAuthenticationRejected = true;
+      if (!activeMessengerApi) watchdogSetMessengerConnected(false);
+      dashboardLoginError = "Facebook rejected the Messenger session. Automatic retries are paused; complete any Facebook security review, then use explicit dashboard recovery when the account is cleared.";
+      console.warn("[AUTH] Definitive Facebook login rejection; automatic retries are paused pending dashboard recovery.");
+      return;
+    }
+
     // A stale durable checkpoint can also fail before ws3-fca invokes the
-    // normal login callback. Fall back to FB_COOKIES for that case too.
+    // normal login callback. Fall back to FB_COOKIES only for non-auth failures.
     if (!isReplacementSession) {
       const fellBackToCookies =
         fallbackFromRejectedDurableSession();
@@ -6436,6 +6459,7 @@ function attemptLogin() {
 
       if (appStateSource !== "durable") {
         loginInProgress = false;
+        messengerAuthenticationRejected = isDefinitiveFacebookAuthenticationRejection(dashboardLoginError);
         dashboardLoginError =
           appStateSource === "fb_cookies"
             ? "FB_COOKIES was rejected by Facebook. Upload a fresh session export or cookie header."
@@ -6546,11 +6570,23 @@ function attemptLogin() {
           return;
         }
 
+        // Do not immediately switch from a rejected durable session to
+        // FB_COOKIES when Facebook explicitly rejects authentication.
+        if (isDefinitiveFacebookAuthenticationRejection(dashboardLoginError)) {
+          loginInProgress = false;
+          messengerAuthenticationRejected = true;
+          if (!activeMessengerApi) watchdogSetMessengerConnected(false);
+          dashboardLoginError = "Facebook rejected the Messenger session. Automatic retries are paused; complete any Facebook security review, then use explicit dashboard recovery when the account is cleared.";
+          console.warn("[AUTH] Definitive Facebook login rejection; waiting for explicit dashboard recovery.");
+          return;
+        }
+
         const fellBackToCookies =
           fallbackFromRejectedDurableSession();
 
         if (!fellBackToCookies && appStateSource !== "durable") {
           loginInProgress = false;
+          messengerAuthenticationRejected = isDefinitiveFacebookAuthenticationRejection(dashboardLoginError);
           dashboardLoginError =
             appStateSource === "fb_cookies"
               ? "FB_COOKIES was rejected by Facebook. Upload a fresh session export or cookie header."
@@ -6866,25 +6902,43 @@ function attemptLogin() {
           }
 
           if (listenError) {
-            // A listener/MQTT hiccup is not the same thing as a Facebook
-            // authentication failure. ws3-fca owns its reconnect/relogin
-            // path, so keep the known-good session marked connected and do
-            // not start a competing login loop.
-            listenFailureCount++;
+            const listenerErrorMessage = getFacebookLoginErrorMessage(listenError);
 
+            if (isDefinitiveFacebookAuthenticationRejection(listenerErrorMessage)) {
+              // A definitive authentication rejection is not a transient MQTT hiccup.
+              // Stop processing events from this listener and wait for an explicit,
+              // authorized recovery attempt instead of leaving the dashboard green.
+              dashboardLoginError = "Facebook rejected the Messenger session: " + listenerErrorMessage;
+              messengerAuthenticationRejected = true;
+              activeListenerGeneration = 0;
+              if (activeMessengerApi === api) activeMessengerApi = null;
+              watchdogSetMessengerConnected(false);
+              dashboardLastDisconnectedAt = new Date().toISOString();
+              if (rawApiForListener) listenerStartedApis.delete(rawApiForListener);
+              if (loginRetryTimer) {
+                clearTimeout(loginRetryTimer);
+                loginRetryTimer = null;
+              }
+              pushDashboardEvent("login-failed", "Messenger listener authentication was rejected; automatic retries are paused.", {
+                detail: listenerErrorMessage.slice(0, 240),
+                session_source: appStateSource,
+              });
+              console.error("[AUTH] Messenger listener rejected by Facebook; waiting for explicit dashboard recovery: " + listenerErrorMessage);
+              return;
+            }
+
+            // A non-authentication listener/MQTT hiccup is not proof that the
+            // session was rejected. Keep ws3-fca as the single recovery owner.
+            listenFailureCount++;
             console.error(
               "[LISTENER] ws3-fca reported a listener error " +
-                "(failure " +
-                listenFailureCount +
-                "):",
+                "(failure " + listenFailureCount + "):",
               listenError
             );
-
             console.warn(
               "[AUTH] ECLIPSE will not start a second login loop; " +
                 "ws3-fca owns listener/session recovery."
             );
-
             return;
           }
 

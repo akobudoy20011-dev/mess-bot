@@ -22,16 +22,18 @@ assert(indexSource.includes('let appStateSource = "none";'));
 assert(indexSource.includes("durableSessionRejected"));
 assert(indexSource.includes("falling back to FB_COOKIES"));
 
-// A listener/MQTT error must not be translated into an authentication logout
-// or a competing login loop. ws3-fca owns listener/session recovery.
+// Transient listener errors remain under ws3-fca recovery, but a definitive
+// authentication rejection must mark the listener disconnected and pause retries.
 const listenerErrorBlockStart = indexSource.indexOf("if (listenError) {");
 assert(listenerErrorBlockStart >= 0);
 const listenerErrorBlock = indexSource.slice(
   listenerErrorBlockStart,
-  listenerErrorBlockStart + 1200
+  listenerErrorBlockStart + 2200
 );
-assert(!listenerErrorBlock.includes("watchdogSetMessengerConnected(false)"));
-assert(listenerErrorBlock.includes("ws3-fca owns its reconnect/relogin"));
+assert(listenerErrorBlock.includes("isDefinitiveFacebookAuthenticationRejection"));
+assert(listenerErrorBlock.includes("watchdogSetMessengerConnected(false)"));
+assert(listenerErrorBlock.includes("ws3-fca owns listener/session recovery"));
+assert(listenerErrorBlock.includes("waiting for explicit dashboard recovery"));
 
 // Dashboard reconnect/start must not race ws3-fca just because the watchdog
 // temporarily observed a listener error.

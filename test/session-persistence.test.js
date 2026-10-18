@@ -19,6 +19,15 @@ assert(indexSource.includes("encryptSessionState"));
 assert(indexSource.includes("decryptSessionState"));
 assert(indexSource.includes("Replacement session was rejected; the existing Messenger session remains active."));
 assert(indexSource.includes("void initializeMessengerSession();"));
+assert(indexSource.includes("isDefinitiveFacebookAuthenticationRejection"));
+assert(indexSource.includes("Messenger listener authentication was rejected; automatic retries are paused."));
+assert(indexSource.includes("activeListenerGeneration = 0;"));
+assert(indexSource.includes('state = "authentication_rejected"'));
+assert(indexSource.includes("Automatic retries are paused"));
+const definitiveRejectIndex = indexSource.indexOf("if (!isReplacementSession && isDefinitiveFacebookAuthenticationRejection(dashboardLoginError))");
+const durableFallbackIndex = indexSource.indexOf("const fellBackToCookies =");
+assert(definitiveRejectIndex >= 0);
+assert(durableFallbackIndex > definitiveRejectIndex, "definitive authentication rejection must be checked before automatic fallback");
 
 assert(dbSource.includes("messenger_session_state"));
 assert(dbSource.includes("getMessengerSessionState"));
