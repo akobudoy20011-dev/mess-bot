@@ -19,6 +19,9 @@ assert(indexSource.includes("encryptSessionState"));
 assert(indexSource.includes("decryptSessionState"));
 assert(indexSource.includes("Replacement session was rejected; the existing Messenger session remains active."));
 assert(indexSource.includes("void initializeMessengerSession();"));
+assert(indexSource.includes("isDefinitiveFacebookAuthenticationRejection"));
+assert(indexSource.includes("Messenger listener authentication was rejected; automatic retries are paused."));
+assert(indexSource.includes("activeListenerGeneration = 0;"));
 
 assert(dbSource.includes("messenger_session_state"));
 assert(dbSource.includes("getMessengerSessionState"));
