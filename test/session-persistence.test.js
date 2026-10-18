@@ -24,9 +24,14 @@ assert(indexSource.includes("Messenger listener authentication was rejected; aut
 assert(indexSource.includes("activeListenerGeneration = 0;"));
 assert(indexSource.includes('state = "authentication_rejected"'));
 assert(indexSource.includes("Automatic retries are paused"));
-const definitiveRejectIndex = indexSource.indexOf("if (!isReplacementSession && isDefinitiveFacebookAuthenticationRejection(dashboardLoginError))");
-const durableFallbackIndex = indexSource.indexOf("const fellBackToCookies =");
-assert(definitiveRejectIndex >= 0);
+const durableFallbackContext = indexSource.indexOf("// Do not immediately switch from a rejected durable session to");
+const definitiveRejectIndex = indexSource.indexOf(
+  "if (isDefinitiveFacebookAuthenticationRejection(dashboardLoginError))",
+  durableFallbackContext
+);
+const durableFallbackIndex = indexSource.indexOf("const fellBackToCookies =", durableFallbackContext);
+assert(durableFallbackContext >= 0);
+assert(definitiveRejectIndex > durableFallbackContext);
 assert(durableFallbackIndex > definitiveRejectIndex, "definitive authentication rejection must be checked before automatic fallback");
 
 assert(dbSource.includes("messenger_session_state"));
