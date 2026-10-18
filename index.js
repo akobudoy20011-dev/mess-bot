@@ -6348,7 +6348,10 @@ function getFacebookLoginErrorMessage(error) {
 
 function isDefinitiveFacebookAuthenticationRejection(error) {
   const message = getFacebookLoginErrorMessage(error);
-  return /facebook blocked the login|error retrieving user.?id|not logged in|account restricted|login approval|checkpoint required|authentication (?:failed|rejected)|session (?:expired|invalid|rejected)|invalid (?:facebook )?session/i.test(message);
+  // Only classify explicit security/session rejection as definitive. ws3-fca's
+  // "Error retrieving userID" and "Facebook blocked the login" messages list
+  // possible causes; they do not prove an account restriction or invalid session.
+  return /account restricted|login approval required|checkpoint required|authentication rejected|session (?:expired|invalid|rejected)|invalid (?:facebook )?session/i.test(message);
 }
 
 function fallbackFromRejectedDurableSession() {
@@ -6430,9 +6433,33 @@ function attemptLogin() {
       return;
     }
 
+    // A replacement session is a one-shot validation attempt. Never retry
+    // the same uploaded cookie set from this invocation-failure path: ws3-fca
+    // may reject before calling its callback, which otherwise bypasses the
+    // callback's replacement-session cleanup and schedules endless retries.
+    if (isReplacementSession) {
+      pendingFacebookAppState = null;
+      loginInProgress = false;
+
+      if (isDefinitiveFacebookAuthenticationRejection(dashboardLoginError)) {
+        messengerAuthenticationRejected = !activeMessengerApi;
+        if (!activeMessengerApi) watchdogSetMessengerConnected(false);
+        dashboardLoginError = activeMessengerApi
+          ? "Facebook explicitly rejected the replacement session; the existing Messenger session remains active."
+          : "Facebook explicitly rejected the replacement session. Automatic retries are paused; complete any security review, then upload a fresh session when the account is cleared.";
+        console.warn("[AUTH] Replacement session explicitly rejected; discarded without retry.");
+      } else {
+        dashboardLoginError = activeMessengerApi
+          ? "Replacement session could not be validated; the existing Messenger session remains active. Upload it again only after checking the session."
+          : "Replacement session could not be validated. Automatic retries are paused; check Facebook access and upload a fresh session to retry.";
+        console.warn("[AUTH] Replacement session validation failed ambiguously; discarded without retry.");
+      }
+      return;
+    }
+
     // A definitive Facebook rejection is not safe to retry with another
     // saved session automatically. Stop here and wait for explicit recovery.
-    if (!isReplacementSession && isDefinitiveFacebookAuthenticationRejection(dashboardLoginError)) {
+    if (isDefinitiveFacebookAuthenticationRejection(dashboardLoginError)) {
       loginInProgress = false;
       messengerAuthenticationRejected = true;
       if (!activeMessengerApi) watchdogSetMessengerConnected(false);
