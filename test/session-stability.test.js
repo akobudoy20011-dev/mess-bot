@@ -58,6 +58,30 @@ assert(dbSource.includes("pool = null;"));
 
 console.log("Messenger session stability source checks passed");
 
+// Replacement-session invocation failures must be one-shot: discard the
+// pending session and return before the ordinary exponential retry branch.
+const invocationFailureStart = indexSource.indexOf("const handleLoginInvocationFailure = (error) =>");
+const invocationFailureEnd = indexSource.indexOf("try {\n    const loginResult = login(", invocationFailureStart);
+assert(invocationFailureStart >= 0 && invocationFailureEnd > invocationFailureStart);
+const invocationFailureBlock = indexSource.slice(invocationFailureStart, invocationFailureEnd);
+const replacementGuard = invocationFailureBlock.indexOf("if (isReplacementSession) {");
+const ordinaryRetryGuard = invocationFailureBlock.indexOf("if (isDefinitiveFacebookAuthenticationRejection(dashboardLoginError)) {");
+const ordinaryRetrySchedule = invocationFailureBlock.indexOf("loginRetryTimer = setTimeout");
+assert(replacementGuard >= 0, "replacement invocation failure must have its own cleanup branch");
+assert(ordinaryRetryGuard > replacementGuard, "replacement failure must be handled before ordinary auth recovery");
+assert(invocationFailureBlock.includes("pendingFacebookAppState = null;"));
+assert(invocationFailureBlock.includes("Replacement session validation failed ambiguously; discarded without retry."));
+assert(ordinaryRetrySchedule > replacementGuard, "replacement branch must exit before exponential retry scheduling");
+
+// Ambiguous library messages must not be treated as definitive proof of rejection.
+const classifierStart = indexSource.indexOf("function isDefinitiveFacebookAuthenticationRejection(error)");
+const classifierEnd = indexSource.indexOf("\n}\n", classifierStart);
+const classifierBlock = indexSource.slice(classifierStart, classifierEnd);
+assert(!/error retrieving user/i.test(classifierBlock));
+assert(!/facebook blocked the login/i.test(classifierBlock));
+assert(classifierBlock.includes("account restricted"));
+assert(classifierBlock.includes("checkpoint required"));
+
 // Authentication diagnostics must distinguish a missing session from a transient
 // listener/database problem and must never invoke ws3-fca with empty input.
 const indexForAuth = indexSource;
