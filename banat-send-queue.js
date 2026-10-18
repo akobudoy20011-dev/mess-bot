@@ -17,6 +17,7 @@ function createBanatSendQueue(options = {}) {
   const queues = new Map();
   const order = [];
   let processing = false;
+  let pumpScheduled = false;
   let lastCompletedAt = 0;
 
   function enqueue(threadID, send) {
@@ -39,7 +40,13 @@ function createBanatSendQueue(options = {}) {
     }
 
     const promise = new Promise((resolve, reject) => queue.push({ send, resolve, reject }));
-    pump();
+    if (!pumpScheduled && !processing) {
+      pumpScheduled = true;
+      queueMicrotask(() => {
+        pumpScheduled = false;
+        pump();
+      });
+    }
     return promise;
   }
 
@@ -56,8 +63,6 @@ function createBanatSendQueue(options = {}) {
         }
 
         const job = queue.shift();
-        if (queue.length) order.push(thread);
-        else queues.delete(thread);
 
         const waitMs = Math.max(0, lastCompletedAt + intervalMs - clock());
         if (waitMs > 0) await sleep(waitMs);
@@ -69,6 +74,9 @@ function createBanatSendQueue(options = {}) {
           job.reject(error);
         } finally {
           lastCompletedAt = clock();
+          const remaining = queues.get(thread);
+          if (remaining && remaining.length) order.push(thread);
+          else queues.delete(thread);
         }
       }
     } finally {
