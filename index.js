@@ -2132,47 +2132,6 @@ const banatSendQueue = createBanatSendQueue({
   maxThreads: 1000,
 });
 
-function queuedBanatTrafficSendMessage(api, message, threadID, callback, replyToMessageID = null) {
-  const pending = banatSendQueue.enqueue(threadID, () => new Promise((resolve) => {
-    let settled = false;
-    const finish = (error, messageInfo) => {
-      if (settled) return;
-      settled = true;
-      try {
-        if (typeof callback === "function") callback(error, messageInfo);
-      } catch (callbackError) {
-        console.error("[BANAT-QUEUE] Send callback failed:", callbackError?.message || callbackError);
-      } finally {
-        resolve(messageInfo || null);
-      }
-    };
-    try {
-      trafficSendMessage(api, message, threadID, finish, replyToMessageID);
-    } catch (error) {
-      finish(error);
-    }
-  }));
-
-  pending.catch((error) => {
-    try {
-      if (typeof callback === "function") callback(error);
-    } catch (callbackError) {
-      console.error("[BANAT-QUEUE] Queue rejection callback failed:", callbackError?.message || callbackError);
-    }
-  });
-  return pending;
-}
-
-const trafficCleanupTimer = setInterval(() => {
-  trafficCleanup();
-  if (trafficSendQueue.length) {
-    trafficStartWorker();
-  }
-}, 15_000);
-
-if (trafficCleanupTimer && typeof trafficCleanupTimer.unref === "function") {
-  trafficCleanupTimer.unref();
-}
 
 // ============================================================
 // MUSIC RESOURCE PROTECTION
@@ -12586,24 +12545,38 @@ function sendBanatReplyWithTyping(
   incomingText = "",
   options = {}
 ) {
-  if (options.skipTyping !== true) startTyping(api, threadID);
-  return sendBanatReplyWithTypingModule(
-    api,
-    message,
-    threadID,
-    replyToMessageID,
-    attachMeme,
-    linkUrl,
-    replyDelayMs,
-    incomingText,
-    {
-      trafficSendMessage: queuedBanatTrafficSendMessage,
-      getRandomMemePath,
-      skipTyping: options.skipTyping === true,
-      returnSendOutcome: options.returnSendOutcome === true,
-      reactionEmoji: dashboardReactionConfig.reaction,
+  return banatSendQueue.enqueue(threadID, async () => {
+    if (options.skipTyping !== true) startTyping(api, threadID);
+    return sendBanatReplyWithTypingModule(
+      api,
+      message,
+      threadID,
+      replyToMessageID,
+      attachMeme,
+      linkUrl,
+      replyDelayMs,
+      incomingText,
+      {
+        trafficSendMessage,
+        getRandomMemePath,
+        skipTyping: options.skipTyping === true,
+        returnSendOutcome: options.returnSendOutcome === true,
+        reactionEmoji: dashboardReactionConfig.reaction,
+      }
+    );
+  }).catch((error) => {
+    console.warn("[BANAT-QUEUE] Could not schedule group send:", error?.message || error);
+    if (options.returnSendOutcome === true) {
+      return {
+        sent: false,
+        retryable: false,
+        code: String(error?.code || "BANAT_QUEUE_FULL").slice(0, 80),
+        message: String(error?.message || "Banat send queue rejected the message.").slice(0, 240),
+        outcome: "send-queue-rejected",
+      };
     }
-  );
+    return false;
+  });
 }
 
 function sendReplyWithTyping(
