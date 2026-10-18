@@ -7,6 +7,7 @@ const examManager = require("./exam-manager");
 const gameRegistry = require("./game-registry");
 const { handleSlots: handleExternalSlots } = require("./slots");
 const socialGames = require("./social-games");
+const { typeBeforeSend } = require("./typingIndicator");
 
 // ============================================================
 // CONFIG
@@ -358,35 +359,46 @@ const GAME_SEND_TIMEOUT_MS = Math.max(
   Number(process.env.ECLIPSE_GAME_SEND_TIMEOUT_MS || 35_000)
 );
 
+const configuredGameTypingDelay = Number(process.env.ECLIPSE_GAME_TYPING_DELAY_MS ?? 350);
+const GAME_TYPING_DELAY_MS = Number.isFinite(configuredGameTypingDelay)
+  ? Math.max(0, Math.min(1200, configuredGameTypingDelay))
+  : 350;
+
 function sendMessageAsync(api, threadID, text) {
-  return new Promise((resolve, reject) => {
-    let finished = false;
+  return typeBeforeSend(
+    api,
+    threadID,
+    text,
+    { ms: GAME_TYPING_DELAY_MS },
+    () => new Promise((resolve, reject) => {
+      let finished = false;
 
-    const finish = (error, messageInfo) => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timeout);
+      const finish = (error, messageInfo) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timeout);
 
-      if (error) {
-        reject(error);
-        return;
+        if (error) {
+          reject(error);
+          return;
+        }
+
+        resolve(messageInfo || null);
+      };
+
+      const timeout = setTimeout(() => {
+        finish(new Error("game message send timed out"));
+      }, GAME_SEND_TIMEOUT_MS);
+
+      try {
+        api.sendMessage(text, threadID, (error, messageInfo) =>
+          finish(error, messageInfo)
+        );
+      } catch (error) {
+        finish(error);
       }
-
-      resolve(messageInfo || null);
-    };
-
-    const timeout = setTimeout(() => {
-      finish(new Error("game message send timed out"));
-    }, GAME_SEND_TIMEOUT_MS);
-
-    try {
-      api.sendMessage(text, threadID, (error, messageInfo) =>
-        finish(error, messageInfo)
-      );
-    } catch (error) {
-      finish(error);
-    }
-  });
+    })
+  );
 }
 
 async function editMessageSafe(api, newText, messageID) {
