@@ -49,7 +49,7 @@ test("installed ws3-fca manifest and resolved entrypoint agree", () => {
 test("installed ws3-fca source contains the real MQTT listener implementation", () => {
   const { root } = packageRoot();
   const files = walkJavaScript(root);
-  const source = files.map(file => fs.readFileSync(file, "utf8")).join("\\n");
+  const source = files.map(file => fs.readFileSync(file, "utf8")).join("\n");
   assert.ok(files.length > 0, "package should contain JavaScript implementation files");
   assert.match(source, /listenMqtt/);
   // This is a source-level assertion only; it does not claim to simulate a
@@ -59,7 +59,7 @@ test("installed ws3-fca source contains the real MQTT listener implementation", 
 
 test("installed ws3-fca source exposes listener shutdown only if implemented", () => {
   const { root } = packageRoot();
-  const source = walkJavaScript(root).map(file => fs.readFileSync(file, "utf8")).join("\\n");
+  const source = walkJavaScript(root).map(file => fs.readFileSync(file, "utf8")).join("\n");
   // Different versions may omit stopListenMqtt; the bot must therefore guard it.
   const hasStopMethod = /stopListenMqtt/.test(source);
   assert.equal(typeof hasStopMethod, "boolean");
