@@ -81,6 +81,10 @@ assert(!/error retrieving user/i.test(classifierBlock));
 assert(!/facebook blocked the login/i.test(classifierBlock));
 assert(classifierBlock.includes("account restricted"));
 assert(classifierBlock.includes("checkpoint required"));
+assert(indexSource.includes("function isAmbiguousFacebookLoginFailure(error)"));
+assert(indexSource.includes("return /error retrieving user.?id|facebook blocked the login/i.test(message);"));
+assert(indexSource.includes("paused automatic fallback without classifying the session as rejected."));
+assert(indexSource.indexOf("if (isAmbiguousFacebookLoginFailure(dashboardLoginError))") < indexSource.indexOf("const fellBackToCookies ="));
 
 // Authentication diagnostics must distinguish a missing session from a transient
 // listener/database problem and must never invoke ws3-fca with empty input.

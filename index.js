@@ -6346,8 +6346,14 @@ function getFacebookLoginErrorMessage(error) {
   return message || "Facebook login failed.";
 }
 
-// Only explicit security/session rejection is definitive. Ambiguous library
-// login failures are intentionally handled by the ordinary recovery path.
+// Some library failures are explicitly ambiguous and must not trigger a
+// definitive rejection classification or an automatic switch to another session.
+function isAmbiguousFacebookLoginFailure(error) {
+  const message = getFacebookLoginErrorMessage(error);
+  return /error retrieving user.?id|facebook blocked the login/i.test(message);
+}
+
+// Only explicit security/session rejection is definitive.
 function isDefinitiveFacebookAuthenticationRejection(error) {
   const message = getFacebookLoginErrorMessage(error);
   return /account restricted|login approval required|checkpoint required|authentication rejected|session (?:expired|invalid|rejected)|invalid (?:facebook )?session/i.test(message);
@@ -6453,6 +6459,17 @@ function attemptLogin() {
           : "Replacement session could not be validated. Automatic retries are paused; check Facebook access and upload a fresh session to retry.";
         console.warn("[AUTH] Replacement session validation failed ambiguously; discarded without retry.");
       }
+      return;
+    }
+
+    // These library errors do not establish why login failed. Pause automatic
+    // fallback without marking the account/session as definitively rejected.
+    if (isAmbiguousFacebookLoginFailure(dashboardLoginError)) {
+      loginInProgress = false;
+      messengerAuthenticationRejected = false;
+      if (!activeMessengerApi) watchdogSetMessengerConnected(false);
+      dashboardLoginError = "Facebook login could not be verified. No definitive session rejection was inferred; check Facebook access and use dashboard recovery when ready.";
+      console.warn("[AUTH] Ambiguous Facebook login failure; paused automatic fallback without classifying the session as rejected.");
       return;
     }
 
@@ -6593,6 +6610,17 @@ function attemptLogin() {
           dashboardLoginError =
             "Uploaded Facebook session was rejected. Upload a fresh session export or cookie header.";
           console.warn("[AUTH] Uploaded Facebook session rejected; waiting for dashboard recovery.");
+          return;
+        }
+
+        // Ambiguous login failures should not be labelled as rejection or
+        // trigger an automatic session-source switch.
+        if (isAmbiguousFacebookLoginFailure(dashboardLoginError)) {
+          loginInProgress = false;
+          messengerAuthenticationRejected = false;
+          if (!activeMessengerApi) watchdogSetMessengerConnected(false);
+          dashboardLoginError = "Facebook login could not be verified. No definitive session rejection was inferred; check Facebook access and use dashboard recovery when ready.";
+          console.warn("[AUTH] Ambiguous Facebook login failure; paused automatic fallback without classifying the session as rejected.");
           return;
         }
 
