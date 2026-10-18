@@ -40,7 +40,7 @@ test("dashboard target sender overrides normal conversation scoring", () => {
   assert.match(body, /target\.reason = "dashboard-target-wait"/);
 });
 
-test("forced dashboard mode chooses Jaiden replies and substitutes target name", () => {
+test("dashboard Jaiden mode alone substitutes the selected target name", () => {
   const source = read("triggers.js");
   const force = source.indexOf("if (options?.forceJaidenTarget === true)");
   const normalTriggers = source.indexOf("// EXPLICIT WORD / PHRASE TRIGGERS", force);
