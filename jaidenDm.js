@@ -58,6 +58,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   const suppressedRecipients = new Set();
   const inboundTokens = new Map();
   const incomingChains = new Map();
+  const scheduledTokens = new Map();
   const sessionToken = (session) => String(session && session.last_inbound_at || '') + ':' + String(session && session.last_inbound_message_id || '');
 
   async function ensureSchema() {
@@ -126,19 +127,27 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   async function sendForSession(session, followUp = false) {
     const settings = await getSettings();
     if (!settings.enabled || settings.reply_style !== 'jaiden') return false;
-    const api = getApi();
-    if (!api) return false;
-    const result = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 AND status='active' AND consented_at IS NOT NULL AND opted_out_at IS NULL", [session.recipient_id]);
-    const current = result.rows[0];
-    if (!current || String(current.thread_id) !== String(session.thread_id)) return false;
-    const text = await makeReply(api, current);
-    if (!text) return false;
-    await sendMessage(api, text, current.thread_id, current.recipient_id, sessionToken(current));
-    const nextCount = Number(current.consecutive_replies || 0) + 1;
-    await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1, consecutive_replies=$2, status=CASE WHEN $3::boolean OR $2 >= $4 THEN 'waiting' ELSE 'active' END, updated_at=$1 WHERE recipient_id=$5 AND status='active' AND opted_out_at IS NULL",
-      [now(), nextCount, followUp, settings.max_consecutive_banters, current.recipient_id]);
-    if (followUp || nextCount >= settings.max_consecutive_banters) suppressedRecipients.add(String(current.recipient_id));
-    return true;
+    const recipientId = String(session.recipient_id);
+    const expectedToken = sessionToken(session);
+    if (scheduledTokens.get(recipientId) === expectedToken) return false;
+    scheduledTokens.set(recipientId, expectedToken);
+    try {
+      const api = getApi();
+      if (!api) return false;
+      const result = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 AND status='active' AND consented_at IS NOT NULL AND opted_out_at IS NULL", [recipientId]);
+      const current = result.rows[0];
+      if (!current || String(current.thread_id) !== String(session.thread_id) || sessionToken(current) !== expectedToken) return false;
+      const text = await makeReply(api, current);
+      if (!text) return false;
+      await sendMessage(api, text, current.thread_id, current.recipient_id, expectedToken);
+      const updated = await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1, consecutive_replies=consecutive_replies+1, status=CASE WHEN $2::boolean OR consecutive_replies+1 >= $3 THEN 'waiting' ELSE 'active' END, updated_at=$1 WHERE recipient_id=$4 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$5 AND last_inbound_message_id IS NOT DISTINCT FROM $6 RETURNING consecutive_replies",
+        [now(), followUp, settings.max_consecutive_banters, current.recipient_id, current.last_inbound_at, current.last_inbound_message_id || null]);
+      const count = Number(updated.rows[0] && updated.rows[0].consecutive_replies || 0);
+      if (followUp || count >= settings.max_consecutive_banters) suppressedRecipients.add(recipientId);
+      return Boolean(updated.rows[0]);
+    } finally {
+      if (scheduledTokens.get(recipientId) === expectedToken) scheduledTokens.delete(recipientId);
+    }
   }
 
   async function processIncoming(api, event) {
@@ -188,8 +197,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         await db.query("UPDATE jaiden_dm_sessions SET status='waiting',updated_at=$1 WHERE recipient_id=$2 AND opted_out_at IS NULL", [now(), recipientId]);
         return true;
       }
-      try { await sendForSession({ ...session, last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: count }); }
-      catch (error) { log.warn && log.warn('[JAIDEN-DM] Reply send failed safely:', error && (error.message || error)); }
+      void sendForSession({ ...session, last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: count }).catch(error => log.warn && log.warn('[JAIDEN-DM] Reply send failed safely:', error && (error.message || error)));
       return true;
     } catch (error) {
       log.warn && log.warn('[JAIDEN-DM] Incoming DM handler failed safely:', error && (error.message || error));
