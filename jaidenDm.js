@@ -570,6 +570,16 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       scheduler = setInterval(() => { void processSilence().catch((error) => log.warn && log.warn('[JAIDEN-DM] Scheduler failed:', error && (error.message || error))); }, Math.max(5000, schedulerIntervalMs));
       if (typeof scheduler.unref === 'function') scheduler.unref();
     }
+    if (!diagnosticsTimer) {
+      diagnosticsTimer = setInterval(() => {
+        void getDiagnostics().then(report => {
+          const summary = { status: report.status, failedChecks: report.failedChecks, messengerConnected: Boolean(report.checks.messenger && report.checks.messenger.connected), inboundEvents: report.activity.inboundEvents, lastInboundOutcome: report.activity.lastInboundOutcome, lastSendOutcome: report.activity.lastSendOutcome };
+          if (!report.ok || report.status === 'disabled') log.warn && log.warn('[JAIDEN-PM-DIAG] auto_health', JSON.stringify(summary));
+          else log.info && log.info('[JAIDEN-PM-DIAG] auto_health', JSON.stringify(summary));
+        }).catch(error => log.warn && log.warn('[JAIDEN-PM-DIAG] auto_health_failed', String(error && (error.message || error)).slice(0, 180)));
+      }, 60000);
+      if (typeof diagnosticsTimer.unref === 'function') diagnosticsTimer.unref();
+    }
   }
 
   return { initialize, registerRoutes, handleIncoming, getSettings, getDiagnostics, saveSettings, listGroups, listMembers, selectRecipient, listSessions, updateSessionAction, processSilence };
