@@ -247,7 +247,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       try {
         await sendMessage(api, 'Wag ka D.O., bibilang na ako.', session.thread_id, id, token);
         // Send individual numbers with a two-second pause; stop as soon as a new inbound message changes the token.
-        for (let number = 1; number <= 10; number += 1) {
+        for (let number = 1; number <= 100; number += 1) {
           if (!featureEnabled || suppressedRecipients.has(id) || inboundTokens.get(id) !== token) break;
           await sendMessage(api, String(number), session.thread_id, id, token);
           if (number < 10) await new Promise(resolve => setTimeout(resolve, 2000));
