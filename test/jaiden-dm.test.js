@@ -83,7 +83,8 @@ function makeFakeDb() {
         state.sessions.set(recipientId, row);
         return { rows: [{ recipient_id: recipientId, status: row.status, consented_at: row.consented_at || null }] };
       }
-      if (q.startsWith("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,recipient_name,status,opted_out_at,updated_at)")) { const [id, threadId, _name, status, _optOut, at] = params; if (!state.sessions.has(id)) state.sessions.set(id, { recipient_id: id, thread_id: threadId, status, opted_out_at: null, updated_at: at, consecutive_replies: 0 }); return { rows: [], rowCount: 1 }; }\n      if (q.startsWith('SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
+      if (q.startsWith("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,recipient_name,status,opted_out_at,updated_at)")) { const [id, threadId, _name, status, _optOut, at] = params; if (!state.sessions.has(id)) state.sessions.set(id, { recipient_id: id, thread_id: threadId, status, opted_out_at: null, updated_at: at, consecutive_replies: 0 }); return { rows: [], rowCount: 1 }; }
+      if (q.startsWith('SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
         const row = state.sessions.get(params[0]);
         return { rows: row ? [{ ...row }] : [] };
       }
