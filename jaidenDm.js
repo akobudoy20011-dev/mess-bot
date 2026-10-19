@@ -3,7 +3,7 @@
 const DEFAULT_SETTINGS = Object.freeze({
   enabled: true,
   follow_up_interval_minutes: 2,
-  max_consecutive_banters: 3,
+  max_consecutive_banters: 4,
   reply_style: 'jaiden',
   silence_behavior: 'once',
   trigger_phrases: ['hi', 'hello', 'hey'],
@@ -65,10 +65,10 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   async function ensureSchema() {
     if (schemaPromise) return schemaPromise;
     schemaPromise = (async () => {
-      await db.query("CREATE TABLE IF NOT EXISTS jaiden_dm_config (id INTEGER PRIMARY KEY CHECK (id = 1), enabled BOOLEAN NOT NULL DEFAULT TRUE, follow_up_interval_seconds INTEGER NOT NULL DEFAULT 120, max_consecutive_banters INTEGER NOT NULL DEFAULT 3, reply_style TEXT NOT NULL DEFAULT 'jaiden', silence_behavior TEXT NOT NULL DEFAULT 'once', trigger_phrases JSONB NOT NULL DEFAULT jsonb_build_array('hi','hello','hey'), updated_at BIGINT NOT NULL DEFAULT 0)");
+      await db.query("CREATE TABLE IF NOT EXISTS jaiden_dm_config (id INTEGER PRIMARY KEY CHECK (id = 1), enabled BOOLEAN NOT NULL DEFAULT TRUE, follow_up_interval_seconds INTEGER NOT NULL DEFAULT 120, max_consecutive_banters INTEGER NOT NULL DEFAULT 4, reply_style TEXT NOT NULL DEFAULT 'jaiden', silence_behavior TEXT NOT NULL DEFAULT 'once', trigger_phrases JSONB NOT NULL DEFAULT jsonb_build_array('hi','hello','hey'), updated_at BIGINT NOT NULL DEFAULT 0)");
       await db.query("CREATE TABLE IF NOT EXISTS jaiden_dm_sessions (recipient_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, recipient_name TEXT, status TEXT NOT NULL DEFAULT 'paused', consented_at BIGINT, opted_out_at BIGINT, last_inbound_at BIGINT, last_inbound_message_id TEXT, last_outbound_at BIGINT, consecutive_replies INTEGER NOT NULL DEFAULT 0, follow_up_sent_for_inbound_at BIGINT, updated_at BIGINT NOT NULL DEFAULT 0)");
       await db.query("ALTER TABLE jaiden_dm_sessions ADD COLUMN IF NOT EXISTS recipient_name TEXT, ADD COLUMN IF NOT EXISTS source_group_id TEXT, ADD COLUMN IF NOT EXISTS source_group_name TEXT, ADD COLUMN IF NOT EXISTS consented_at BIGINT, ADD COLUMN IF NOT EXISTS opted_out_at BIGINT, ADD COLUMN IF NOT EXISTS last_inbound_at BIGINT, ADD COLUMN IF NOT EXISTS last_inbound_message_id TEXT, ADD COLUMN IF NOT EXISTS last_outbound_at BIGINT, ADD COLUMN IF NOT EXISTS consecutive_replies INTEGER NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS follow_up_sent_for_inbound_at BIGINT, ADD COLUMN IF NOT EXISTS updated_at BIGINT NOT NULL DEFAULT 0");
-      await db.query("INSERT INTO jaiden_dm_config (id, enabled, follow_up_interval_seconds, max_consecutive_banters, reply_style, silence_behavior, trigger_phrases, updated_at) VALUES (1, TRUE, 120, 3, 'jaiden', 'once', jsonb_build_array('hi','hello','hey'), $1) ON CONFLICT (id) DO NOTHING", [now()]);
+      await db.query("INSERT INTO jaiden_dm_config (id, enabled, follow_up_interval_seconds, max_consecutive_banters, reply_style, silence_behavior, trigger_phrases, updated_at) VALUES (1, TRUE, 120, 4, 'jaiden', 'once', jsonb_build_array('hi','hello','hey'), $1) ON CONFLICT (id) DO NOTHING", [now()]);
     })().catch((error) => { schemaPromise = null; throw error; });
     return schemaPromise;
   }
@@ -178,7 +178,11 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         const settings = await getSettings();
         suppressedRecipients.delete(recipientId);
         await db.query("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,status,consented_at,opted_out_at,last_inbound_at,last_inbound_message_id,consecutive_replies,follow_up_sent_for_inbound_at,updated_at) VALUES ($1,$2,$3,$4,NULL,$5,$6,0,NULL,$4) ON CONFLICT (recipient_id) DO UPDATE SET thread_id=EXCLUDED.thread_id,status=EXCLUDED.status,consented_at=EXCLUDED.consented_at,opted_out_at=NULL,last_inbound_at=EXCLUDED.last_inbound_at,last_inbound_message_id=EXCLUDED.last_inbound_message_id,consecutive_replies=0,follow_up_sent_for_inbound_at=NULL,updated_at=EXCLUDED.updated_at",
-          [recipientId, threadId, settings.enabled ? 'waiting' : 'paused', now(), timestamp, messageId]);
+          [recipientId, threadId, settings.enabled ? 'active' : 'paused', now(), timestamp, messageId]);
+        if (settings.enabled && settings.reply_style === 'jaiden') {
+          void sendForSession({ recipient_id: recipientId, thread_id: threadId, last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: 0 })
+            .catch(error => log.warn && log.warn('[JAIDEN-DM] Consent-confirmation opener failed safely:', error && (error.message || error)));
+        }
         return true;
       }
 

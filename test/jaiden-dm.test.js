@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { DEFAULT_SETTINGS, normalizeSettings, isOptIn, isOptOut, matchesTrigger, createJaidenDmController } = require('../jaidenDm');
 
 test('defaults match approved Jaiden DM settings', () => {
-  assert.deepEqual(DEFAULT_SETTINGS, { enabled: true, follow_up_interval_minutes: 2, max_consecutive_banters: 3, reply_style: 'jaiden', silence_behavior: 'once', trigger_phrases: ['hi', 'hello', 'hey'] });
+  assert.deepEqual(DEFAULT_SETTINGS, { enabled: true, follow_up_interval_minutes: 2, max_consecutive_banters: 4, reply_style: 'jaiden', silence_behavior: 'once', trigger_phrases: ['hi', 'hello', 'hey'] });
 });
 
 test('settings validate and normalize intervals, banter caps, and trigger phrases', () => {
@@ -41,7 +41,7 @@ test('controller validates required adapters', () => {
 
 function makeFakeDb() {
   const state = {
-    settings: { enabled: true, follow_up_interval_seconds: 120, max_consecutive_banters: 3, reply_style: 'jaiden', silence_behavior: 'once', trigger_phrases: ['hi', 'hello', 'hey'] },
+    settings: { enabled: true, follow_up_interval_seconds: 120, max_consecutive_banters: 4, reply_style: 'jaiden', silence_behavior: 'once', trigger_phrases: ['hi', 'hello', 'hey'] },
     sessions: new Map(),
   };
   return {
@@ -141,14 +141,15 @@ test('DMs do not send before recipient opt-in; configured trigger starts the con
   assert.equal(await controller.handleIncoming(null, event('hi', 1000, 'm1')), false);
   assert.equal(queued.length, 0);
   assert.equal(await controller.handleIncoming(null, event('jaiden dm on', 2000, 'm2')), true);
-  assert.equal(db.state.sessions.get('12345').status, 'waiting');
-  assert.equal(queued.length, 0);
-  assert.equal(await controller.handleIncoming(null, event('hi', 3000, 'm3')), true);
+  assert.equal(db.state.sessions.get('12345').status, 'active');
   await waitFor(() => queued.length === 1);
   assert.equal(queued[0].shouldSend(), true);
   queued[0].callback(null, { messageID: 'sent-1' });
   await waitFor(() => db.state.sessions.get('12345').consecutive_replies === 1);
   assert.match(queued[0].text, /Target/);
+  assert.equal(await controller.handleIncoming(null, event('hi', 3000, 'm3')), true);
+  await waitFor(() => queued.length === 2);
+  assert.equal(queued[1].shouldSend(), true);
 });
 
 test('recipient picker only stages a verified group member and never sends before opt-in', async () => {
@@ -211,10 +212,9 @@ test('opt-out invalidates a pending queued Jaiden DM before it is sent', async (
   const controller = makeController(db, queued);
   const event = (body, timestamp, messageID) => ({ type: 'message', threadID: '54321', senderID: '54321', body, timestamp, messageID });
   await controller.handleIncoming(null, event('jaiden dm on', 1000, 'm1'));
-  await controller.handleIncoming(null, event('hello', 2000, 'm2'));
   await waitFor(() => queued.length === 1);
   assert.equal(queued[0].shouldSend(), true);
-  await controller.handleIncoming(null, event('stop', 3000, 'm3'));
+  await controller.handleIncoming(null, event('stop', 2000, 'm2'));
   assert.equal(db.state.sessions.get('54321').status, 'opted_out');
   assert.equal(queued[0].shouldSend(), false);
   const error = new Error('cancelled');
