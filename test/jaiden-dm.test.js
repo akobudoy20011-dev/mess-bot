@@ -68,6 +68,18 @@ function makeFakeDb() {
         const row = state.sessions.get(params[0]);
         return { rows: row && row.status === 'active' && row.consented_at && !row.opted_out_at ? [{ ...row }] : [] };
       }
+      if (q.startsWith('SELECT recipient_id,status,consented_at,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
+        const row = state.sessions.get(params[0]);
+        return { rows: row ? [{ recipient_id: row.recipient_id, status: row.status, consented_at: row.consented_at, opted_out_at: row.opted_out_at }] : [] };
+      }
+      if (q.startsWith("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,recipient_name,source_group_id,source_group_name,status,updated_at)")) {
+        const [recipientId, threadId, recipientName, sourceGroupId, sourceGroupName, at] = params;
+        const previous = state.sessions.get(recipientId);
+        if (previous && previous.opted_out_at) return { rows: [] };
+        const row = { ...(previous || {}), recipient_id: recipientId, thread_id: threadId, recipient_name: recipientName, source_group_id: sourceGroupId, source_group_name: sourceGroupName, status: previous && previous.consented_at ? previous.status : 'awaiting_consent', updated_at: at };
+        state.sessions.set(recipientId, row);
+        return { rows: [{ recipient_id: recipientId, status: row.status, consented_at: row.consented_at || null }] };
+      }
       if (q.startsWith('SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
         const row = state.sessions.get(params[0]);
         return { rows: row ? [{ ...row }] : [] };
@@ -137,6 +149,60 @@ test('DMs do not send before recipient opt-in; configured trigger starts the con
   queued[0].callback(null, { messageID: 'sent-1' });
   await waitFor(() => db.state.sessions.get('12345').consecutive_replies === 1);
   assert.match(queued[0].text, /Target/);
+});
+
+test('recipient picker only stages a verified group member and never sends before opt-in', async () => {
+  const db = makeFakeDb();
+  const queued = [];
+  const group = {
+    threadID: 'group-1',
+    threadName: 'Jaiden Test Group',
+    threadType: 'GROUP',
+    participantIDs: ['bot-account', 'member-1', 'member-2'],
+    userInfo: {
+      'member-1': { id: 'member-1', name: 'Alice Member' },
+      'member-2': { id: 'member-2', name: 'Bob Member' },
+    },
+  };
+  const api = {
+    getCurrentUserID: () => 'bot-account',
+    getThreadList: (_limit, _cursor, _tags, callback) => callback(null, [group]),
+    getThreadInfo: (_threadId, callback) => callback(null, {
+      participantIDs: group.participantIDs,
+      userInfo: group.userInfo,
+    }),
+  };
+  const controller = createJaidenDmController({
+    db, getApi: () => api,
+    resolveTargetName: async (_api, _threadId, _userId, options) => ({ name: options.savedName || 'Resolved Member' }),
+    pickReply: () => 'unused',
+    sendViaTraffic: (_api, text, threadId, callback) => queued.push({ text, threadId, callback }),
+    log: { warn() {}, error() {} },
+  });
+  const groups = await controller.listGroups();
+  assert.deepEqual(groups.map(row => row.thread_id), ['group-1']);
+  const members = await controller.listMembers('group-1');
+  assert.deepEqual(members.map(row => [row.user_id, row.name]), [['member-1', 'Alice Member'], ['member-2', 'Bob Member']]);
+  await assert.rejects(controller.selectRecipient({ thread_id: 'group-1', recipient_id: 'not-a-member' }), /not confirmed/i);
+  const selected = await controller.selectRecipient({ thread_id: 'group-1', recipient_id: 'member-1' });
+  assert.equal(selected.status, 'awaiting_consent');
+  assert.equal(selected.consent_required, true);
+  assert.equal(db.state.sessions.get('member-1').consented_at, undefined);
+  assert.equal(queued.length, 0);
+});
+
+test('recipient picker cannot override a durable opt-out', async () => {
+  const db = makeFakeDb();
+  db.state.sessions.set('member-1', { recipient_id: 'member-1', thread_id: 'member-1', status: 'opted_out', opted_out_at: 1234, consented_at: null });
+  const group = { threadID: 'group-1', threadName: 'Group', threadType: 'GROUP', participantIDs: ['bot-account', 'member-1'], userInfo: { 'member-1': { id: 'member-1', name: 'Alice' } } };
+  const api = {
+    getCurrentUserID: () => 'bot-account',
+    getThreadList: (_limit, _cursor, _tags, callback) => callback(null, [group]),
+    getThreadInfo: (_threadId, callback) => callback(null, { participantIDs: group.participantIDs, userInfo: group.userInfo }),
+  };
+  const controller = createJaidenDmController({ db, getApi: () => api, resolveTargetName: async (_a, _t, _u, opts) => ({ name: opts.savedName }), pickReply: () => 'unused', sendViaTraffic: () => assert.fail('must not send'), log: { warn() {}, error() {} } });
+  await assert.rejects(controller.selectRecipient({ thread_id: 'group-1', recipient_id: 'member-1' }), /opted out/i);
+  assert.equal(db.state.sessions.get('member-1').status, 'opted_out');
 });
 
 test('opt-out invalidates a pending queued Jaiden DM before it is sent', async () => {
