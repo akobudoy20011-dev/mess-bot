@@ -57,23 +57,12 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, lo
 
   async function ensureSchema() {
     if (schemaPromise) return schemaPromise;
-    const sql = "CREATE TABLE IF NOT EXISTS jaiden_dm_config (" +
-      "id INTEGER PRIMARY KEY CHECK (id = 1), enabled BOOLEAN NOT NULL DEFAULT TRUE, " +
-      "follow_up_interval_seconds INTEGER NOT NULL DEFAULT 120, max_consecutive_banters INTEGER NOT NULL DEFAULT 3, " +
-      "reply_style TEXT NOT NULL DEFAULT 'jaiden', silence_behavior TEXT NOT NULL DEFAULT 'once', " +
-      "trigger_phrases JSONB NOT NULL DEFAULT '[\\"hi\\",\\"hello\\",\\"hey\\"]'::jsonb, updated_at BIGINT NOT NULL DEFAULT 0);" +
-      "CREATE TABLE IF NOT EXISTS jaiden_dm_sessions (" +
-      "recipient_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, recipient_name TEXT, status TEXT NOT NULL DEFAULT 'paused', " +
-      "consented_at BIGINT, opted_out_at BIGINT, last_inbound_at BIGINT, last_inbound_message_id TEXT, last_outbound_at BIGINT, " +
-      "consecutive_replies INTEGER NOT NULL DEFAULT 0, follow_up_sent_for_inbound_at BIGINT, updated_at BIGINT NOT NULL DEFAULT 0);" +
-      "ALTER TABLE jaiden_dm_sessions ADD COLUMN IF NOT EXISTS recipient_name TEXT, ADD COLUMN IF NOT EXISTS consented_at BIGINT, " +
-      "ADD COLUMN IF NOT EXISTS opted_out_at BIGINT, ADD COLUMN IF NOT EXISTS last_inbound_at BIGINT, " +
-      "ADD COLUMN IF NOT EXISTS last_inbound_message_id TEXT, ADD COLUMN IF NOT EXISTS last_outbound_at BIGINT, " +
-      "ADD COLUMN IF NOT EXISTS consecutive_replies INTEGER NOT NULL DEFAULT 0, " +
-      "ADD COLUMN IF NOT EXISTS follow_up_sent_for_inbound_at BIGINT, ADD COLUMN IF NOT EXISTS updated_at BIGINT NOT NULL DEFAULT 0;" +
-      "INSERT INTO jaiden_dm_config (id, enabled, follow_up_interval_seconds, max_consecutive_banters, reply_style, silence_behavior, trigger_phrases, updated_at) " +
-      "VALUES (1, TRUE, 120, 3, 'jaiden', 'once', '[\\"hi\\",\\"hello\\",\\"hey\\"]'::jsonb, $1) ON CONFLICT (id) DO NOTHING";
-    schemaPromise = db.query(sql, [now()]).catch((error) => { schemaPromise = null; throw error; });
+    schemaPromise = (async () => {
+      await db.query("CREATE TABLE IF NOT EXISTS jaiden_dm_config (id INTEGER PRIMARY KEY CHECK (id = 1), enabled BOOLEAN NOT NULL DEFAULT TRUE, follow_up_interval_seconds INTEGER NOT NULL DEFAULT 120, max_consecutive_banters INTEGER NOT NULL DEFAULT 3, reply_style TEXT NOT NULL DEFAULT 'jaiden', silence_behavior TEXT NOT NULL DEFAULT 'once', trigger_phrases JSONB NOT NULL DEFAULT jsonb_build_array('hi','hello','hey'), updated_at BIGINT NOT NULL DEFAULT 0)");
+      await db.query("CREATE TABLE IF NOT EXISTS jaiden_dm_sessions (recipient_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, recipient_name TEXT, status TEXT NOT NULL DEFAULT 'paused', consented_at BIGINT, opted_out_at BIGINT, last_inbound_at BIGINT, last_inbound_message_id TEXT, last_outbound_at BIGINT, consecutive_replies INTEGER NOT NULL DEFAULT 0, follow_up_sent_for_inbound_at BIGINT, updated_at BIGINT NOT NULL DEFAULT 0)");
+      await db.query("ALTER TABLE jaiden_dm_sessions ADD COLUMN IF NOT EXISTS recipient_name TEXT, ADD COLUMN IF NOT EXISTS consented_at BIGINT, ADD COLUMN IF NOT EXISTS opted_out_at BIGINT, ADD COLUMN IF NOT EXISTS last_inbound_at BIGINT, ADD COLUMN IF NOT EXISTS last_inbound_message_id TEXT, ADD COLUMN IF NOT EXISTS last_outbound_at BIGINT, ADD COLUMN IF NOT EXISTS consecutive_replies INTEGER NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS follow_up_sent_for_inbound_at BIGINT, ADD COLUMN IF NOT EXISTS updated_at BIGINT NOT NULL DEFAULT 0");
+      await db.query("INSERT INTO jaiden_dm_config (id, enabled, follow_up_interval_seconds, max_consecutive_banters, reply_style, silence_behavior, trigger_phrases, updated_at) VALUES (1, TRUE, 120, 3, 'jaiden', 'once', jsonb_build_array('hi','hello','hey'), $1) ON CONFLICT (id) DO NOTHING", [now()]);
+    })().catch((error) => { schemaPromise = null; throw error; });
     return schemaPromise;
   }
 
@@ -167,7 +156,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, lo
 
       if (isOptIn(body)) {
         const settings = await getSettings();
-        await db.query("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,status,consented_at,opted_out_at,last_inbound_at,last_inbound_message_id,consecutive_replies,follow_up_sent_for_inbound_at,updated_at) VALUES ($1,$2,$3,$4,NULL,$5,$6,0,NULL,$4) ON CONFLICT (recipient_id) DO UPDATE SET thread_id=EXCLUDED.thread_id,status=CASE WHEN jaiden_dm_sessions.opted_out_at IS NULL THEN EXCLUDED.status ELSE 'opted_out' END,consented_at=CASE WHEN jaiden_dm_sessions.opted_out_at IS NULL THEN EXCLUDED.consented_at ELSE jaiden_dm_sessions.consented_at END,last_inbound_at=EXCLUDED.last_inbound_at,last_inbound_message_id=EXCLUDED.last_inbound_message_id,consecutive_replies=0,follow_up_sent_for_inbound_at=NULL,updated_at=EXCLUDED.updated_at",
+        await db.query("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,status,consented_at,opted_out_at,last_inbound_at,last_inbound_message_id,consecutive_replies,follow_up_sent_for_inbound_at,updated_at) VALUES ($1,$2,$3,$4,NULL,$5,$6,0,NULL,$4) ON CONFLICT (recipient_id) DO UPDATE SET thread_id=EXCLUDED.thread_id,status=EXCLUDED.status,consented_at=EXCLUDED.consented_at,opted_out_at=NULL,last_inbound_at=EXCLUDED.last_inbound_at,last_inbound_message_id=EXCLUDED.last_inbound_message_id,consecutive_replies=0,follow_up_sent_for_inbound_at=NULL,updated_at=EXCLUDED.updated_at",
           [recipientId, threadId, settings.enabled ? 'active' : 'paused', now(), timestamp, messageId]);
         return true;
       }
@@ -198,13 +187,12 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, lo
 
   async function processSilence() {
     const settings = await getSettings();
-    if (!settings.enabled || settings.reply_style !== 'jaiden' || settings.silence_behavior !== 'once') return;
+    if (!settings.enabled || settings.reply_style !== 'jaiden') return;
     const cutoff = now() - settings.follow_up_interval_minutes * 60000;
-    const result = await db.query("SELECT recipient_id,thread_id,recipient_name,last_inbound_at,consecutive_replies FROM jaiden_dm_sessions WHERE status='active' AND consented_at IS NOT NULL AND opted_out_at IS NULL AND last_inbound_at IS NOT NULL AND last_inbound_at <= $1 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at ORDER BY last_inbound_at ASC LIMIT 20", [cutoff]);
+    const result = await db.query("SELECT recipient_id,thread_id,last_inbound_at FROM jaiden_dm_sessions WHERE status='active' AND consented_at IS NOT NULL AND opted_out_at IS NULL AND last_inbound_at IS NOT NULL AND last_inbound_at <= $1 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at ORDER BY last_inbound_at ASC LIMIT 20", [cutoff]);
     for (const row of result.rows) {
-      const claim = await db.query("UPDATE jaiden_dm_sessions SET status='paused',follow_up_sent_for_inbound_at=last_inbound_at,updated_at=$1 WHERE recipient_id=$2 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$3 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at RETURNING recipient_id,thread_id,recipient_name,consecutive_replies",
-        [now(), row.recipient_id, row.last_inbound_at]);
-      if (!claim.rows[0]) continue;
+      const claim = await db.query("UPDATE jaiden_dm_sessions SET status='paused',follow_up_sent_for_inbound_at=last_inbound_at,updated_at=$1 WHERE recipient_id=$2 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$3 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at RETURNING recipient_id,thread_id,recipient_name,consecutive_replies", [now(), row.recipient_id, row.last_inbound_at]);
+      if (!claim.rows[0] || settings.silence_behavior !== 'once') continue;
       try {
         const api = getApi();
         if (!api) continue;
