@@ -182,7 +182,8 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       if (!settings.enabled || settings.reply_style !== 'jaiden') return true;
       const status = String(session.status || 'paused');
       const firstInbound = !session.consented_at;
-      const shouldResume = firstInbound || status === 'awaiting_consent' || (status === 'waiting' && matchesTrigger(body, settings.trigger_phrases));
+      const countRequested = /^(?:count(?: to)? 100|count to one hundred|start counting|count)$/i.test(normalizeText(body));
+      const shouldResume = firstInbound || status === 'awaiting_consent' || countRequested || (status === 'waiting' && matchesTrigger(body, settings.trigger_phrases));
       if (shouldResume) suppressedRecipients.delete(recipientId);
       const nextStatus = shouldResume ? 'active' : status;
       const count = shouldResume ? 0 : Number(session.consecutive_replies || 0);
@@ -190,7 +191,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         [now(), timestamp, messageId, nextStatus, count, recipientId]);
       if (!shouldResume && (status === 'paused' || status === 'awaiting_consent' || status === 'waiting')) return true;
       const activeSession = { ...session, consented_at: session.consented_at || now(), last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: count };
-      if (/^(?:count(?: to)? 100|count to one hundred|start counting|count)$/i.test(normalizeText(body))) {
+      if (countRequested) {
         const numbers = Array.from({ length: 100 }, (_, i) => String(i + 1)).join(', ');
         try {
           const apiNow = getApi();
