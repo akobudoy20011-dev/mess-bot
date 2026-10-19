@@ -227,13 +227,26 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   async function processSilence() {
     const settings = await getSettings();
     if (!settings.enabled || settings.reply_style !== 'jaiden') return;
-    // End a selected recipient's session after ten minutes without a reply.
-    // Never send a follow-up just because the recipient is silent.
     const cutoff = now() - 10 * 60 * 1000;
-    const expired = await db.query("UPDATE jaiden_dm_sessions SET status='expired',updated_at=$1 WHERE status IN ('active','waiting') AND consented_at IS NOT NULL AND opted_out_at IS NULL AND COALESCE(last_inbound_at,last_outbound_at,updated_at) <= $2 RETURNING recipient_id", [now(), cutoff]);
-    for (const row of expired.rows) invalidateRecipient(row.recipient_id);
+    const result = await db.query("SELECT * FROM jaiden_dm_sessions WHERE status IN ('active','waiting') AND consented_at IS NOT NULL AND opted_out_at IS NULL AND last_inbound_at IS NOT NULL AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at AND last_inbound_at <= $1", [cutoff]);
+    for (const session of result.rows) {
+      const id = String(session.recipient_id);
+      const token = sessionToken(session);
+      const api = getApi();
+      if (!api || inboundTokens.get(id) !== token || !session.consented_at || session.opted_out_at) continue;
+      const claimed = await db.query("UPDATE jaiden_dm_sessions SET follow_up_sent_for_inbound_at=last_inbound_at,updated_at=$1 WHERE recipient_id=$2 AND status IN ('active','waiting') AND consented_at IS NOT NULL AND opted_out_at IS NULL AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at AND last_inbound_at IS NOT DISTINCT FROM $3 RETURNING recipient_id", [now(), id, session.last_inbound_at]);
+      if (!claimed.rows[0]) continue;
+      suppressedRecipients.delete(id);
+      try {
+        await sendMessage(api, 'Wag ka D.O., bibilang na ako.', session.thread_id, id, token);
+        await db.query("UPDATE jaiden_dm_sessions SET status='waiting',last_outbound_at=$1,updated_at=$1 WHERE recipient_id=$2 AND status IN ('active','waiting') AND opted_out_at IS NULL AND last_inbound_at IS NOT DISTINCT FROM $3", [now(), id, session.last_inbound_at]);
+      } catch (error) {
+        log.warn && log.warn('[JAIDEN-DM] Silence follow-up failed safely:', error && (error.message || error));
+      } finally {
+        invalidateRecipient(id);
+      }
+    }
   }
-
   function callApi(api, method, args, timeoutMs = 10000) {
     return new Promise((resolve, reject) => {
       const fn = api && api[method];
