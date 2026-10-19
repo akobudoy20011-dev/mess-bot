@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DEFAULT_SETTINGS, normalizeSettings, isOptIn, isOptOut, matchesTrigger, createJaidenDmController } = require('../jaidenDm');
+const { DEFAULT_SETTINGS, normalizeSettings, isOptOut, matchesTrigger, createJaidenDmController } = require('../jaidenDm');
 
 test('defaults match approved Jaiden DM settings', () => {
   assert.deepEqual(DEFAULT_SETTINGS, { enabled: true, follow_up_interval_minutes: 2, max_consecutive_banters: 4, reply_style: 'jaiden', silence_behavior: 'once', trigger_phrases: ['hi', 'hello', 'hey'] });
@@ -18,12 +18,10 @@ test('settings validate and normalize intervals, banter caps, and trigger phrase
   assert.throws(() => normalizeSettings({ silence_behavior: 'repeat' }), /silence/i);
 });
 
-test('opt-in and opt-out phrases are explicit', () => {
-  assert.equal(isOptIn(' JAIDEN DM ON '), true);
-  assert.equal(isOptIn('start jaiden dm'), true);
-  assert.equal(isOptIn('hi'), false);
+test('opt-out phrases remain explicit; activation phrases are not required', () => {
   assert.equal(isOptOut('STOP'), true);
   assert.equal(isOptOut("don't message me"), true);
+  assert.equal(isOptOut('jaiden dm off'), true);
   assert.equal(isOptOut('stop laughing'), false);
 });
 
@@ -138,23 +136,18 @@ function makeController(db, queued) {
   });
 }
 
-test('ordinary DMs do not create targets; explicit activation starts a DM session', async () => {
+test('active dashboard-selected recipient replies to a trigger without an activation command', async () => {
   const db = makeFakeDb();
+  db.state.sessions.set('12345', { recipient_id: '12345', thread_id: '12345', recipient_name: 'Target', status: 'active', opted_out_at: null, last_inbound_at: null, last_inbound_message_id: null, consecutive_replies: 0 });
   const queued = [];
   const controller = makeController(db, queued);
   const event = (body, timestamp, messageID) => ({ type: 'message', threadID: '12345', senderID: '12345', body, timestamp, messageID });
-  assert.equal(await controller.handleIncoming(null, event('hi', 1000, 'm1')), false);
-  assert.equal(queued.length, 0);
-  assert.equal(await controller.handleIncoming(null, event('jaiden dm on', 2000, 'm2')), true);
-  assert.equal(db.state.sessions.get('12345').status, 'active');
+  assert.equal(await controller.handleIncoming(null, event('hi', 1000, 'm1')), true);
   await waitFor(() => queued.length === 1);
   assert.equal(queued[0].shouldSend(), true);
   queued[0].callback(null, { messageID: 'sent-1' });
   await waitFor(() => db.state.sessions.get('12345').consecutive_replies === 1);
   assert.match(queued[0].text, /Target/);
-  assert.equal(await controller.handleIncoming(null, event('hi', 3000, 'm3')), true);
-  await waitFor(() => queued.length === 2);
-  assert.equal(queued[1].shouldSend(), true);
 });
 
 test('recipient picker activates only a verified group member', async () => {
@@ -216,7 +209,7 @@ test('opt-out invalidates a pending queued Jaiden DM before it is sent', async (
   const queued = [];
   const controller = makeController(db, queued);
   const event = (body, timestamp, messageID) => ({ type: 'message', threadID: '54321', senderID: '54321', body, timestamp, messageID });
-  await controller.handleIncoming(null, event('jaiden dm on', 1000, 'm1'));
+  await controller.handleIncoming(null, event('hi', 1000, 'm1'));
   await waitFor(() => queued.length === 1);
   assert.equal(queued[0].shouldSend(), true);
   await controller.handleIncoming(null, event('stop', 2000, 'm2'));
