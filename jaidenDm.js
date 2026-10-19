@@ -446,4 +446,4 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   return { initialize, registerRoutes, handleIncoming, getSettings, saveSettings, listGroups, listMembers, selectRecipient, listSessions, updateSessionAction, processSilence };
 }
 
-module.exports = { DEFAULT_SETTINGS, normalizeSettings, normalizeText, isOptIn, isOptOut, matchesTrigger, createJaidenDmController };
+module.exports = { DEFAULT_SETTINGS, normalizeSettings, normalizeText, isOptOut, matchesTrigger, createJaidenDmController };
