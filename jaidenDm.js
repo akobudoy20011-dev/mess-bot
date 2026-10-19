@@ -260,7 +260,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         log.info && log.info('[JAIDEN-PM-DIAG] inbound_suppressed', JSON.stringify({ reason: 'recipient_opted_out' }));
         return true;
       }
-      if (String(session.thread_id) !== threadId) {
+      if (String(session.thread_id) !== threadId && !(ownId && threadId === ownId && String(session.thread_id) === recipientId)) {
         log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: 'session_thread_mismatch' }));
         return false;
       }
