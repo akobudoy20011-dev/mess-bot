@@ -151,6 +151,21 @@ test('active dashboard-selected recipient replies to a trigger without an activa
   assert.match(queued[0].text, /Target/);
 });
 
+test('accepts a private message keyed to the bot account but rejects group threads', async () => {
+  const db = makeFakeDb();
+  db.state.sessions.set('12345', { recipient_id: '12345', thread_id: '12345', recipient_name: 'Target', status: 'active', opted_out_at: null, last_inbound_at: null, last_inbound_message_id: null, consecutive_replies: 0 });
+  const queued = [];
+  const controller = makeController(db, queued);
+  const privateEvent = { type: 'message', threadID: 'bot-account', senderID: '12345', body: 'hi', timestamp: 1000, messageID: 'private-1' };
+  assert.equal(await controller.handleIncoming(null, privateEvent), true);
+  await waitFor(() => queued.length === 1);
+  assert.equal(queued[0].threadId, '12345');
+
+  const groupEvent = { type: 'message', threadID: 'group-999', senderID: '12345', body: 'hi', timestamp: 2000, messageID: 'group-1' };
+  assert.equal(await controller.handleIncoming(null, groupEvent), false);
+  assert.equal(queued.length, 1);
+});
+
 test('recipient picker activates only a verified group member', async () => {
   const db = makeFakeDb();
   const queued = [];
