@@ -176,13 +176,15 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         const settings = await getSettings();
         suppressedRecipients.delete(recipientId);
         await db.query("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,status,consented_at,opted_out_at,last_inbound_at,last_inbound_message_id,consecutive_replies,follow_up_sent_for_inbound_at,updated_at) VALUES ($1,$2,$3,$4,NULL,$5,$6,0,NULL,$4) ON CONFLICT (recipient_id) DO UPDATE SET thread_id=EXCLUDED.thread_id,status=EXCLUDED.status,consented_at=EXCLUDED.consented_at,opted_out_at=NULL,last_inbound_at=EXCLUDED.last_inbound_at,last_inbound_message_id=EXCLUDED.last_inbound_message_id,consecutive_replies=0,follow_up_sent_for_inbound_at=NULL,updated_at=EXCLUDED.updated_at",
-          [recipientId, threadId, settings.enabled ? 'active' : 'paused', now(), timestamp, messageId]);
+          [recipientId, threadId, settings.enabled ? 'waiting' : 'paused', now(), timestamp, messageId]);
         return true;
       }
 
       const found = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [recipientId]);
       const session = found.rows[0];
-      if (!session || session.opted_out_at || !session.consented_at || String(session.thread_id) !== threadId) return false;
+      if (!session) return false;
+      if (session.opted_out_at || session.status === 'opted_out') return true;
+      if (!session.consented_at || String(session.thread_id) !== threadId) return false;
       const settings = await getSettings();
       if (!settings.enabled || settings.reply_style !== 'jaiden') return true;
       const status = String(session.status || 'paused');
