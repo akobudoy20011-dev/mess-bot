@@ -57,6 +57,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   let featureEnabled = true;
   const suppressedRecipients = new Set();
   const inboundTokens = new Map();
+  const incomingChains = new Map();
   const sessionToken = (session) => String(session && session.last_inbound_at || '') + ':' + String(session && session.last_inbound_message_id || '');
 
   async function ensureSchema() {
@@ -140,7 +141,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     return true;
   }
 
-  async function handleIncoming(api, event) {
+  async function processIncoming(api, event) {
     try {
       if (!event || !['message', 'message_reply'].includes(String(event.type || ''))) return false;
       const recipientId = cleanId(event.senderID);
@@ -187,12 +188,24 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         await db.query("UPDATE jaiden_dm_sessions SET status='waiting',updated_at=$1 WHERE recipient_id=$2 AND opted_out_at IS NULL", [now(), recipientId]);
         return true;
       }
-      await sendForSession({ ...session, last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: count });
+      try { await sendForSession({ ...session, last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: count }); }
+      catch (error) { log.warn && log.warn('[JAIDEN-DM] Reply send failed safely:', error && (error.message || error)); }
       return true;
     } catch (error) {
       log.warn && log.warn('[JAIDEN-DM] Incoming DM handler failed safely:', error && (error.message || error));
       return false;
     }
+  }
+
+  function handleIncoming(api, event) {
+    const recipientId = cleanId(event && event.senderID);
+    if (!recipientId) return processIncoming(api, event);
+    const previous = incomingChains.get(recipientId) || Promise.resolve();
+    const tracked = previous.catch(() => {}).then(() => processIncoming(api, event));
+    incomingChains.set(recipientId, tracked);
+    return tracked.finally(() => {
+      if (incomingChains.get(recipientId) === tracked) incomingChains.delete(recipientId);
+    });
   }
 
   async function processSilence() {
@@ -207,12 +220,13 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       try {
         const api = getApi();
         if (!api) continue;
-        const currentResult = await db.query("SELECT recipient_id,thread_id,recipient_name,consented_at,opted_out_at,last_inbound_at,last_inbound_message_id FROM jaiden_dm_sessions WHERE recipient_id=$1", [row.recipient_id]);
+        const currentResult = await db.query("SELECT recipient_id,thread_id,recipient_name,consented_at,opted_out_at,status,last_inbound_at,last_inbound_message_id FROM jaiden_dm_sessions WHERE recipient_id=$1", [row.recipient_id]);
         const current = currentResult.rows[0];
-        if (!current || current.opted_out_at || !current.consented_at) continue;
+        if (!current || current.opted_out_at || !current.consented_at || current.status !== 'waiting' || Number(current.last_inbound_at) !== Number(row.last_inbound_at)) continue;
         const text = await makeReply(api, current);
         if (!text) continue;
-        await sendMessage(api, text, current.thread_id, current.recipient_id, sessionToken(current));
+        const expectedToken = String(row.last_inbound_at || '') + ':' + String(row.last_inbound_message_id || '');
+        await sendMessage(api, text, current.thread_id, current.recipient_id, expectedToken);
         suppressedRecipients.add(String(row.recipient_id));
         await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1,consecutive_replies=consecutive_replies+1,updated_at=$1 WHERE recipient_id=$2 AND status='waiting' AND opted_out_at IS NULL", [now(), row.recipient_id]);
       } catch (error) {
