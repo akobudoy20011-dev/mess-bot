@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { DEFAULT_SETTINGS, normalizeSettings, isOptIn, isOptOut, matchesTrigger, createJaidenDmController } = require('../jaidenDm');
 
 test('defaults match approved Jaiden DM settings', () => {
-  assert.deepEqual(DEFAULT_SETTINGS, { enabled: true, follow_up_interval_minutes: 2, max_consecutive_banters: 3, reply_style: 'jaiden', silence_behavior: 'once', trigger_phrases: ['hi', 'hello', 'hey'] });
+  assert.deepEqual(DEFAULT_SETTINGS, { enabled: true, follow_up_interval_minutes: 2, max_consecutive_banters: 4, reply_style: 'jaiden', silence_behavior: 'once', trigger_phrases: ['hi', 'hello', 'hey'] });
 });
 
 test('settings validate and normalize intervals, banter caps, and trigger phrases', () => {
@@ -41,7 +41,7 @@ test('controller validates required adapters', () => {
 
 function makeFakeDb() {
   const state = {
-    settings: { enabled: true, follow_up_interval_seconds: 120, max_consecutive_banters: 3, reply_style: 'jaiden', silence_behavior: 'once', trigger_phrases: ['hi', 'hello', 'hey'] },
+    settings: { enabled: true, follow_up_interval_seconds: 120, max_consecutive_banters: 4, reply_style: 'jaiden', silence_behavior: 'once', trigger_phrases: ['hi', 'hello', 'hey'] },
     sessions: new Map(),
   };
   return {
