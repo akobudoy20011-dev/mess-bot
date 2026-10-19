@@ -188,15 +188,31 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       diagnostics.lastInboundAt = now();
       diagnostics.lastInboundOutcome = 'received';
       diagnostics.lastInboundReason = null;
-      const recipientId = cleanId(event.senderID);
-      const threadId = cleanId(event.threadID);
-      const body = String(event.body || '').trim();
-      if (!recipientId || !threadId || !body || recipientId !== threadId) {
-        const reason = !recipientId ? 'missing_sender' : !threadId ? 'missing_thread' : !body ? 'empty_body' : 'not_direct_message';
+      const recipientId = cleanId(event.senderID || event.senderId || event.authorID || event.author);
+      const threadId = cleanId(event.threadID || event.threadId || event.thread_id);
+      // ws3-fca versions and MQTT message variants may expose text on different
+      // fields. Accept only explicit text fields; never stringify the whole event.
+      const body = String(
+        event.body ??
+        event.text ??
+        event.message?.body ??
+        event.message?.text ??
+        event.message?.content ??
+        ''
+      ).trim();
+      if (!recipientId || !threadId || !body) {
+        const reason = !recipientId ? 'missing_sender' : !threadId ? 'missing_thread' : 'empty_body';
         diagnostics.rejectedEvents += 1;
         diagnostics.lastInboundOutcome = 'rejected';
         diagnostics.lastInboundReason = reason;
-        log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason, eventType: String(event && event.type || '') }));
+        log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({
+          reason,
+          eventType: String(event && event.type || ''),
+          hasBodyField: Object.prototype.hasOwnProperty.call(event, 'body'),
+          hasTextField: Object.prototype.hasOwnProperty.call(event, 'text'),
+          hasMessageObject: Boolean(event.message && typeof event.message === 'object'),
+          senderEqualsThread: recipientId === threadId
+        }));
         return false;
       }
       let ownId = '';
