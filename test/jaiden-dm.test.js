@@ -1,0 +1,158 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { DEFAULT_SETTINGS, normalizeSettings, isOptIn, isOptOut, matchesTrigger, createJaidenDmController } = require('../jaidenDm');
+
+test('defaults match approved Jaiden DM settings', () => {
+  assert.deepEqual(DEFAULT_SETTINGS, { enabled: true, follow_up_interval_minutes: 2, max_consecutive_banters: 3, reply_style: 'jaiden', silence_behavior: 'once', trigger_phrases: ['hi', 'hello', 'hey'] });
+});
+
+test('settings validate and normalize intervals, banter caps, and trigger phrases', () => {
+  const settings = normalizeSettings({ follow_up_interval_minutes: 2, max_consecutive_banters: 3, trigger_phrases: [' hi ', 'HI', 'hello', '', 'hey there'] });
+  assert.deepEqual(settings.trigger_phrases, ['hi', 'hello', 'hey there']);
+  assert.throws(() => normalizeSettings({ follow_up_interval_minutes: 0 }), /interval/i);
+  assert.throws(() => normalizeSettings({ follow_up_interval_minutes: 1441 }), /interval/i);
+  assert.throws(() => normalizeSettings({ max_consecutive_banters: 11 }), /maximum/i);
+  assert.throws(() => normalizeSettings({ reply_style: 'random' }), /reply style/i);
+  assert.throws(() => normalizeSettings({ silence_behavior: 'repeat' }), /silence/i);
+});
+
+test('opt-in and opt-out phrases are explicit', () => {
+  assert.equal(isOptIn(' JAIDEN DM ON '), true);
+  assert.equal(isOptIn('start jaiden dm'), true);
+  assert.equal(isOptIn('hi'), false);
+  assert.equal(isOptOut('STOP'), true);
+  assert.equal(isOptOut("don't message me"), true);
+  assert.equal(isOptOut('stop laughing'), false);
+});
+
+test('custom triggers match exact phrases or phrase followed by content', () => {
+  assert.equal(matchesTrigger('HI', ['hi', 'hello', 'hey']), true);
+  assert.equal(matchesTrigger('hello there', ['hi', 'hello']), true);
+  assert.equal(matchesTrigger('this is a high point', ['hi']), false);
+  assert.equal(matchesTrigger('hey', []), false);
+});
+
+test('controller validates required adapters', () => {
+  assert.throws(() => createJaidenDmController(), /db.query/);
+});
+
+
+function makeFakeDb() {
+  const state = {
+    settings: { enabled: true, follow_up_interval_seconds: 120, max_consecutive_banters: 3, reply_style: 'jaiden', silence_behavior: 'once', trigger_phrases: ['hi', 'hello', 'hey'] },
+    sessions: new Map(),
+  };
+  return {
+    state,
+    async query(sql, params = []) {
+      const q = String(sql).replace(/\s+/g, ' ').trim();
+      if (q.startsWith('CREATE TABLE') || q.startsWith('ALTER TABLE') || q.startsWith('INSERT INTO jaiden_dm_config')) return { rows: [], rowCount: 0 };
+      if (q.startsWith('SELECT enabled, follow_up_interval_seconds')) return { rows: [{ ...state.settings }] };
+      if (q.startsWith('UPDATE jaiden_dm_config')) {
+        Object.assign(state.settings, { enabled: params[0], follow_up_interval_seconds: params[1], max_consecutive_banters: params[2], reply_style: params[3], silence_behavior: params[4], trigger_phrases: JSON.parse(params[5]) });
+        return { rows: [], rowCount: 1 };
+      }
+      if (q.startsWith("INSERT INTO jaiden_dm_sessions") && q.includes("VALUES ($1,$2,'opted_out'")) {
+        const [recipientId, threadId, at] = params;
+        state.sessions.set(recipientId, { ...(state.sessions.get(recipientId) || {}), recipient_id: recipientId, thread_id: threadId, status: 'opted_out', opted_out_at: at, consented_at: null, updated_at: at, consecutive_replies: 0 });
+        return { rows: [], rowCount: 1 };
+      }
+      if (q.startsWith('INSERT INTO jaiden_dm_sessions') && q.includes('VALUES ($1,$2,$3,$4,NULL,$5,$6,0,NULL,$4)')) {
+        const [recipientId, threadId, status, consentedAt, inboundAt, messageId] = params;
+        state.sessions.set(recipientId, { ...(state.sessions.get(recipientId) || {}), recipient_id: recipientId, thread_id: threadId, status, consented_at: consentedAt, opted_out_at: null, last_inbound_at: inboundAt, last_inbound_message_id: messageId, follow_up_sent_for_inbound_at: null, consecutive_replies: 0, updated_at: consentedAt });
+        return { rows: [], rowCount: 1 };
+      }
+      if (q.startsWith("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 AND status='active'")) {
+        const row = state.sessions.get(params[0]);
+        return { rows: row && row.status === 'active' && row.consented_at && !row.opted_out_at ? [{ ...row }] : [] };
+      }
+      if (q.startsWith('SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
+        const row = state.sessions.get(params[0]);
+        return { rows: row ? [{ ...row }] : [] };
+      }
+      if (q.startsWith('UPDATE jaiden_dm_sessions SET last_inbound_at=')) {
+        const [at, messageId, status, count, recipientId] = params;
+        const row = state.sessions.get(recipientId);
+        if (row && !row.opted_out_at) Object.assign(row, { last_inbound_at: at, last_inbound_message_id: messageId, follow_up_sent_for_inbound_at: null, status, consecutive_replies: count, updated_at: at });
+        return { rows: [], rowCount: row ? 1 : 0 };
+      }
+      if (q.startsWith('UPDATE jaiden_dm_sessions SET last_outbound_at=$1, consecutive_replies=consecutive_replies+1')) {
+        const [at, followUp, maximum, recipientId, inboundAt, messageId] = params;
+        const row = state.sessions.get(recipientId);
+        if (!row || row.status !== 'active' || row.opted_out_at || Number(row.last_inbound_at) !== Number(inboundAt) || (row.last_inbound_message_id || null) !== messageId) return { rows: [] };
+        row.consecutive_replies = Number(row.consecutive_replies || 0) + 1;
+        row.status = followUp || row.consecutive_replies >= maximum ? 'waiting' : 'active';
+        row.last_outbound_at = at;
+        row.updated_at = at;
+        return { rows: [{ consecutive_replies: row.consecutive_replies }] };
+      }
+      if (q.startsWith('UPDATE jaiden_dm_sessions SET status=')) {
+        const [status, at, recipientId] = params;
+        const row = state.sessions.get(recipientId);
+        if (row && !row.opted_out_at) Object.assign(row, { status, updated_at: at });
+        return { rows: [], rowCount: row ? 1 : 0 };
+      }
+      if (q.startsWith('SELECT recipient_id,status,opted_out_at,last_inbound_at,last_inbound_message_id FROM jaiden_dm_sessions')) {
+        return { rows: [...state.sessions.values()].map(row => ({ recipient_id: row.recipient_id, status: row.status, opted_out_at: row.opted_out_at, last_inbound_at: row.last_inbound_at, last_inbound_message_id: row.last_inbound_message_id })) };
+      }
+      throw new Error('Unexpected fake SQL: ' + q);
+    },
+  };
+}
+
+async function waitFor(predicate) {
+  for (let i = 0; i < 30; i += 1) {
+    if (predicate()) return;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.fail('Condition did not become true in time');
+}
+
+function makeController(db, queued) {
+  return createJaidenDmController({
+    db,
+    getApi: () => ({ getCurrentUserID: () => 'bot-account' }),
+    resolveTargetName: async () => ({ name: 'Target' }),
+    pickReply: (_threadId, name) => 'Jaiden says hi, ' + name,
+    sendViaTraffic: (_api, text, threadId, callback, _replyTo, shouldSend) => queued.push({ text, threadId, callback, shouldSend }),
+    log: { warn() {}, error() {} },
+  });
+}
+
+test('DMs do not send before recipient opt-in; configured trigger starts the conversation', async () => {
+  const db = makeFakeDb();
+  const queued = [];
+  const controller = makeController(db, queued);
+  const event = (body, timestamp, messageID) => ({ type: 'message', threadID: '12345', senderID: '12345', body, timestamp, messageID });
+  assert.equal(await controller.handleIncoming(null, event('hi', 1000, 'm1')), false);
+  assert.equal(queued.length, 0);
+  assert.equal(await controller.handleIncoming(null, event('jaiden dm on', 2000, 'm2')), true);
+  assert.equal(db.state.sessions.get('12345').status, 'waiting');
+  assert.equal(queued.length, 0);
+  assert.equal(await controller.handleIncoming(null, event('hi', 3000, 'm3')), true);
+  await waitFor(() => queued.length === 1);
+  assert.equal(queued[0].shouldSend(), true);
+  queued[0].callback(null, { messageID: 'sent-1' });
+  await waitFor(() => db.state.sessions.get('12345').consecutive_replies === 1);
+  assert.match(queued[0].text, /Target/);
+});
+
+test('opt-out invalidates a pending queued Jaiden DM before it is sent', async () => {
+  const db = makeFakeDb();
+  const queued = [];
+  const controller = makeController(db, queued);
+  const event = (body, timestamp, messageID) => ({ type: 'message', threadID: '54321', senderID: '54321', body, timestamp, messageID });
+  await controller.handleIncoming(null, event('jaiden dm on', 1000, 'm1'));
+  await controller.handleIncoming(null, event('hello', 2000, 'm2'));
+  await waitFor(() => queued.length === 1);
+  assert.equal(queued[0].shouldSend(), true);
+  await controller.handleIncoming(null, event('stop', 3000, 'm3'));
+  assert.equal(db.state.sessions.get('54321').status, 'opted_out');
+  assert.equal(queued[0].shouldSend(), false);
+  const error = new Error('cancelled');
+  error.code = 'ECLIPSE_SEND_CANCELLED';
+  queued[0].callback(error);
+  await new Promise(resolve => setImmediate(resolve));
+});

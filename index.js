@@ -66,6 +66,8 @@ const { login } = require("ws3-fca");
 const db = require("./db");
 const trafficDeliveryStore = require("./trafficDeliveryHistory");
 const { resolveTargetName } = require("./targetName");
+const { pickBanatJaidenReply } = require("./banat-jaiden");
+const { createJaidenDmController } = require("./jaidenDm");
 const { createJaidenMessageQueue } = require("./jaiden-message-queue");
 const { createBanatSendQueue } = require("./banat-send-queue");
 const { registerGroupProfileRoutes, handleGroupProfileEvent } = require("./groupProfileRoutes");
@@ -1491,7 +1493,7 @@ function trafficSafetyStatus() {
   };
 }
 
-function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null) {
+function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null, shouldSend = null) {
   if (trafficShuttingDown) {
     trafficTotalRejected++;
 
@@ -1540,6 +1542,7 @@ function trafficQueueSend(api, message, threadID, callback, replyToMessageID = n
     threadID: String(threadID),
     callback,
     replyToMessageID: replyToMessageID || null,
+    shouldSend: typeof shouldSend === 'function' ? shouldSend : null,
     enqueuedAt: trafficNow(),
   });
 
@@ -1569,6 +1572,16 @@ async function trafficProcessQueue() {
     while (trafficSendQueue.length) {
       const job =
         trafficSendQueue[0];
+
+      if (job.shouldSend && !job.shouldSend()) {
+        trafficSendQueue.shift();
+        const cancelled = new Error('Pending Messenger send cancelled by recipient/session state.');
+        cancelled.code = 'ECLIPSE_SEND_CANCELLED';
+        if (typeof job.callback === 'function') {
+          try { job.callback(cancelled); } catch (error) { console.error('[TRAFFIC] Cancel callback failed:', error); }
+        }
+        continue;
+      }
 
       const decision =
         trafficCanSendNow(
@@ -2113,14 +2126,16 @@ function trafficSendMessage(
   message,
   threadID,
   callback,
-  replyToMessageID = null
+  replyToMessageID = null,
+  shouldSend = null
 ) {
   return trafficQueueSend(
     api,
     message,
     threadID,
     callback,
-    replyToMessageID
+    replyToMessageID,
+    shouldSend
   );
 }
 
@@ -3603,6 +3618,17 @@ const liveChat = createLiveChat({
   log: console.log,
 });
 liveChat.registerRoutes(app, requireDashboardAccess);
+
+const jaidenDm = createJaidenDmController({
+  db,
+  getApi: () => activeMessengerApi && activeListenerGeneration > 0 ? activeMessengerApi : null,
+  resolveTargetName,
+  pickReply: pickBanatJaidenReply,
+  sendViaTraffic: trafficSendMessage,
+  log: console,
+});
+jaidenDm.registerRoutes(app, requireDashboardAccess);
+void jaidenDm.initialize().catch(error => console.error("[JAIDEN-DM] Initialization failed:", error?.message || error));
 
 // Group profile uploads use a route-scoped JSON parser with a larger bounded limit.
 registerGroupProfileRoutes(app, {
@@ -6757,7 +6783,7 @@ function attemptLogin() {
       );
 
       api.listenMqtt(
-        (
+        async (
           listenError,
           event
         ) => {
@@ -6886,6 +6912,9 @@ function attemptLogin() {
               String(
                 event.threadID
               );
+
+            // Direct-message consent, opt-out, and Jaiden replies are isolated from group routing.
+            if (await jaidenDm.handleIncoming(api, event)) return;
 
             pushDashboardEvent("messenger", "Incoming Messenger message received.", {
               thread_id: threadID,
