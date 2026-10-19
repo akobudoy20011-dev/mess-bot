@@ -39,7 +39,6 @@ function normalizeSettings(input = {}, current = DEFAULT_SETTINGS) {
 }
 
 function normalizeText(value) { return String(value || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase(); }
-function isOptIn(text) { return /^(?:jaiden dm on|start jaiden dm|i agree to jaiden dm banat)$/i.test(normalizeText(text)); }
 function isOptOut(text) { return /^(?:stop|stop messaging me|don't message me|dont message me|no more messages|unsubscribe|jaiden dm off)$/i.test(normalizeText(text)); }
 function matchesTrigger(text, phrases) {
   const normalized = normalizeText(text);
@@ -174,38 +173,41 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         return true;
       }
 
-      if (isOptIn(body)) {
-        const settings = await getSettings();
-        suppressedRecipients.delete(recipientId);
-        await db.query("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,status,consented_at,opted_out_at,last_inbound_at,last_inbound_message_id,consecutive_replies,follow_up_sent_for_inbound_at,updated_at) VALUES ($1,$2,$3,$4,NULL,$5,$6,0,NULL,$4) ON CONFLICT (recipient_id) DO UPDATE SET thread_id=EXCLUDED.thread_id,status=EXCLUDED.status,consented_at=EXCLUDED.consented_at,opted_out_at=NULL,last_inbound_at=EXCLUDED.last_inbound_at,last_inbound_message_id=EXCLUDED.last_inbound_message_id,consecutive_replies=0,follow_up_sent_for_inbound_at=NULL,updated_at=EXCLUDED.updated_at",
-          [recipientId, threadId, settings.enabled ? 'active' : 'paused', now(), timestamp, messageId]);
-        if (settings.enabled && settings.reply_style === 'jaiden') {
-          void sendForSession({ recipient_id: recipientId, thread_id: threadId, last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: 0 })
-            .catch(error => log.warn && log.warn('[JAIDEN-DM] Consent-confirmation opener failed safely:', error && (error.message || error)));
-        }
-        return true;
-      }
-
       const found = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [recipientId]);
       const session = found.rows[0];
       if (!session) return false;
       if (session.opted_out_at || session.status === 'opted_out') return true;
-      if (!session.consented_at || String(session.thread_id) !== threadId) return false;
+      if (String(session.thread_id) !== threadId) return false;
       const settings = await getSettings();
       if (!settings.enabled || settings.reply_style !== 'jaiden') return true;
       const status = String(session.status || 'paused');
-      const shouldResume = status === 'waiting' && matchesTrigger(body, settings.trigger_phrases);
+      const firstInbound = !session.consented_at;
+      const shouldResume = firstInbound || status === 'awaiting_consent' || (status === 'waiting' && matchesTrigger(body, settings.trigger_phrases));
       if (shouldResume) suppressedRecipients.delete(recipientId);
       const nextStatus = shouldResume ? 'active' : status;
       const count = shouldResume ? 0 : Number(session.consecutive_replies || 0);
-      await db.query("UPDATE jaiden_dm_sessions SET last_inbound_at=$1,last_inbound_message_id=$2,follow_up_sent_for_inbound_at=NULL,status=$3,consecutive_replies=$4,updated_at=$1 WHERE recipient_id=$5 AND opted_out_at IS NULL",
-        [timestamp, messageId, nextStatus, count, recipientId]);
-      if (status === 'paused' || (status === 'waiting' && !shouldResume)) return true;
+      await db.query("UPDATE jaiden_dm_sessions SET consented_at=COALESCE(consented_at,$1),last_inbound_at=$2,last_inbound_message_id=$3,follow_up_sent_for_inbound_at=NULL,status=$4,consecutive_replies=$5,updated_at=$2 WHERE recipient_id=$6 AND opted_out_at IS NULL",
+        [now(), timestamp, messageId, nextStatus, count, recipientId]);
+      if (!shouldResume && (status === 'paused' || status === 'awaiting_consent' || status === 'waiting')) return true;
+      const activeSession = { ...session, consented_at: session.consented_at || now(), last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: count };
+      if (/^(?:count(?: to)? 100|count to one hundred|start counting|count)$/i.test(normalizeText(body))) {
+        const numbers = Array.from({ length: 100 }, (_, i) => String(i + 1)).join(', ');
+        try {
+          const apiNow = getApi();
+          if (apiNow) await sendMessage(apiNow, numbers, threadId, recipientId, sessionToken(activeSession));
+          await db.query("UPDATE jaiden_dm_sessions SET status='waiting',last_outbound_at=$1,consecutive_replies=0,updated_at=$1 WHERE recipient_id=$2 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$3 AND last_inbound_message_id IS NOT DISTINCT FROM $4",
+            [now(), recipientId, timestamp, messageId]);
+          invalidateRecipient(recipientId);
+        } catch (error) {
+          log.warn && log.warn('[JAIDEN-DM] Count response failed safely:', error && (error.message || error));
+        }
+        return true;
+      }
       if (count >= settings.max_consecutive_banters && !shouldResume) {
         await db.query("UPDATE jaiden_dm_sessions SET status='waiting',updated_at=$1 WHERE recipient_id=$2 AND opted_out_at IS NULL", [now(), recipientId]);
         return true;
       }
-      void sendForSession({ ...session, last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: count }).catch(error => log.warn && log.warn('[JAIDEN-DM] Reply send failed safely:', error && (error.message || error)));
+      void sendForSession(activeSession).catch(error => log.warn && log.warn('[JAIDEN-DM] Reply send failed safely:', error && (error.message || error)));
       return true;
     } catch (error) {
       log.warn && log.warn('[JAIDEN-DM] Incoming DM handler failed safely:', error && (error.message || error));
