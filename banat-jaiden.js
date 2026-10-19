@@ -1,12 +1,12 @@
 "use strict";
 
-const { pickFromBag, clearPool } = require("./banat-randomizer");
+const { pickFromBag, clearPool, normalizePool } = require("./banat-randomizer");
 const { readSection, writeSection } = require("./banat-state-store");
 const { renderTargetReply } = require("./targetName");
 
 // Use the shared Fisher-Yates shuffle-bag selector: each distinct reply is
 // consumed once per thread before the bag refills, including across restarts.
-const POOL_NAME = "banat-jaiden-replies";
+const POOL_NAME = "banat-jaiden-insult-ids";
 
 const BASE_TEMPLATES = [
   "aaaaawagkasabiumungolsatengako?",
@@ -280,7 +280,19 @@ function generateExtraBanatLines() {
   return lines;
 }
 
-const TEMPLATES = [...BASE_TEMPLATES, ...generateExtraBanatLines()];
+const TEMPLATES = normalizePool([...BASE_TEMPLATES, ...generateExtraBanatLines()]);
+
+// Stable within this ordered catalog: IDs are internal keys, never sent to chat.
+// Keep the catalog order intact when possible so existing IDs remain meaningful.
+const INSULTS = TEMPLATES.map((text, index) => ({
+  id: `J${String(index + 1).padStart(4, "0")}`,
+  text,
+}));
+const INSULT_BY_ID = new Map(INSULTS.map((insult) => [insult.id, insult]));
+
+function getInsultById(id) {
+  return INSULT_BY_ID.get(String(id || "").trim()) || null;
+}
 
 function renderBanatJaidenTemplate(template, targetName) {
   const name = String(targetName || "").trim().slice(0, 80) || "you";
@@ -326,16 +338,21 @@ function pickBanatJaidenReply(threadID, targetName) {
     ? historyByThread[thread]
     : [];
   const blockedFamilies = new Set(recentFamilies.slice(-MAX_RECENT_FAMILIES));
-  const eligibleValues = TEMPLATES.filter(
-    (template) => !blockedFamilies.has(getTemplateFamily(template))
-  );
+  const eligibleIds = INSULTS
+    .filter((insult) => !blockedFamilies.has(getTemplateFamily(insult.text)))
+    .map((insult) => insult.id);
 
-  // Keep one canonical shuffle bag for this full pool. Eligibility only
-  // changes which remaining item may be selected; it never rebuilds the bag.
-  const selected =
-    pickFromBag(thread, POOL_NAME, TEMPLATES, { eligibleValues }) ||
-    pickFromBag(thread, POOL_NAME, TEMPLATES);
-  if (!selected) return null;
+  // Select stable IDs rather than raw text. The durable shuffle bag records
+  // exactly which catalog entry was consumed, even when rendered formatting
+  // or target-name replacement changes the outgoing message.
+  const selectedId =
+    pickFromBag(thread, POOL_NAME, INSULTS.map((insult) => insult.id), {
+      eligibleValues: eligibleIds,
+    }) ||
+    pickFromBag(thread, POOL_NAME, INSULTS.map((insult) => insult.id));
+  const selectedInsult = getInsultById(selectedId);
+  if (!selectedInsult) return null;
+  const selected = selectedInsult.text;
 
   historyByThread[thread] = [
     ...recentFamilies,
@@ -367,6 +384,8 @@ function clearBanatJaidenPool(threadID) {
 
 module.exports = {
   TEMPLATES,
+  INSULTS,
+  getInsultById,
   getTemplateFamily,
   renderBanatJaidenTemplate,
   pickBanatJaidenReply,
