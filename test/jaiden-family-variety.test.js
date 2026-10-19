@@ -7,6 +7,7 @@ const pool = require("../banat-jaiden");
 test("Jaiden pool classifies different reply structures into separate families", () => {
   assert.notEqual(pool.getTemplateFamily("bro, ikaw talaga: loading screen; pero ikaw pa ang confident."), pool.getTemplateFamily("kung usapan ay loading screen, ikaw ang example: may volume pero walang laman ang argumento."));
   assert.notEqual(pool.getTemplateFamily("imagine being loading screen; may volume pero walang laman ang argumento. bro, ikaw talaga."), pool.getTemplateFamily("moka ka talangka"));
+  assert.equal(pool.getTemplateFamily(pool.renderBanatJaidenTemplate("Jaiden, ikaw na naman.", "Target Member")), "jaiden-callout");
 });
 
 test("Jaiden replies rotate away from the recent structural families", () => {
