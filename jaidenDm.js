@@ -196,12 +196,8 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         const countToken = sessionToken(activeSession);
         try {
           const apiNow = getApi();
-          for (let number = 1; number <= 10; number += 1) {
-            if (!apiNow || !featureEnabled || suppressedRecipients.has(recipientId) || inboundTokens.get(recipientId) !== countToken) break;
-            await sendMessage(apiNow, String(number), threadId, recipientId, countToken);
-            if (number < 10) await new Promise(resolve => setTimeout(resolve, 2000));
-          }
-          if (inboundTokens.get(recipientId) === countToken) {
+          if (apiNow && inboundTokens.get(recipientId) === countToken) {
+            await sendMessage(apiNow, Array.from({ length: 10 }, (_, i) => String(i + 1)).join(', '), threadId, recipientId, countToken);
             await db.query("UPDATE jaiden_dm_sessions SET status='waiting',last_outbound_at=$1,consecutive_replies=0,updated_at=$1 WHERE recipient_id=$2 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$3 AND last_inbound_message_id IS NOT DISTINCT FROM $4",
               [now(), recipientId, timestamp, messageId]);
             invalidateRecipient(recipientId);
