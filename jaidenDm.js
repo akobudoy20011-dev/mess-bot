@@ -39,6 +39,7 @@ function normalizeSettings(input = {}, current = DEFAULT_SETTINGS) {
 }
 
 function normalizeText(value) { return String(value || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase(); }
+function isOptIn(text) { return /^(?:jaiden dm on|start jaiden dm|start jaiden pm)$/i.test(normalizeText(text)); }
 function isOptOut(text) { return /^(?:stop|stop messaging me|don't message me|dont message me|no more messages|unsubscribe|jaiden dm off)$/i.test(normalizeText(text)); }
 function matchesTrigger(text, phrases) {
   const normalized = normalizeText(text);
@@ -173,11 +174,24 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
           [recipientId, threadId, now()]);
         return true;
       }
-      const found = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [recipientId]);
-      const session = found.rows[0];
-      if (!session) return false;
+      let found = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [recipientId]);
+      let session = found.rows[0];
+      // Explicit activation commands may create a DM-only target. Ordinary messages
+      // never create targets, so replies cannot start for arbitrary senders.
+      if (!session && isOptIn(body)) {
+        await db.query("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,recipient_name,status,opted_out_at,updated_at) VALUES ($1,$1,NULL,'active',NULL,$2) ON CONFLICT (recipient_id) DO NOTHING", [recipientId, now()]);
+        found = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [recipientId]);
+        session = found.rows[0];
+      }
+      if (!session) {
+        log.info && log.info('[JAIDEN-DM] Ignored direct message: no recipient target exists.');
+        return false;
+      }
       if (session.opted_out_at || session.status === 'opted_out') return true;
-      if (String(session.thread_id) !== threadId) return false;
+      if (String(session.thread_id) !== threadId) {
+        log.info && log.info('[JAIDEN-DM] Ignored direct message: recipient session thread does not match sender.');
+        return false;
+      }
       const settings = await getSettings();
       if (!settings.enabled || settings.reply_style !== 'jaiden') return true;
       const status = String(session.status || 'paused');
@@ -475,5 +489,5 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   return { initialize, registerRoutes, handleIncoming, getSettings, saveSettings, listGroups, listMembers, selectRecipient, listSessions, updateSessionAction, processSilence };
 }
 
-module.exports = { DEFAULT_SETTINGS, normalizeSettings, normalizeText, isOptOut, matchesTrigger, createJaidenDmController };
+module.exports = { DEFAULT_SETTINGS, normalizeSettings, normalizeText, isOptIn, isOptOut, matchesTrigger, createJaidenDmController };
 
