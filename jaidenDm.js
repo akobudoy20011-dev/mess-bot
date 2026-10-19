@@ -60,6 +60,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   const incomingChains = new Map();
   const scheduledTokens = new Map();
   const sessionToken = (session) => String(session && session.last_inbound_at || '') + ':' + String(session && session.last_inbound_message_id || '');
+  const invalidateRecipient = (recipientId) => { const id = String(recipientId); suppressedRecipients.add(id); inboundTokens.set(id, 'cancelled:' + String(now())); };
 
   async function ensureSchema() {
     if (schemaPromise) return schemaPromise;
@@ -93,7 +94,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     featureEnabled = settings.enabled && settings.reply_style === 'jaiden';
     if (!featureEnabled) {
       const active = await db.query("SELECT recipient_id FROM jaiden_dm_sessions WHERE status='active' AND opted_out_at IS NULL");
-      for (const row of active.rows) suppressedRecipients.add(String(row.recipient_id));
+      for (const row of active.rows) invalidateRecipient(row.recipient_id);
       await db.query("UPDATE jaiden_dm_sessions SET status='paused', updated_at=$1 WHERE status='active' AND opted_out_at IS NULL", [now()]);
     }
     return settings;
@@ -143,7 +144,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       const updated = await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1, consecutive_replies=consecutive_replies+1, status=CASE WHEN $2::boolean OR consecutive_replies+1 >= $3 THEN 'waiting' ELSE 'active' END, updated_at=$1 WHERE recipient_id=$4 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$5 AND last_inbound_message_id IS NOT DISTINCT FROM $6 RETURNING consecutive_replies",
         [now(), followUp, settings.max_consecutive_banters, current.recipient_id, current.last_inbound_at, current.last_inbound_message_id || null]);
       const count = Number(updated.rows[0] && updated.rows[0].consecutive_replies || 0);
-      if (followUp || count >= settings.max_consecutive_banters) suppressedRecipients.add(recipientId);
+      if (followUp || count >= settings.max_consecutive_banters) invalidateRecipient(recipientId);
       return Boolean(updated.rows[0]);
     } finally {
       if (scheduledTokens.get(recipientId) === expectedToken) scheduledTokens.delete(recipientId);
@@ -226,7 +227,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     for (const row of result.rows) {
       const claim = await db.query("UPDATE jaiden_dm_sessions SET status='waiting',follow_up_sent_for_inbound_at=last_inbound_at,updated_at=$1 WHERE recipient_id=$2 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$3 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at RETURNING recipient_id,thread_id,recipient_name,consecutive_replies", [now(), row.recipient_id, row.last_inbound_at]);
       if (!claim.rows[0]) continue;
-      if (settings.silence_behavior !== 'once') { suppressedRecipients.add(String(row.recipient_id)); continue; }
+      if (settings.silence_behavior !== 'once') { invalidateRecipient(row.recipient_id); continue; }
       try {
         const api = getApi();
         if (!api) continue;
@@ -237,7 +238,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         if (!text) continue;
         const expectedToken = String(row.last_inbound_at || '') + ':' + String(row.last_inbound_message_id || '');
         await sendMessage(api, text, current.thread_id, current.recipient_id, expectedToken);
-        suppressedRecipients.add(String(row.recipient_id));
+        invalidateRecipient(row.recipient_id);
         await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1,consecutive_replies=consecutive_replies+1,updated_at=$1 WHERE recipient_id=$2 AND status='waiting' AND opted_out_at IS NULL", [now(), row.recipient_id]);
       } catch (error) {
         log.warn && log.warn('[JAIDEN-DM] Follow-up failed and will not be retried automatically:', error && (error.message || error));
@@ -268,7 +269,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       if (!settings.enabled || settings.reply_style !== 'jaiden') throw new Error('Enable Jaiden DM Banat and select Jaiden reply style first.');
       status = 'active';
     } else throw new Error('Unsupported session action.');
-    if (status === 'active') suppressedRecipients.delete(id); else suppressedRecipients.add(id);
+    if (status === 'active') suppressedRecipients.delete(id); else invalidateRecipient(id);
     await db.query("UPDATE jaiden_dm_sessions SET status=$1,consecutive_replies=CASE WHEN $1='active' THEN 0 ELSE consecutive_replies END,follow_up_sent_for_inbound_at=CASE WHEN $1='active' THEN NULL ELSE follow_up_sent_for_inbound_at END,updated_at=$2 WHERE recipient_id=$3 AND opted_out_at IS NULL", [status, now(), id]);
     return { recipient_id: id, status };
   }
