@@ -107,12 +107,21 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
 
   function sendMessage(api, text, threadId, recipientId, token) {
     return new Promise((resolve, reject) => {
-      if (!api || typeof sendViaTraffic !== 'function') return reject(new Error('Messenger traffic send queue is unavailable.'));
+      if (!api || typeof sendViaTraffic !== 'function') {
+        log.warn && log.warn('[JAIDEN-PM-DIAG] send_blocked', JSON.stringify({ reason: 'traffic_queue_unavailable', recipientPresent: Boolean(recipientId) }));
+        return reject(new Error('Messenger traffic send queue is unavailable.'));
+      }
       let settled = false;
       const done = (error, info) => {
         if (settled) return;
         settled = true;
-        if (error) reject(error); else resolve(info || {});
+        if (error) {
+          log.warn && log.warn('[JAIDEN-PM-DIAG] send_callback_error', JSON.stringify({ recipientPresent: Boolean(recipientId), error: String(error.message || error).slice(0, 240) }));
+          reject(error);
+        } else {
+          log.info && log.info('[JAIDEN-PM-DIAG] send_callback_success', JSON.stringify({ recipientPresent: Boolean(recipientId), messageIdPresent: Boolean(info && (info.messageID || info.messageId)) }));
+          resolve(info || {});
+        }
       };
       try { sendViaTraffic(api, text, threadId, done, null, () => featureEnabled && !suppressedRecipients.has(String(recipientId)) && inboundTokens.get(String(recipientId)) === token); }
       catch (error) { done(error); }
@@ -136,10 +145,18 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       const api = getApi();
       if (!api) return false;
       const result = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 AND status='active' AND opted_out_at IS NULL", [recipientId]);
+      log.info && log.info('[JAIDEN-PM-DIAG] send_session_lookup', JSON.stringify({ sessionFound: Boolean(result.rows[0]), recipientPresent: Boolean(recipientId), expectedStatus: 'active' }));
       const current = result.rows[0];
-      if (!current || String(current.thread_id) !== String(session.thread_id) || sessionToken(current) !== expectedToken) return false;
+      if (!current || String(current.thread_id) !== String(session.thread_id) || sessionToken(current) !== expectedToken) {
+        log.info && log.info('[JAIDEN-PM-DIAG] send_aborted', JSON.stringify({ reason: !current ? 'session_not_active_or_opted_out' : String(current.thread_id) !== String(session.thread_id) ? 'thread_mismatch' : 'session_token_changed' }));
+        return false;
+      }
       const text = await makeReply(api, current);
-      if (!text) return false;
+      if (!text) {
+        log.warn && log.warn('[JAIDEN-PM-DIAG] send_aborted', JSON.stringify({ reason: 'reply_generator_empty' }));
+        return false;
+      }
+      log.info && log.info('[JAIDEN-PM-DIAG] send_queued', JSON.stringify({ recipientPresent: Boolean(recipientId), textLength: String(text).length, followUp }));
       await sendMessage(api, text, current.thread_id, current.recipient_id, expectedToken);
       const updated = await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1, consecutive_replies=consecutive_replies+1, status=CASE WHEN $2::boolean OR consecutive_replies+1 >= $3 THEN 'waiting' ELSE 'active' END, updated_at=$1 WHERE recipient_id=$4 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$5 AND last_inbound_message_id IS NOT DISTINCT FROM $6 RETURNING consecutive_replies",
         [now(), followUp, settings.max_consecutive_banters, current.recipient_id, current.last_inbound_at, current.last_inbound_message_id || null]);
@@ -158,10 +175,17 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       const recipientId = cleanId(event.senderID);
       const threadId = cleanId(event.threadID);
       const body = String(event.body || '').trim();
-      if (!recipientId || !threadId || !body || recipientId !== threadId) return false;
+      if (!recipientId || !threadId || !body || recipientId !== threadId) {
+        log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: !recipientId ? 'missing_sender' : !threadId ? 'missing_thread' : !body ? 'empty_body' : 'not_direct_message', eventType: String(event && event.type || '') }));
+        return false;
+      }
       let ownId = '';
       try { ownId = cleanId(api && typeof api.getCurrentUserID === 'function' ? api.getCurrentUserID() : ''); } catch (_) {}
-      if (ownId && recipientId === ownId) return false;
+      if (ownId && recipientId === ownId) {
+        log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: 'own_message' }));
+        return false;
+      }
+      log.info && log.info('[JAIDEN-PM-DIAG] inbound_accepted_for_lookup', JSON.stringify({ eventType: String(event.type), senderPresent: true, threadPresent: true, directMessage: true, bodyLength: body.length, messageIdPresent: Boolean(event.messageID || event.messageId) }));
       await ensureSchema();
       const rawTimestamp = Number(event.timestamp || event.timestampMS || event.timestamp_ms);
       const timestamp = rawTimestamp > 0 ? (rawTimestamp < 1e12 ? rawTimestamp * 1000 : rawTimestamp) : now();
@@ -176,25 +200,36 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       let found = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [recipientId]);
       let session = found.rows[0];
       if (!session) {
-        log.info && log.info('[JAIDEN-DM] Ignored direct message: no recipient target exists.');
+        log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: 'no_dashboard_recipient_session' }));
         return false;
       }
-      if (session.opted_out_at || session.status === 'opted_out') return true;
+      if (session.opted_out_at || session.status === 'opted_out') {
+        log.info && log.info('[JAIDEN-PM-DIAG] inbound_suppressed', JSON.stringify({ reason: 'recipient_opted_out' }));
+        return true;
+      }
       if (String(session.thread_id) !== threadId) {
-        log.info && log.info('[JAIDEN-DM] Ignored direct message: recipient session thread does not match sender.');
+        log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: 'session_thread_mismatch' }));
         return false;
       }
       const settings = await getSettings();
-      if (!settings.enabled || settings.reply_style !== 'jaiden') return true;
+      if (!settings.enabled || settings.reply_style !== 'jaiden') {
+        log.info && log.info('[JAIDEN-PM-DIAG] inbound_suppressed', JSON.stringify({ reason: !settings.enabled ? 'feature_disabled' : 'reply_style_mismatch' }));
+        return true;
+      }
       const status = String(session.status || 'paused');
       const countRequested = /^(?:count(?: to)? 100|count to one hundred|start counting|count)$/i.test(normalizeText(body));
-      const shouldResume = status === 'paused' || countRequested || countingRecipients.has(recipientId) || (status === 'waiting' && matchesTrigger(body, settings.trigger_phrases));
+      const triggerMatched = matchesTrigger(body, settings.trigger_phrases);
+      const shouldResume = status === 'paused' || countRequested || countingRecipients.has(recipientId) || (status === 'waiting' && triggerMatched);
+      log.info && log.info('[JAIDEN-PM-DIAG] inbound_session_decision', JSON.stringify({ status, triggerMatched, countRequested, shouldResume, consecutiveReplies: Number(session.consecutive_replies || 0) }));
       if (shouldResume) suppressedRecipients.delete(recipientId);
       const nextStatus = shouldResume ? 'active' : status;
       const count = shouldResume ? 0 : Number(session.consecutive_replies || 0);
       await db.query("UPDATE jaiden_dm_sessions SET last_inbound_at=$1,last_inbound_message_id=$2,follow_up_sent_for_inbound_at=NULL,status=$3,consecutive_replies=$4,updated_at=$1 WHERE recipient_id=$5 AND opted_out_at IS NULL",
         [timestamp, messageId, nextStatus, count, recipientId]);
-      if (!shouldResume && (status === 'paused' || status === 'waiting')) return true;
+      if (!shouldResume && (status === 'paused' || status === 'waiting')) {
+        log.info && log.info('[JAIDEN-PM-DIAG] inbound_suppressed', JSON.stringify({ reason: 'session_waiting_or_paused_without_trigger', status }));
+        return true;
+      }
       const activeSession = { ...session, last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: count };
       if (countRequested) {
         const countToken = sessionToken(activeSession);
@@ -215,7 +250,8 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         await db.query("UPDATE jaiden_dm_sessions SET status='waiting',updated_at=$1 WHERE recipient_id=$2 AND opted_out_at IS NULL", [now(), recipientId]);
         return true;
       }
-      void sendForSession(activeSession).catch(error => log.warn && log.warn('[JAIDEN-DM] Reply send failed safely:', error && (error.message || error)));
+      log.info && log.info('[JAIDEN-PM-DIAG] reply_pipeline_started', JSON.stringify({ recipientPresent: true, status: nextStatus, triggerMatched, shouldResume }));
+      void sendForSession(activeSession).catch(error => log.warn && log.warn('[JAIDEN-PM-DIAG] reply_pipeline_failed', String(error && (error.message || error)).slice(0, 240)));
       return true;
     } catch (error) {
       log.warn && log.warn('[JAIDEN-DM] Incoming DM handler failed safely:', error && (error.message || error));
