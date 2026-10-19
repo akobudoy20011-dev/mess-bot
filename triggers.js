@@ -2246,7 +2246,7 @@ async function getTriggerReply(
             threadId,
             rawText
           )
-        : getNextReply(group);
+        : getNextReply(group, threadId);
 
       if (!fallbackReply) {
         return null;
@@ -3263,7 +3263,7 @@ async function getBanatConversationReply(
 // SEQUENTIAL REPLY
 // ============================================================
 
-function getNextReply(group) {
+function getNextReply(group, threadId = "global") {
   if (
     !group ||
     !Array.isArray(group.replies) ||
@@ -3272,19 +3272,15 @@ function getNextReply(group) {
     return null;
   }
 
-  // Shuffle bag for Jaiden: every reply is used once before refilling.
+  // Use the shared durable shuffle bag for explicit Jaiden triggers too.
+  // Each distinct reply is consumed once per thread before refilling, and the
+  // shared selector prevents an immediate repeat at the cycle boundary.
   if (group.name === "jaiden") {
-    if (!Array.isArray(group.replyBag) || group.replyBag.length === 0) {
-      group.replyBag = group.replies.map((_, index) => index);
-      for (let i = group.replyBag.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [group.replyBag[i], group.replyBag[j]] = [
-          group.replyBag[j],
-          group.replyBag[i],
-        ];
-      }
-    }
-    return group.replies[group.replyBag.pop()];
+    return pickFromBag(
+      String(threadId || "global"),
+      "explicit-jaiden-replies",
+      group.replies
+    );
   }
 
   if (!Number.isInteger(group.index)) {
