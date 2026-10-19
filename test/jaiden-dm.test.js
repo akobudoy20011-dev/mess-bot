@@ -64,9 +64,14 @@ function makeFakeDb() {
         state.sessions.set(recipientId, { ...(state.sessions.get(recipientId) || {}), recipient_id: recipientId, thread_id: threadId, status, consented_at: consentedAt, opted_out_at: null, last_inbound_at: inboundAt, last_inbound_message_id: messageId, follow_up_sent_for_inbound_at: null, consecutive_replies: 0, updated_at: consentedAt });
         return { rows: [], rowCount: 1 };
       }
+      if (q.startsWith("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,recipient_name,status,opted_out_at,updated_at)")) {
+        const [id, threadId, _name, status, _optOut, at] = params;
+        if (!state.sessions.has(id)) state.sessions.set(id, { recipient_id: id, thread_id: threadId, status, opted_out_at: null, updated_at: at, consecutive_replies: 0 });
+        return { rows: [], rowCount: 1 };
+      }
       if (q.startsWith("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 AND status='active'")) {
         const row = state.sessions.get(params[0]);
-        return { rows: row && row.status === 'active' && row.consented_at && !row.opted_out_at ? [{ ...row }] : [] };
+        return { rows: row && row.status === 'active' && !row.opted_out_at ? [{ ...row }] : [] };
       }
       if (q.startsWith('SELECT recipient_id,status,consented_at,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
         const row = state.sessions.get(params[0]);
@@ -76,7 +81,7 @@ function makeFakeDb() {
         const [recipientId, threadId, recipientName, sourceGroupId, sourceGroupName, at] = params;
         const previous = state.sessions.get(recipientId);
         if (previous && previous.opted_out_at) return { rows: [] };
-        const row = { ...(previous || {}), recipient_id: recipientId, thread_id: threadId, recipient_name: recipientName, source_group_id: sourceGroupId, source_group_name: sourceGroupName, status: previous && previous.consented_at ? previous.status : 'awaiting_consent', updated_at: at };
+        const row = { ...(previous || {}), recipient_id: recipientId, thread_id: threadId, recipient_name: recipientName, source_group_id: sourceGroupId, source_group_name: sourceGroupName, status: previous && previous.status === 'opted_out' ? 'opted_out' : 'active', updated_at: at };
         state.sessions.set(recipientId, row);
         return { rows: [{ recipient_id: recipientId, status: row.status, consented_at: row.consented_at || null }] };
       }
