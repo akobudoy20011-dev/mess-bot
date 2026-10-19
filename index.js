@@ -1493,7 +1493,7 @@ function trafficSafetyStatus() {
   };
 }
 
-function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null) {
+function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null, shouldSend = null) {
   if (trafficShuttingDown) {
     trafficTotalRejected++;
 
@@ -1542,6 +1542,7 @@ function trafficQueueSend(api, message, threadID, callback, replyToMessageID = n
     threadID: String(threadID),
     callback,
     replyToMessageID: replyToMessageID || null,
+    shouldSend: typeof shouldSend === 'function' ? shouldSend : null,
     enqueuedAt: trafficNow(),
   });
 
@@ -1571,6 +1572,16 @@ async function trafficProcessQueue() {
     while (trafficSendQueue.length) {
       const job =
         trafficSendQueue[0];
+
+      if (job.shouldSend && !job.shouldSend()) {
+        trafficSendQueue.shift();
+        const cancelled = new Error('Pending Messenger send cancelled by recipient/session state.');
+        cancelled.code = 'ECLIPSE_SEND_CANCELLED';
+        if (typeof job.callback === 'function') {
+          try { job.callback(cancelled); } catch (error) { console.error('[TRAFFIC] Cancel callback failed:', error); }
+        }
+        continue;
+      }
 
       const decision =
         trafficCanSendNow(
@@ -2115,14 +2126,16 @@ function trafficSendMessage(
   message,
   threadID,
   callback,
-  replyToMessageID = null
+  replyToMessageID = null,
+  shouldSend = null
 ) {
   return trafficQueueSend(
     api,
     message,
     threadID,
     callback,
-    replyToMessageID
+    replyToMessageID,
+    shouldSend
   );
 }
 
