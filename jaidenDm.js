@@ -380,10 +380,10 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     if (!member) throw new Error('The selected member is not confirmed in that group.');
     const existing = await db.query("SELECT recipient_id,status,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [recipientId]);
     const previous = existing.rows[0];
-    if (previous && (previous.opted_out_at || previous.status === 'opted_out')) throw new Error('This recipient opted out. They must explicitly opt in again from their own DM; dashboard selection cannot override opt-out.');
+    if (previous && (previous.opted_out_at || previous.status === 'opted_out')) throw new Error('This recipient has an active opt-out. Dashboard selection cannot override it.');
     const saved = await db.query("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,recipient_name,source_group_id,source_group_name,status,updated_at) VALUES ($1,$2,$3,$4,$5,'active',$6) ON CONFLICT (recipient_id) DO UPDATE SET recipient_name=COALESCE(NULLIF(EXCLUDED.recipient_name,''),jaiden_dm_sessions.recipient_name),source_group_id=EXCLUDED.source_group_id,source_group_name=EXCLUDED.source_group_name,status=CASE WHEN jaiden_dm_sessions.status = 'opted_out' THEN 'opted_out' ELSE 'active' END,updated_at=EXCLUDED.updated_at WHERE jaiden_dm_sessions.opted_out_at IS NULL RETURNING recipient_id,status", [recipientId, recipientId, member.name, groupId, groupsName(groupId), now()]);
     if (!saved.rows[0]) throw new Error('Recipient selection was not saved because opt-out is active.');
-    return { ...saved.rows[0], recipient_name: member.name, source_group_id: groupId, source_group_name: groupsName(groupId), consent_required: false };
+    return { ...saved.rows[0], recipient_name: member.name, source_group_id: groupId, source_group_name: groupsName(groupId) };
   }
 
   function groupsName(groupId) {
