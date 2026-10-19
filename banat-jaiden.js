@@ -292,22 +292,22 @@ function renderBanatJaidenTemplate(template, targetName) {
 // repetitive even when the exact wording differs.
 function getTemplateFamily(template) {
   const text = String(template || "").trim().toLowerCase();
-  if (/^moka ka\\b/.test(text)) return "moka-object";
-  if (/^mukha kang\\b/.test(text)) return "mukha-comparison";
-  if (/^imagine being\\b/.test(text)) return "imagine-being";
-  if (/^kung usapan ay\\b/.test(text)) return "conditional-example";
-  if (/^sa dami ng sinabi\\b/.test(text)) return "conversation-recap";
-  if (/\\bmay award para sa\\b/.test(text)) return "award";
-  if (/\\bp ag ikaw ang\\b/.test(text) || /, pag ikaw ang /.test(text)) return "conditional-address";
-  if (/\\bparang\\b/.test(text) && /^(?:bro|teh|pre|beh|boss|lodi|idol|tol|mamser|grabe)/.test(text)) return "addressed-analogy";
-  if (/^jaiden\\b/.test(text)) return "jaiden-callout";
-  if (/\\?/.test(text)) return "question";
-  if (/^muka kang\\b/.test(text)) return "muka-comparison";
-  if (/^bro\\b|^teh\\b|^pre\\b|^beh\\b|^boss\\b|^lodi\\b|^idol\\b|^tol\\b|^mamser\\b|^grabe\\b/.test(text)) return "addressed-opener";
-  if (/^kung\\b/.test(text)) return "conditional";
-  if (/^may award\\b/.test(text)) return "award";
-  if (/^mukha\\b|^muka\\b/.test(text)) return "appearance-comparison";
-  if (/^moka\\b/.test(text)) return "moka";
+  if (/^moka ka\b/.test(text)) return "moka-object";
+  if (/^mukha kang\b/.test(text)) return "mukha-comparison";
+  if (/^imagine being\b/.test(text)) return "imagine-being";
+  if (/^kung usapan ay\b/.test(text)) return "conditional-example";
+  if (/^sa dami ng sinabi\b/.test(text)) return "conversation-recap";
+  if (/\bmay award para sa\b/.test(text)) return "award";
+  if (/\bpag ikaw ang\b/.test(text) || /, pag ikaw ang /.test(text)) return "conditional-address";
+  if (/\bparang\b/.test(text) && /^(?:bro|teh|pre|beh|boss|lodi|idol|tol|mamser|grabe)/.test(text)) return "addressed-analogy";
+  if (/^jaiden\b/.test(text)) return "jaiden-callout";
+  if (/\?/.test(text)) return "question";
+  if (/^muka kang\b/.test(text)) return "muka-comparison";
+  if (/^bro\b|^teh\b|^pre\b|^beh\b|^boss\b|^lodi\b|^idol\b|^tol\b|^mamser\b|^grabe\b/.test(text)) return "addressed-opener";
+  if (/^kung\b/.test(text)) return "conditional";
+  if (/^may award\b/.test(text)) return "award";
+  if (/^mukha\b|^muka\b/.test(text)) return "appearance-comparison";
+  if (/^moka\b/.test(text)) return "moka";
   return "other";
 }
 
