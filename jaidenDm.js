@@ -198,6 +198,12 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         event.message?.body ??
         event.message?.text ??
         event.message?.content ??
+        event.message?.message?.body ??
+        event.message?.message?.text ??
+        event.message?.data?.body ??
+        event.message?.data?.text ??
+        event.data?.body ??
+        event.data?.text ??
         ''
       ).trim();
       if (!recipientId || !threadId || !body) {
