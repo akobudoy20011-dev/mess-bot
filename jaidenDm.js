@@ -59,6 +59,8 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   const incomingChains = new Map();
   const scheduledTokens = new Map();
   const countingRecipients = new Set();
+  const diagnostics = { startedAt: now(), lastInboundAt: null, lastInboundOutcome: 'not_seen', lastInboundReason: null, lastSendAt: null, lastSendOutcome: 'not_seen', lastSendReason: null, inboundEvents: 0, rejectedEvents: 0, sendAttempts: 0, sendSuccesses: 0, sendFailures: 0, lastDiagnosticAt: null };
+  let diagnosticsTimer = null;
   const sessionToken = (session) => String(session && session.last_inbound_at || '') + ':' + String(session && session.last_inbound_message_id || '');
   const invalidateRecipient = (recipientId) => { const id = String(recipientId); suppressedRecipients.add(id); inboundTokens.set(id, 'cancelled:' + String(now())); };
 
@@ -106,6 +108,10 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   }
 
   function sendMessage(api, text, threadId, recipientId, token) {
+    diagnostics.sendAttempts += 1;
+    diagnostics.lastSendAt = now();
+    diagnostics.lastSendOutcome = 'queued';
+    diagnostics.lastSendReason = null;
     return new Promise((resolve, reject) => {
       if (!api || typeof sendViaTraffic !== 'function') {
         log.warn && log.warn('[JAIDEN-PM-DIAG] send_blocked', JSON.stringify({ reason: 'traffic_queue_unavailable', recipientPresent: Boolean(recipientId) }));
@@ -116,9 +122,15 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         if (settled) return;
         settled = true;
         if (error) {
-          log.warn && log.warn('[JAIDEN-PM-DIAG] send_callback_error', JSON.stringify({ recipientPresent: Boolean(recipientId), error: String(error.message || error).slice(0, 240) }));
+          diagnostics.sendFailures += 1;
+          diagnostics.lastSendOutcome = 'failed';
+          diagnostics.lastSendReason = String(error.message || error).slice(0, 240);
+          log.warn && log.warn('[JAIDEN-PM-DIAG] send_callback_error', JSON.stringify({ recipientPresent: Boolean(recipientId), error: diagnostics.lastSendReason }));
           reject(error);
         } else {
+          diagnostics.sendSuccesses += 1;
+          diagnostics.lastSendOutcome = 'sent_callback_confirmed';
+          diagnostics.lastSendReason = null;
           log.info && log.info('[JAIDEN-PM-DIAG] send_callback_success', JSON.stringify({ recipientPresent: Boolean(recipientId), messageIdPresent: Boolean(info && (info.messageID || info.messageId)) }));
           resolve(info || {});
         }
@@ -172,11 +184,19 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   async function processIncoming(api, event) {
     try {
       if (!event || !['message', 'message_reply'].includes(String(event.type || ''))) return false;
+      diagnostics.inboundEvents += 1;
+      diagnostics.lastInboundAt = now();
+      diagnostics.lastInboundOutcome = 'received';
+      diagnostics.lastInboundReason = null;
       const recipientId = cleanId(event.senderID);
       const threadId = cleanId(event.threadID);
       const body = String(event.body || '').trim();
       if (!recipientId || !threadId || !body || recipientId !== threadId) {
-        log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: !recipientId ? 'missing_sender' : !threadId ? 'missing_thread' : !body ? 'empty_body' : 'not_direct_message', eventType: String(event && event.type || '') }));
+        const reason = !recipientId ? 'missing_sender' : !threadId ? 'missing_thread' : !body ? 'empty_body' : 'not_direct_message';
+        diagnostics.rejectedEvents += 1;
+        diagnostics.lastInboundOutcome = 'rejected';
+        diagnostics.lastInboundReason = reason;
+        log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason, eventType: String(event && event.type || '') }));
         return false;
       }
       let ownId = '';
@@ -200,6 +220,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       let found = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [recipientId]);
       let session = found.rows[0];
       if (!session) {
+        diagnostics.lastInboundOutcome = 'rejected'; diagnostics.lastInboundReason = 'no_dashboard_recipient_session';
         log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: 'no_dashboard_recipient_session' }));
         return false;
       }
@@ -251,9 +272,12 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         return true;
       }
       log.info && log.info('[JAIDEN-PM-DIAG] reply_pipeline_started', JSON.stringify({ recipientPresent: true, status: nextStatus, triggerMatched, shouldResume }));
-      void sendForSession(activeSession).catch(error => log.warn && log.warn('[JAIDEN-PM-DIAG] reply_pipeline_failed', String(error && (error.message || error)).slice(0, 240)));
+      diagnostics.lastInboundOutcome = 'accepted_for_reply_pipeline';
+      void sendForSession(activeSession).catch(error => { diagnostics.lastSendOutcome = 'failed'; diagnostics.lastSendReason = String(error && (error.message || error)).slice(0, 240); log.warn && log.warn('[JAIDEN-PM-DIAG] reply_pipeline_failed', diagnostics.lastSendReason); });
       return true;
     } catch (error) {
+      diagnostics.lastInboundOutcome = 'handler_error';
+      diagnostics.lastInboundReason = String(error && (error.message || error)).slice(0, 240);
       log.warn && log.warn('[JAIDEN-DM] Incoming DM handler failed safely:', error && (error.message || error));
       return false;
     }
@@ -469,7 +493,34 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     return { recipient_id: id, removed: true };
   }
 
+  async function getDiagnostics() {
+    const checkedAt = now();
+    diagnostics.lastDiagnosticAt = checkedAt;
+    const checks = {};
+    let settings = null;
+    try { settings = await getSettings(); checks.database = { ok: true }; }
+    catch (error) { checks.database = { ok: false, reason: String(error && (error.message || error)).slice(0, 180) }; }
+    let api = null;
+    try { api = getApi(); checks.messenger = { ok: Boolean(api), connected: Boolean(api), reason: api ? null : 'Messenger API/listener is not ready' }; }
+    catch (error) { checks.messenger = { ok: false, connected: false, reason: String(error && (error.message || error)).slice(0, 180) }; }
+    checks.replyGenerator = { ok: typeof pickReply === 'function' };
+    checks.targetNameResolver = { ok: typeof resolveTargetName === 'function' };
+    checks.trafficSend = { ok: typeof sendViaTraffic === 'function' };
+    let sessionCounts = { active: 0, waiting: 0, paused: 0, opted_out: 0, total: 0 };
+    try {
+      const result = await db.query("SELECT status, COUNT(*)::int AS count FROM jaiden_dm_sessions GROUP BY status");
+      for (const row of result.rows || []) { const status = String(row.status || 'unknown'); const count = Number(row.count || 0); sessionCounts[status] = count; sessionCounts.total += count; }
+      checks.sessions = { ok: true, counts: sessionCounts };
+    } catch (error) { checks.sessions = { ok: false, reason: String(error && (error.message || error)).slice(0, 180) }; }
+    const failed = Object.entries(checks).filter(([, value]) => !value.ok).map(([name]) => name);
+    return { ok: failed.length === 0, status: failed.length ? 'degraded' : (settings && settings.enabled && settings.reply_style === 'jaiden' ? 'ready' : 'disabled'), checkedAt: new Date(checkedAt).toISOString(), uptimeMs: Math.max(0, checkedAt - diagnostics.startedAt), checks, settings: settings ? { enabled: settings.enabled, reply_style: settings.reply_style, triggerCount: settings.trigger_phrases.length } : null, activity: { ...diagnostics }, failedChecks: failed };
+  }
+
   function registerRoutes(app, auth) {
+    app.get('/api/dashboard/jaiden-dm/diagnostics', auth, async (_req, res) => {
+      try { const report = await getDiagnostics(); return res.status(report.ok ? 200 : 503).json(report); }
+      catch (error) { log.error && log.error('[JAIDEN-PM-DIAG] diagnostics_failed', String(error && (error.message || error)).slice(0, 240)); return res.status(503).json({ ok: false, status: 'error', error: 'JaidenPM diagnostics could not complete.' }); }
+    });
     app.get('/api/dashboard/jaiden-dm/settings', auth, async (_req, res) => {
       try { return res.json({ ok: true, settings: await getSettings() }); }
       catch (error) { log.error && log.error('[JAIDEN-DM] Settings read failed:', error && (error.message || error)); return res.status(503).json({ ok: false, error: 'Jaiden DM settings are unavailable.' }); }
@@ -521,7 +572,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     }
   }
 
-  return { initialize, registerRoutes, handleIncoming, getSettings, saveSettings, listGroups, listMembers, selectRecipient, listSessions, updateSessionAction, processSilence };
+  return { initialize, registerRoutes, handleIncoming, getSettings, getDiagnostics, saveSettings, listGroups, listMembers, selectRecipient, listSessions, updateSessionAction, processSilence };
 }
 
 module.exports = { DEFAULT_SETTINGS, normalizeSettings, normalizeText, isOptOut, matchesTrigger, createJaidenDmController };
