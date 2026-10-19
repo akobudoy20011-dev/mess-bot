@@ -56,6 +56,8 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   let scheduler = null;
   let featureEnabled = true;
   const suppressedRecipients = new Set();
+  const inboundTokens = new Map();
+  const sessionToken = (session) => String(session && session.last_inbound_at || '') + ':' + String(session && session.last_inbound_message_id || '');
 
   async function ensureSchema() {
     if (schemaPromise) return schemaPromise;
@@ -100,7 +102,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     return /^[0-9A-Za-z:_-]{1,128}$/.test(id) ? id : '';
   }
 
-  function sendMessage(api, text, threadId, recipientId) {
+  function sendMessage(api, text, threadId, recipientId, token) {
     return new Promise((resolve, reject) => {
       if (!api || typeof sendViaTraffic !== 'function') return reject(new Error('Messenger traffic send queue is unavailable.'));
       let settled = false;
@@ -109,7 +111,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         settled = true;
         if (error) reject(error); else resolve(info || {});
       };
-      try { sendViaTraffic(api, text, threadId, done, null, () => featureEnabled && !suppressedRecipients.has(String(recipientId))); }
+      try { sendViaTraffic(api, text, threadId, done, null, () => featureEnabled && !suppressedRecipients.has(String(recipientId)) && inboundTokens.get(String(recipientId)) === token); }
       catch (error) { done(error); }
     });
   }
@@ -130,7 +132,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     if (!current || String(current.thread_id) !== String(session.thread_id)) return false;
     const text = await makeReply(api, current);
     if (!text) return false;
-    await sendMessage(api, text, current.thread_id, current.recipient_id);
+    await sendMessage(api, text, current.thread_id, current.recipient_id, sessionToken(current));
     const nextCount = Number(current.consecutive_replies || 0) + 1;
     await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1, consecutive_replies=$2, status=CASE WHEN $3::boolean OR $2 >= $4 THEN 'waiting' ELSE 'active' END, updated_at=$1 WHERE recipient_id=$5 AND status='active' AND opted_out_at IS NULL",
       [now(), nextCount, followUp, settings.max_consecutive_banters, current.recipient_id]);
@@ -151,6 +153,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       await ensureSchema();
       const timestamp = Number(event.timestamp) > 0 ? Number(event.timestamp) : now();
       const messageId = String(event.messageID || event.messageId || '').slice(0, 200) || null;
+      inboundTokens.set(recipientId, String(timestamp) + ':' + String(messageId || ''));
 
       if (isOptOut(body)) {
         suppressedRecipients.add(recipientId);
@@ -196,21 +199,22 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     const settings = await getSettings();
     if (!settings.enabled || settings.reply_style !== 'jaiden') return;
     const cutoff = now() - settings.follow_up_interval_minutes * 60000;
-    const result = await db.query("SELECT recipient_id,thread_id,last_inbound_at FROM jaiden_dm_sessions WHERE status='active' AND consented_at IS NOT NULL AND opted_out_at IS NULL AND last_inbound_at IS NOT NULL AND last_inbound_at <= $1 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at ORDER BY last_inbound_at ASC LIMIT 20", [cutoff]);
+    const result = await db.query("SELECT recipient_id,thread_id,last_inbound_at,last_inbound_message_id FROM jaiden_dm_sessions WHERE status='active' AND consented_at IS NOT NULL AND opted_out_at IS NULL AND last_inbound_at IS NOT NULL AND last_inbound_at <= $1 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at ORDER BY last_inbound_at ASC LIMIT 20", [cutoff]);
     for (const row of result.rows) {
-      const claim = await db.query("UPDATE jaiden_dm_sessions SET status='paused',follow_up_sent_for_inbound_at=last_inbound_at,updated_at=$1 WHERE recipient_id=$2 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$3 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at RETURNING recipient_id,thread_id,recipient_name,consecutive_replies", [now(), row.recipient_id, row.last_inbound_at]);
-      if (!claim.rows[0] || settings.silence_behavior !== 'once') continue;
+      const claim = await db.query("UPDATE jaiden_dm_sessions SET status='waiting',follow_up_sent_for_inbound_at=last_inbound_at,updated_at=$1 WHERE recipient_id=$2 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$3 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at RETURNING recipient_id,thread_id,recipient_name,consecutive_replies", [now(), row.recipient_id, row.last_inbound_at]);
+      if (!claim.rows[0]) continue;
+      if (settings.silence_behavior !== 'once') { suppressedRecipients.add(String(row.recipient_id)); continue; }
       try {
         const api = getApi();
         if (!api) continue;
-        const currentResult = await db.query("SELECT recipient_id,thread_id,recipient_name,consented_at,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1", [row.recipient_id]);
+        const currentResult = await db.query("SELECT recipient_id,thread_id,recipient_name,consented_at,opted_out_at,last_inbound_at,last_inbound_message_id FROM jaiden_dm_sessions WHERE recipient_id=$1", [row.recipient_id]);
         const current = currentResult.rows[0];
         if (!current || current.opted_out_at || !current.consented_at) continue;
         const text = await makeReply(api, current);
         if (!text) continue;
-        await sendMessage(api, text, current.thread_id, current.recipient_id);
+        await sendMessage(api, text, current.thread_id, current.recipient_id, sessionToken(current));
         suppressedRecipients.add(String(row.recipient_id));
-        await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1,consecutive_replies=consecutive_replies+1,updated_at=$1 WHERE recipient_id=$2 AND status='paused' AND opted_out_at IS NULL", [now(), row.recipient_id]);
+        await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1,consecutive_replies=consecutive_replies+1,updated_at=$1 WHERE recipient_id=$2 AND status='waiting' AND opted_out_at IS NULL", [now(), row.recipient_id]);
       } catch (error) {
         log.warn && log.warn('[JAIDEN-DM] Follow-up failed and will not be retried automatically:', error && (error.message || error));
       }
@@ -270,8 +274,11 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     await ensureSchema();
     const settings = await getSettings();
     featureEnabled = settings.enabled && settings.reply_style === 'jaiden';
-    const paused = await db.query("SELECT recipient_id FROM jaiden_dm_sessions WHERE status <> 'active' OR opted_out_at IS NOT NULL");
-    for (const row of paused.rows) suppressedRecipients.add(String(row.recipient_id));
+    const existing = await db.query("SELECT recipient_id,status,opted_out_at,last_inbound_at,last_inbound_message_id FROM jaiden_dm_sessions");
+    for (const row of existing.rows) {
+      inboundTokens.set(String(row.recipient_id), String(row.last_inbound_at || '') + ':' + String(row.last_inbound_message_id || ''));
+      if (row.status !== 'active' || row.opted_out_at) suppressedRecipients.add(String(row.recipient_id));
+    }
     if (!scheduler) {
       scheduler = setInterval(() => { void processSilence().catch((error) => log.warn && log.warn('[JAIDEN-DM] Scheduler failed:', error && (error.message || error))); }, Math.max(5000, schedulerIntervalMs));
       if (typeof scheduler.unref === 'function') scheduler.unref();
