@@ -67,7 +67,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     schemaPromise = (async () => {
       await db.query("CREATE TABLE IF NOT EXISTS jaiden_dm_config (id INTEGER PRIMARY KEY CHECK (id = 1), enabled BOOLEAN NOT NULL DEFAULT TRUE, follow_up_interval_seconds INTEGER NOT NULL DEFAULT 120, max_consecutive_banters INTEGER NOT NULL DEFAULT 3, reply_style TEXT NOT NULL DEFAULT 'jaiden', silence_behavior TEXT NOT NULL DEFAULT 'once', trigger_phrases JSONB NOT NULL DEFAULT jsonb_build_array('hi','hello','hey'), updated_at BIGINT NOT NULL DEFAULT 0)");
       await db.query("CREATE TABLE IF NOT EXISTS jaiden_dm_sessions (recipient_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, recipient_name TEXT, status TEXT NOT NULL DEFAULT 'paused', consented_at BIGINT, opted_out_at BIGINT, last_inbound_at BIGINT, last_inbound_message_id TEXT, last_outbound_at BIGINT, consecutive_replies INTEGER NOT NULL DEFAULT 0, follow_up_sent_for_inbound_at BIGINT, updated_at BIGINT NOT NULL DEFAULT 0)");
-      await db.query("ALTER TABLE jaiden_dm_sessions ADD COLUMN IF NOT EXISTS recipient_name TEXT, ADD COLUMN IF NOT EXISTS consented_at BIGINT, ADD COLUMN IF NOT EXISTS opted_out_at BIGINT, ADD COLUMN IF NOT EXISTS last_inbound_at BIGINT, ADD COLUMN IF NOT EXISTS last_inbound_message_id TEXT, ADD COLUMN IF NOT EXISTS last_outbound_at BIGINT, ADD COLUMN IF NOT EXISTS consecutive_replies INTEGER NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS follow_up_sent_for_inbound_at BIGINT, ADD COLUMN IF NOT EXISTS updated_at BIGINT NOT NULL DEFAULT 0");
+      await db.query("ALTER TABLE jaiden_dm_sessions ADD COLUMN IF NOT EXISTS recipient_name TEXT, ADD COLUMN IF NOT EXISTS source_group_id TEXT, ADD COLUMN IF NOT EXISTS source_group_name TEXT, ADD COLUMN IF NOT EXISTS consented_at BIGINT, ADD COLUMN IF NOT EXISTS opted_out_at BIGINT, ADD COLUMN IF NOT EXISTS last_inbound_at BIGINT, ADD COLUMN IF NOT EXISTS last_inbound_message_id TEXT, ADD COLUMN IF NOT EXISTS last_outbound_at BIGINT, ADD COLUMN IF NOT EXISTS consecutive_replies INTEGER NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS follow_up_sent_for_inbound_at BIGINT, ADD COLUMN IF NOT EXISTS updated_at BIGINT NOT NULL DEFAULT 0");
       await db.query("INSERT INTO jaiden_dm_config (id, enabled, follow_up_interval_seconds, max_consecutive_banters, reply_style, silence_behavior, trigger_phrases, updated_at) VALUES (1, TRUE, 120, 3, 'jaiden', 'once', jsonb_build_array('hi','hello','hey'), $1) ON CONFLICT (id) DO NOTHING", [now()]);
     })().catch((error) => { schemaPromise = null; throw error; });
     return schemaPromise;
@@ -247,9 +247,126 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     }
   }
 
+  function callApi(api, method, args, timeoutMs = 10000) {
+    return new Promise((resolve, reject) => {
+      const fn = api && api[method];
+      if (typeof fn !== 'function') return reject(new Error('Messenger API method ' + method + ' is unavailable.'));
+      let settled = false;
+      const timer = setTimeout(() => finish(new Error(method + ' timed out.')), timeoutMs);
+      if (typeof timer.unref === 'function') timer.unref();
+      const finish = (error, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (error) reject(error); else resolve(value ?? null);
+      };
+      try {
+        const result = fn.call(api, ...args, (error, value) => finish(error, value));
+        if (result && typeof result.then === 'function') result.then(value => finish(null, value), error => finish(error));
+        else if (result !== undefined && fn.length <= args.length) finish(null, result);
+        else if (Array.isArray(result)) finish(null, result);
+      } catch (error) { finish(error); }
+    });
+  }
+
+  function rowId(row) {
+    if (typeof row === 'string' || typeof row === 'number') return cleanId(row);
+    return cleanId(row && (row.threadID || row.threadId || row.thread_id || row.id || row.userID || row.userId || row.uid));
+  }
+
+  function displayName(row) {
+    if (!row || typeof row !== 'object') return '';
+    const first = row.firstName || row.first_name || '';
+    const last = row.lastName || row.last_name || '';
+    return String(row.name || row.displayName || row.display_name || row.fullName || row.full_name || [first, last].filter(Boolean).join(' ') || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
+  }
+
+  function rowsFrom(source) {
+    if (Array.isArray(source)) return source;
+    if (source && typeof source === 'object') return Object.entries(source).map(([id, value]) => value && typeof value === 'object' ? { id, ...value } : { id, name: value });
+    return [];
+  }
+
+  async function listGroups() {
+    const api = getApi();
+    if (!api) throw new Error('Messenger is not connected.');
+    const rows = await callApi(api, 'getThreadList', [1000, null, []]);
+    if (!Array.isArray(rows)) throw new Error('Messenger did not return a group list.');
+    const ownId = cleanId(typeof api.getCurrentUserID === 'function' ? api.getCurrentUserID() : '');
+    return rows.map(row => {
+      const id = rowId(row);
+      const participants = row && (row.participantIDs || row.participantIds || row.participants || row.participantList || row.participant_list);
+      const participantCount = Number(row && (row.participant_count || row.participantCount || row.participant_count_hint)) || (Array.isArray(participants) ? participants.length : participants && typeof participants === 'object' ? Object.keys(participants).length : 0);
+      const type = String(row && (row.threadType || row.thread_type || row.type || '')).toLowerCase();
+      const isGroup = Boolean(row && (row.isGroup === true || row.is_group === true)) || type.includes('group') || participantCount > 2;
+      if (!id || id === ownId || !isGroup) return null;
+      const name = String(row && (row.name || row.threadName || row.thread_name || row.title) || 'Unnamed group').trim().slice(0, 160);
+      groupNameCache.set(id, name);
+      return { thread_id: id, name, participant_count: participantCount };
+    }).filter(Boolean).slice(0, 500);
+  }
+
+  async function listMembers(threadId) {
+    const groupId = cleanId(threadId);
+    if (!groupId) throw new Error('Select a valid group chat.');
+    const groups = await listGroups();
+    const group = groups.find(item => item.thread_id === groupId);
+    if (!group) throw new Error('The selected group was not found in the current Messenger thread list.');
+    const api = getApi();
+    let info = null;
+    try { info = await callApi(api, 'getThreadInfo', [groupId]); }
+    catch (error) { log.warn && log.warn('[JAIDEN-DM] Group member detail lookup failed:', error && (error.message || error)); }
+    const threadRow = (await callApi(api, 'getThreadList', [1000, null, []])).find(row => rowId(row) === groupId) || {};
+    const ids = new Map();
+    const addRows = source => {
+      for (const row of rowsFrom(source)) {
+        const id = rowId(row);
+        if (!id) continue;
+        const name = displayName(row) || (typeof row === 'string' ? '' : '');
+        ids.set(id, { user_id: id, name: name || (ids.get(id) && ids.get(id).name) || '' });
+      }
+    };
+    for (const source of [threadRow.participantIDs, threadRow.participantIds, threadRow.participants, threadRow.participantList, threadRow.participant_list, threadRow.userInfo,
+      info && info.participantIDs, info && info.participantIds, info && info.participants, info && info.participantList, info && info.participant_list, info && info.userInfo]) addRows(source);
+    const ownId = cleanId(typeof api.getCurrentUserID === 'function' ? api.getCurrentUserID() : '');
+    ids.delete(ownId);
+    const members = [];
+    for (const item of [...ids.values()].slice(0, 200)) {
+      let name = item.name;
+      try {
+        const resolved = await resolveTargetName(api, groupId, item.user_id, { savedName: name });
+        name = typeof resolved === 'string' ? resolved : resolved && resolved.name || name;
+      } catch (_) {}
+      members.push({ user_id: item.user_id, name: String(name || 'Unknown member').slice(0, 120) });
+    }
+    return members.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async function selectRecipient(input = {}) {
+    await ensureSchema();
+    const groupId = cleanId(input.thread_id || input.group_id);
+    const recipientId = cleanId(input.recipient_id || input.user_id);
+    if (!groupId || !recipientId) throw new Error('Select a group and a member first.');
+    const members = await listMembers(groupId);
+    const member = members.find(item => item.user_id === recipientId);
+    if (!member) throw new Error('The selected member is not confirmed in that group.');
+    const existing = await db.query("SELECT recipient_id,status,consented_at,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [recipientId]);
+    const previous = existing.rows[0];
+    if (previous && (previous.opted_out_at || previous.status === 'opted_out')) throw new Error('This recipient opted out. They must explicitly opt in again from their own DM; dashboard selection cannot override opt-out.');
+    const saved = await db.query("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,recipient_name,source_group_id,source_group_name,status,updated_at) VALUES ($1,$2,$3,$4,$5,'awaiting_consent',$6) ON CONFLICT (recipient_id) DO UPDATE SET recipient_name=COALESCE(NULLIF(EXCLUDED.recipient_name,''),jaiden_dm_sessions.recipient_name),source_group_id=EXCLUDED.source_group_id,source_group_name=EXCLUDED.source_group_name,status=CASE WHEN jaiden_dm_sessions.consented_at IS NULL THEN 'awaiting_consent' ELSE jaiden_dm_sessions.status END,updated_at=EXCLUDED.updated_at WHERE jaiden_dm_sessions.opted_out_at IS NULL RETURNING recipient_id,status,consented_at", [recipientId, recipientId, member.name, groupId, groupsName(groupId), now()]);
+    if (!saved.rows[0]) throw new Error('Recipient selection was not saved because opt-out is active.');
+    return { ...saved.rows[0], recipient_name: member.name, source_group_id: groupId, source_group_name: groupsName(groupId), consent_required: !saved.rows[0].consented_at };
+  }
+
+  function groupsName(groupId) {
+    return String(groupNameCache.get(groupId) || 'Selected group').slice(0, 160);
+  }
+
+  const groupNameCache = new Map();
+
   async function listSessions() {
     await ensureSchema();
-    const result = await db.query("SELECT recipient_id,thread_id,recipient_name,status,consented_at,opted_out_at,last_inbound_at,last_outbound_at,consecutive_replies,updated_at FROM jaiden_dm_sessions ORDER BY updated_at DESC LIMIT 100");
+    const result = await db.query("SELECT recipient_id,thread_id,recipient_name,source_group_id,source_group_name,status,consented_at,opted_out_at,last_inbound_at,last_outbound_at,consecutive_replies,updated_at FROM jaiden_dm_sessions ORDER BY updated_at DESC LIMIT 100");
     return result.rows;
   }
 
@@ -284,6 +401,18 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       try { return res.json({ ok: true, settings: await saveSettings(req.body || {}) }); }
       catch (error) { return res.status(400).json({ ok: false, error: error && error.message || 'Invalid Jaiden DM settings.' }); }
     });
+    app.get('/api/dashboard/jaiden-dm/groups', auth, async (_req, res) => {
+      try { return res.json({ ok: true, groups: await listGroups() }); }
+      catch (error) { log.warn && log.warn('[JAIDEN-DM] Group list failed:', error && (error.message || error)); return res.status(503).json({ ok: false, error: error && error.message || 'Messenger groups are unavailable.' }); }
+    });
+    app.get('/api/dashboard/jaiden-dm/groups/:threadId/members', auth, async (req, res) => {
+      try { return res.json({ ok: true, members: await listMembers(req.params.threadId) }); }
+      catch (error) { return res.status(400).json({ ok: false, error: error && error.message || 'Group members are unavailable.' }); }
+    });
+    app.post('/api/dashboard/jaiden-dm/recipients/select', auth, async (req, res) => {
+      try { return res.json({ ok: true, recipient: await selectRecipient(req.body || {}) }); }
+      catch (error) { return res.status(400).json({ ok: false, error: error && error.message || 'Could not select recipient.' }); }
+    });
     app.get('/api/dashboard/jaiden-dm/sessions', auth, async (_req, res) => {
       try { return res.json({ ok: true, sessions: await listSessions() }); }
       catch (error) { log.error && log.error('[JAIDEN-DM] Session list failed:', error && (error.message || error)); return res.status(503).json({ ok: false, error: 'Jaiden DM sessions are unavailable.' }); }
@@ -311,7 +440,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     }
   }
 
-  return { initialize, registerRoutes, handleIncoming, getSettings, saveSettings, listSessions, updateSessionAction, processSilence };
+  return { initialize, registerRoutes, handleIncoming, getSettings, saveSettings, listGroups, listMembers, selectRecipient, listSessions, updateSessionAction, processSilence };
 }
 
 module.exports = { DEFAULT_SETTINGS, normalizeSettings, normalizeText, isOptIn, isOptOut, matchesTrigger, createJaidenDmController };
