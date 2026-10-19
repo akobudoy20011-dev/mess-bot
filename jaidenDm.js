@@ -242,9 +242,13 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       suppressedRecipients.delete(id);
       try {
         await sendMessage(api, 'Wag ka D.O., bibilang na ako.', session.thread_id, id, token);
+        // Start counting immediately after the reminder, without requiring a separate command.
+        // Keep the full count in one message to avoid a 100-message barrage.
+        const numbers = Array.from({ length: 100 }, (_, i) => String(i + 1)).join(', ');
+        await sendMessage(api, numbers, session.thread_id, id, token);
         await db.query("UPDATE jaiden_dm_sessions SET status='waiting',last_outbound_at=$1,updated_at=$1 WHERE recipient_id=$2 AND status IN ('active','waiting') AND opted_out_at IS NULL AND last_inbound_at IS NOT DISTINCT FROM $3", [now(), id, session.last_inbound_at]);
       } catch (error) {
-        log.warn && log.warn('[JAIDEN-DM] Silence follow-up failed safely:', error && (error.message || error));
+        log.warn && log.warn('[JAIDEN-DM] Silence follow-up/count failed safely:', error && (error.message || error));
       } finally {
         invalidateRecipient(id);
       }
