@@ -162,7 +162,8 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       try { ownId = cleanId(api && typeof api.getCurrentUserID === 'function' ? api.getCurrentUserID() : ''); } catch (_) {}
       if (ownId && recipientId === ownId) return false;
       await ensureSchema();
-      const timestamp = Number(event.timestamp) > 0 ? Number(event.timestamp) : now();
+      const rawTimestamp = Number(event.timestamp || event.timestampMS || event.timestamp_ms);
+      const timestamp = rawTimestamp > 0 ? (rawTimestamp < 1e12 ? rawTimestamp * 1000 : rawTimestamp) : now();
       const messageId = String(event.messageID || event.messageId || '').slice(0, 200) || null;
       inboundTokens.set(recipientId, String(timestamp) + ':' + String(messageId || ''));
 
