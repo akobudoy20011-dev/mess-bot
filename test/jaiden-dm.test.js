@@ -80,7 +80,7 @@ function makeFakeDb() {
         state.sessions.set(recipientId, row);
         return { rows: [{ recipient_id: recipientId, status: row.status, consented_at: row.consented_at || null }] };
       }
-      if (q.startsWith('SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
+      if (q.startsWith("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,recipient_name,status,opted_out_at,updated_at)")) { const [id, threadId, _name, status, _optOut, at] = params; if (!state.sessions.has(id)) state.sessions.set(id, { recipient_id: id, thread_id: threadId, status, opted_out_at: null, updated_at: at, consecutive_replies: 0 }); return { rows: [], rowCount: 1 }; }\n      if (q.startsWith('SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
         const row = state.sessions.get(params[0]);
         return { rows: row ? [{ ...row }] : [] };
       }
@@ -133,7 +133,7 @@ function makeController(db, queued) {
   });
 }
 
-test('DMs do not send before recipient opt-in; configured trigger starts the conversation', async () => {
+test('ordinary DMs do not create targets; explicit activation starts a DM session', async () => {
   const db = makeFakeDb();
   const queued = [];
   const controller = makeController(db, queued);
@@ -152,7 +152,7 @@ test('DMs do not send before recipient opt-in; configured trigger starts the con
   assert.equal(queued[1].shouldSend(), true);
 });
 
-test('recipient picker only stages a verified group member and never sends before opt-in', async () => {
+test('recipient picker activates only a verified group member', async () => {
   const db = makeFakeDb();
   const queued = [];
   const group = {
@@ -186,9 +186,9 @@ test('recipient picker only stages a verified group member and never sends befor
   assert.deepEqual(members.map(row => [row.user_id, row.name]), [['member-1', 'Alice Member'], ['member-2', 'Bob Member']]);
   await assert.rejects(controller.selectRecipient({ thread_id: 'group-1', recipient_id: 'not-a-member' }), /not confirmed/i);
   const selected = await controller.selectRecipient({ thread_id: 'group-1', recipient_id: 'member-1' });
-  assert.equal(selected.status, 'awaiting_consent');
-  assert.equal(selected.consent_required, true);
-  assert.equal(db.state.sessions.get('member-1').consented_at, undefined);
+  assert.equal(selected.status, 'active');
+  assert.equal(selected.consent_required, false);
+  assert.equal(db.state.sessions.get('member-1').status, 'active');
   assert.equal(queued.length, 0);
 });
 
