@@ -157,12 +157,12 @@ test('accepts a private message keyed to the bot account but rejects group threa
   const queued = [];
   const controller = makeController(db, queued);
   const privateEvent = { type: 'message', threadID: 'bot-account', senderID: '12345', body: 'hi', timestamp: 1000, messageID: 'private-1' };
-  assert.equal(await controller.handleIncoming(null, privateEvent), true);
+  assert.equal(await controller.handleIncoming({ getCurrentUserID: () => 'bot-account' }, privateEvent), true);
   await waitFor(() => queued.length === 1);
   assert.equal(queued[0].threadId, '12345');
 
   const groupEvent = { type: 'message', threadID: 'group-999', senderID: '12345', body: 'hi', timestamp: 2000, messageID: 'group-1' };
-  assert.equal(await controller.handleIncoming(null, groupEvent), false);
+  assert.equal(await controller.handleIncoming({ getCurrentUserID: () => 'bot-account' }, groupEvent), false);
   assert.equal(queued.length, 1);
 });
 
