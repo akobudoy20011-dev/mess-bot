@@ -319,14 +319,21 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     const api = getApi();
     if (!api || typeof api.getThreadList !== 'function') return [];
     try {
-      const list = await callApi(api, 'getThreadList', [50, null, ['ROOM', 'GROUP']]);
+      // ws3-fca getThreadList's third argument is a folder filter (INBOX,
+      // ARCHIVED, PENDING, OTHER), not a ROOM/GROUP type filter. Passing ROOM/GROUP
+      // causes ws3-fca 2.x to throw "utils.CustomError is not a constructor".
+      const list = await callApi(api, 'getThreadList', [50, null, ['INBOX']]);
       const groups = [];
       for (const row of (list || [])) {
         const threadId = rowId(row);
         if (!threadId) continue;
+        const participantSource = row.participantIDs || row.participantIds || row.participants || row.participantList || [];
+        const participantCount = Array.isArray(participantSource) ? participantSource.length : Object.keys(participantSource || {}).length;
+        const isGroup = row.isGroup === true || row.threadType === 'GROUP' || row.threadType === 'ROOM' || participantCount > 2;
+        if (!isGroup) continue;
         const name = String(row.name || row.threadName || row.thread_name || 'Group').slice(0, 160);
         groupNameCache.set(threadId, name);
-        groups.push({ thread_id: threadId, name });
+        groups.push({ thread_id: threadId, name, participant_count: participantCount });
       }
       return groups;
     } catch (error) {
