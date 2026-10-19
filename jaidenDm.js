@@ -406,6 +406,20 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     return { recipient_id: id, status };
   }
 
+  async function removeRecipient(recipientId) {
+    await ensureSchema();
+    const id = cleanId(recipientId);
+    if (!id) throw new Error('Invalid recipient ID.');
+    const result = await db.query(
+      "DELETE FROM jaiden_dm_sessions WHERE recipient_id=$1 AND opted_out_at IS NULL AND status <> 'opted_out' RETURNING recipient_id",
+      [id]
+    );
+    if (!result.rows[0]) throw new Error('Recipient could not be removed. It may not exist or may have an active opt-out record.');
+    invalidateRecipient(id);
+    suppressedRecipients.delete(id);
+    return { recipient_id: id, removed: true };
+  }
+
   function registerRoutes(app, auth) {
     app.get('/api/dashboard/jaiden-dm/settings', auth, async (_req, res) => {
       try { return res.json({ ok: true, settings: await getSettings() }); }
@@ -422,6 +436,10 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     app.get('/api/dashboard/jaiden-dm/groups/:threadId/members', auth, async (req, res) => {
       try { return res.json({ ok: true, members: await listMembers(req.params.threadId) }); }
       catch (error) { return res.status(400).json({ ok: false, error: error && error.message || 'Group members are unavailable.' }); }
+    });
+    app.delete('/api/dashboard/jaiden-dm/recipients/:recipientId', auth, async (req, res) => {
+      try { return res.json({ ok: true, recipient: await removeRecipient(req.params.recipientId) }); }
+      catch (error) { return res.status(400).json({ ok: false, error: error && error.message || 'Could not remove recipient.' }); }
     });
     app.post('/api/dashboard/jaiden-dm/recipients/select', auth, async (req, res) => {
       try { return res.json({ ok: true, recipient: await selectRecipient(req.body || {}) }); }
