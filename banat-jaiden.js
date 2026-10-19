@@ -300,7 +300,7 @@ function getTemplateFamily(template) {
   if (/\bmay award para sa\b/.test(text)) return "award";
   if (/\bpag ikaw ang\b/.test(text) || /, pag ikaw ang /.test(text)) return "conditional-address";
   if (/\bparang\b/.test(text) && /^(?:bro|teh|pre|beh|boss|lodi|idol|tol|mamser|grabe)/.test(text)) return "addressed-analogy";
-  if (/^jaiden\b/.test(text)) return "jaiden-callout";
+  if (/^jaiden\b|^target\b/.test(text)) return "jaiden-callout";
   if (/\?/.test(text)) return "question";
   if (/^muka kang\b/.test(text)) return "muka-comparison";
   if (/^bro\b|^teh\b|^pre\b|^beh\b|^boss\b|^lodi\b|^idol\b|^tol\b|^mamser\b|^grabe\b/.test(text)) return "addressed-opener";
