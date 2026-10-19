@@ -49,9 +49,9 @@ function matchesTrigger(text, phrases) {
   }));
 }
 
-function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, log = console, schedulerIntervalMs = 15000, now = Date.now } = {}) {
+function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, sendViaTraffic, log = console, schedulerIntervalMs = 15000, now = Date.now } = {}) {
   if (!db || typeof db.query !== 'function') throw new TypeError('Jaiden DM requires db.query.');
-  if (typeof getApi !== 'function' || typeof resolveTargetName !== 'function' || typeof pickReply !== 'function') throw new TypeError('Jaiden DM requires API, name resolver, and reply selector adapters.');
+  if (typeof getApi !== 'function' || typeof resolveTargetName !== 'function' || typeof pickReply !== 'function' || typeof sendViaTraffic !== 'function') throw new TypeError('Jaiden DM requires API, name resolver, reply selector, and traffic-governed send adapters.');
   let schemaPromise = null;
   let scheduler = null;
 
@@ -97,17 +97,15 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, lo
 
   function sendMessage(api, text, threadId) {
     return new Promise((resolve, reject) => {
-      if (!api || typeof api.sendMessage !== 'function') return reject(new Error('Messenger is not connected.'));
+      if (!api || typeof sendViaTraffic !== 'function') return reject(new Error('Messenger traffic send queue is unavailable.'));
       let settled = false;
       const done = (error, info) => {
         if (settled) return;
         settled = true;
         if (error) reject(error); else resolve(info || {});
       };
-      try {
-        const result = api.sendMessage(text, threadId, done);
-        if (result && typeof result.then === 'function') result.then((value) => done(null, value)).catch(done);
-      } catch (error) { done(error); }
+      try { sendViaTraffic(api, text, threadId, done); }
+      catch (error) { done(error); }
     });
   }
 

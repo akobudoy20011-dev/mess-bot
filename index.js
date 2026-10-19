@@ -3611,6 +3611,7 @@ const jaidenDm = createJaidenDmController({
   getApi: () => activeMessengerApi && activeListenerGeneration > 0 ? activeMessengerApi : null,
   resolveTargetName,
   pickReply: pickBanatJaidenReply,
+  sendViaTraffic: trafficSendMessage,
   log: console,
 });
 jaidenDm.registerRoutes(app, requireDashboardAccess);
