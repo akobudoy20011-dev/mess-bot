@@ -227,28 +227,11 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   async function processSilence() {
     const settings = await getSettings();
     if (!settings.enabled || settings.reply_style !== 'jaiden') return;
-    const cutoff = now() - settings.follow_up_interval_minutes * 60000;
-    const result = await db.query("SELECT recipient_id,thread_id,last_inbound_at,last_inbound_message_id FROM jaiden_dm_sessions WHERE status='active' AND consented_at IS NOT NULL AND opted_out_at IS NULL AND last_inbound_at IS NOT NULL AND last_inbound_at <= $1 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at ORDER BY last_inbound_at ASC LIMIT 20", [cutoff]);
-    for (const row of result.rows) {
-      const claim = await db.query("UPDATE jaiden_dm_sessions SET status='waiting',follow_up_sent_for_inbound_at=last_inbound_at,updated_at=$1 WHERE recipient_id=$2 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$3 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at RETURNING recipient_id,thread_id,recipient_name,consecutive_replies", [now(), row.recipient_id, row.last_inbound_at]);
-      if (!claim.rows[0]) continue;
-      if (settings.silence_behavior !== 'once') { invalidateRecipient(row.recipient_id); continue; }
-      try {
-        const api = getApi();
-        if (!api) continue;
-        const currentResult = await db.query("SELECT recipient_id,thread_id,recipient_name,consented_at,opted_out_at,status,last_inbound_at,last_inbound_message_id FROM jaiden_dm_sessions WHERE recipient_id=$1", [row.recipient_id]);
-        const current = currentResult.rows[0];
-        if (!current || current.opted_out_at || !current.consented_at || current.status !== 'waiting' || Number(current.last_inbound_at) !== Number(row.last_inbound_at)) continue;
-        const text = await makeReply(api, current);
-        if (!text) continue;
-        const expectedToken = String(row.last_inbound_at || '') + ':' + String(row.last_inbound_message_id || '');
-        await sendMessage(api, text, current.thread_id, current.recipient_id, expectedToken);
-        invalidateRecipient(row.recipient_id);
-        await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1,consecutive_replies=consecutive_replies+1,updated_at=$1 WHERE recipient_id=$2 AND status='waiting' AND opted_out_at IS NULL", [now(), row.recipient_id]);
-      } catch (error) {
-        log.warn && log.warn('[JAIDEN-DM] Follow-up failed and will not be retried automatically:', error && (error.message || error));
-      }
-    }
+    // End a selected recipient's session after ten minutes without a reply.
+    // Never send a follow-up just because the recipient is silent.
+    const cutoff = now() - 10 * 60 * 1000;
+    const expired = await db.query("UPDATE jaiden_dm_sessions SET status='expired',updated_at=$1 WHERE status IN ('active','waiting') AND consented_at IS NOT NULL AND opted_out_at IS NULL AND COALESCE(last_inbound_at,last_outbound_at,updated_at) <= $2 RETURNING recipient_id", [now(), cutoff]);
+    for (const row of expired.rows) invalidateRecipient(row.recipient_id);
   }
 
   function callApi(api, method, args, timeoutMs = 10000) {
