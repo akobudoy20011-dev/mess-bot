@@ -1,6 +1,6 @@
 "use strict";
 
-const { pickFromBag, clearPool } = require("./banat-randomizer");
+const { pickFromBag, clearPool, normalizePool } = require("./banat-randomizer");
 const { readSection, writeSection } = require("./banat-state-store");
 const { renderTargetReply } = require("./targetName");
 
@@ -280,7 +280,7 @@ function generateExtraBanatLines() {
   return lines;
 }
 
-const TEMPLATES = [...BASE_TEMPLATES, ...generateExtraBanatLines()];
+const TEMPLATES = normalizePool([...BASE_TEMPLATES, ...generateExtraBanatLines()]);
 
 // Stable within this ordered catalog: IDs are internal keys, never sent to chat.
 // Keep the catalog order intact when possible so existing IDs remain meaningful.
