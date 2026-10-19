@@ -1,0 +1,283 @@
+'use strict';
+
+const DEFAULT_SETTINGS = Object.freeze({
+  enabled: true,
+  follow_up_interval_minutes: 2,
+  max_consecutive_banters: 3,
+  reply_style: 'jaiden',
+  silence_behavior: 'once',
+  trigger_phrases: ['hi', 'hello', 'hey'],
+});
+
+function normalizeSettings(input = {}, current = DEFAULT_SETTINGS) {
+  const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const interval = Number(source.follow_up_interval_minutes ?? current.follow_up_interval_minutes);
+  const maximum = Number(source.max_consecutive_banters ?? current.max_consecutive_banters);
+  const style = String(source.reply_style ?? current.reply_style);
+  const silence = String(source.silence_behavior ?? current.silence_behavior);
+  const rawPhrases = source.trigger_phrases ?? current.trigger_phrases;
+  if (!Number.isInteger(interval) || interval < 1 || interval > 1440) throw new Error('Follow-up interval must be an integer from 1 to 1440 minutes.');
+  if (!Number.isInteger(maximum) || maximum < 1 || maximum > 10) throw new Error('Maximum consecutive banters must be an integer from 1 to 10.');
+  if (!['jaiden', 'off'].includes(style)) throw new Error('Reply style must be jaiden or off.');
+  if (!['once', 'pause'].includes(silence)) throw new Error('Silence behavior must be once or pause.');
+  if (!Array.isArray(rawPhrases)) throw new Error('Trigger phrases must be a list.');
+  const seen = new Set();
+  const phrases = [];
+  for (const value of rawPhrases.slice(0, 20)) {
+    const phrase = String(value || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const key = phrase.toLocaleLowerCase();
+    if (phrase && !seen.has(key)) { seen.add(key); phrases.push(phrase); }
+  }
+  return {
+    enabled: typeof source.enabled === 'boolean' ? source.enabled : Boolean(current.enabled),
+    follow_up_interval_minutes: interval,
+    max_consecutive_banters: maximum,
+    reply_style: style,
+    silence_behavior: silence,
+    trigger_phrases: phrases,
+  };
+}
+
+function normalizeText(value) { return String(value || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase(); }
+function isOptIn(text) { return /^(?:jaiden dm on|start jaiden dm|i agree to jaiden dm banat)$/i.test(normalizeText(text)); }
+function isOptOut(text) { return /^(?:stop|stop messaging me|don't message me|dont message me|no more messages|unsubscribe|jaiden dm off)$/i.test(normalizeText(text)); }
+function matchesTrigger(text, phrases) {
+  const normalized = normalizeText(text);
+  return Boolean(normalized && Array.isArray(phrases) && phrases.some((p) => {
+    const trigger = normalizeText(p);
+    return trigger && (normalized === trigger || normalized.startsWith(trigger + ' '));
+  }));
+}
+
+function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, log = console, schedulerIntervalMs = 15000, now = Date.now } = {}) {
+  if (!db || typeof db.query !== 'function') throw new TypeError('Jaiden DM requires db.query.');
+  if (typeof getApi !== 'function' || typeof resolveTargetName !== 'function' || typeof pickReply !== 'function') throw new TypeError('Jaiden DM requires API, name resolver, and reply selector adapters.');
+  let schemaPromise = null;
+  let scheduler = null;
+
+  async function ensureSchema() {
+    if (schemaPromise) return schemaPromise;
+    const sql = "CREATE TABLE IF NOT EXISTS jaiden_dm_config (" +
+      "id INTEGER PRIMARY KEY CHECK (id = 1), enabled BOOLEAN NOT NULL DEFAULT TRUE, " +
+      "follow_up_interval_seconds INTEGER NOT NULL DEFAULT 120, max_consecutive_banters INTEGER NOT NULL DEFAULT 3, " +
+      "reply_style TEXT NOT NULL DEFAULT 'jaiden', silence_behavior TEXT NOT NULL DEFAULT 'once', " +
+      "trigger_phrases JSONB NOT NULL DEFAULT '[\\"hi\\",\\"hello\\",\\"hey\\"]'::jsonb, updated_at BIGINT NOT NULL DEFAULT 0);" +
+      "CREATE TABLE IF NOT EXISTS jaiden_dm_sessions (" +
+      "recipient_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, recipient_name TEXT, status TEXT NOT NULL DEFAULT 'paused', " +
+      "consented_at BIGINT, opted_out_at BIGINT, last_inbound_at BIGINT, last_inbound_message_id TEXT, last_outbound_at BIGINT, " +
+      "consecutive_replies INTEGER NOT NULL DEFAULT 0, follow_up_sent_for_inbound_at BIGINT, updated_at BIGINT NOT NULL DEFAULT 0);" +
+      "ALTER TABLE jaiden_dm_sessions ADD COLUMN IF NOT EXISTS recipient_name TEXT, ADD COLUMN IF NOT EXISTS consented_at BIGINT, " +
+      "ADD COLUMN IF NOT EXISTS opted_out_at BIGINT, ADD COLUMN IF NOT EXISTS last_inbound_at BIGINT, " +
+      "ADD COLUMN IF NOT EXISTS last_inbound_message_id TEXT, ADD COLUMN IF NOT EXISTS last_outbound_at BIGINT, " +
+      "ADD COLUMN IF NOT EXISTS consecutive_replies INTEGER NOT NULL DEFAULT 0, " +
+      "ADD COLUMN IF NOT EXISTS follow_up_sent_for_inbound_at BIGINT, ADD COLUMN IF NOT EXISTS updated_at BIGINT NOT NULL DEFAULT 0;" +
+      "INSERT INTO jaiden_dm_config (id, enabled, follow_up_interval_seconds, max_consecutive_banters, reply_style, silence_behavior, trigger_phrases, updated_at) " +
+      "VALUES (1, TRUE, 120, 3, 'jaiden', 'once', '[\\"hi\\",\\"hello\\",\\"hey\\"]'::jsonb, $1) ON CONFLICT (id) DO NOTHING";
+    schemaPromise = db.query(sql, [now()]).catch((error) => { schemaPromise = null; throw error; });
+    return schemaPromise;
+  }
+
+  async function getSettings() {
+    await ensureSchema();
+    const result = await db.query("SELECT enabled, follow_up_interval_seconds, max_consecutive_banters, reply_style, silence_behavior, trigger_phrases FROM jaiden_dm_config WHERE id = 1");
+    const row = result.rows[0] || {};
+    return normalizeSettings({
+      enabled: row.enabled,
+      follow_up_interval_minutes: Number(row.follow_up_interval_seconds || 120) / 60,
+      max_consecutive_banters: row.max_consecutive_banters,
+      reply_style: row.reply_style,
+      silence_behavior: row.silence_behavior,
+      trigger_phrases: row.trigger_phrases,
+    });
+  }
+
+  async function saveSettings(input) {
+    const settings = normalizeSettings(input, await getSettings());
+    await db.query("UPDATE jaiden_dm_config SET enabled=$1, follow_up_interval_seconds=$2, max_consecutive_banters=$3, reply_style=$4, silence_behavior=$5, trigger_phrases=$6::jsonb, updated_at=$7 WHERE id=1",
+      [settings.enabled, settings.follow_up_interval_minutes * 60, settings.max_consecutive_banters, settings.reply_style, settings.silence_behavior, JSON.stringify(settings.trigger_phrases), now()]);
+    if (!settings.enabled || settings.reply_style === 'off') {
+      await db.query("UPDATE jaiden_dm_sessions SET status='paused', updated_at=$1 WHERE status='active' AND opted_out_at IS NULL", [now()]);
+    }
+    return settings;
+  }
+
+  function cleanId(value) {
+    const id = String(value || '').trim();
+    return /^[0-9A-Za-z:_-]{1,128}$/.test(id) ? id : '';
+  }
+
+  function sendMessage(api, text, threadId) {
+    return new Promise((resolve, reject) => {
+      if (!api || typeof api.sendMessage !== 'function') return reject(new Error('Messenger is not connected.'));
+      let settled = false;
+      const done = (error, info) => {
+        if (settled) return;
+        settled = true;
+        if (error) reject(error); else resolve(info || {});
+      };
+      try {
+        const result = api.sendMessage(text, threadId, done);
+        if (result && typeof result.then === 'function') result.then((value) => done(null, value)).catch(done);
+      } catch (error) { done(error); }
+    });
+  }
+
+  async function makeReply(api, session) {
+    const resolved = await resolveTargetName(api, session.thread_id, session.recipient_id, { savedName: session.recipient_name });
+    const name = typeof resolved === 'string' ? resolved : resolved && resolved.name;
+    return pickReply(session.thread_id, name || 'you');
+  }
+
+  async function sendForSession(session, followUp = false) {
+    const settings = await getSettings();
+    if (!settings.enabled || settings.reply_style !== 'jaiden') return false;
+    const api = getApi();
+    if (!api) return false;
+    const result = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 AND status='active' AND consented_at IS NOT NULL AND opted_out_at IS NULL", [session.recipient_id]);
+    const current = result.rows[0];
+    if (!current || String(current.thread_id) !== String(session.thread_id)) return false;
+    const text = await makeReply(api, current);
+    if (!text) return false;
+    await sendMessage(api, text, current.thread_id);
+    const nextCount = Number(current.consecutive_replies || 0) + 1;
+    await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1, consecutive_replies=$2, status=CASE WHEN $3::boolean OR $2 >= $4 THEN 'waiting' ELSE 'active' END, updated_at=$1 WHERE recipient_id=$5 AND status='active' AND opted_out_at IS NULL",
+      [now(), nextCount, followUp, settings.max_consecutive_banters, current.recipient_id]);
+    return true;
+  }
+
+  async function handleIncoming(api, event) {
+    try {
+      if (!event || !['message', 'message_reply'].includes(String(event.type || ''))) return false;
+      const recipientId = cleanId(event.senderID);
+      const threadId = cleanId(event.threadID);
+      const body = String(event.body || '').trim();
+      if (!recipientId || !threadId || !body || recipientId !== threadId) return false;
+      let ownId = '';
+      try { ownId = cleanId(api && typeof api.getCurrentUserID === 'function' ? api.getCurrentUserID() : ''); } catch (_) {}
+      if (ownId && recipientId === ownId) return false;
+      await ensureSchema();
+      const timestamp = Number(event.timestamp) > 0 ? Number(event.timestamp) : now();
+      const messageId = String(event.messageID || event.messageId || '').slice(0, 200) || null;
+
+      if (isOptOut(body)) {
+        await db.query("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,status,opted_out_at,consented_at,updated_at) VALUES ($1,$2,'opted_out',$3,NULL,$3) ON CONFLICT (recipient_id) DO UPDATE SET thread_id=EXCLUDED.thread_id,status='opted_out',opted_out_at=EXCLUDED.opted_out_at,follow_up_sent_for_inbound_at=EXCLUDED.opted_out_at,updated_at=EXCLUDED.updated_at",
+          [recipientId, threadId, now()]);
+        return true;
+      }
+
+      if (isOptIn(body)) {
+        const settings = await getSettings();
+        await db.query("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,status,consented_at,opted_out_at,last_inbound_at,last_inbound_message_id,consecutive_replies,follow_up_sent_for_inbound_at,updated_at) VALUES ($1,$2,$3,$4,NULL,$5,$6,0,NULL,$4) ON CONFLICT (recipient_id) DO UPDATE SET thread_id=EXCLUDED.thread_id,status=CASE WHEN jaiden_dm_sessions.opted_out_at IS NULL THEN EXCLUDED.status ELSE 'opted_out' END,consented_at=CASE WHEN jaiden_dm_sessions.opted_out_at IS NULL THEN EXCLUDED.consented_at ELSE jaiden_dm_sessions.consented_at END,last_inbound_at=EXCLUDED.last_inbound_at,last_inbound_message_id=EXCLUDED.last_inbound_message_id,consecutive_replies=0,follow_up_sent_for_inbound_at=NULL,updated_at=EXCLUDED.updated_at",
+          [recipientId, threadId, settings.enabled ? 'active' : 'paused', now(), timestamp, messageId]);
+        return true;
+      }
+
+      const found = await db.query("SELECT * FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [recipientId]);
+      const session = found.rows[0];
+      if (!session || session.opted_out_at || !session.consented_at || String(session.thread_id) !== threadId) return false;
+      const settings = await getSettings();
+      if (!settings.enabled || settings.reply_style !== 'jaiden') return true;
+      const status = String(session.status || 'paused');
+      const shouldResume = status === 'waiting' && matchesTrigger(body, settings.trigger_phrases);
+      const nextStatus = shouldResume ? 'active' : status;
+      const count = shouldResume ? 0 : Number(session.consecutive_replies || 0);
+      await db.query("UPDATE jaiden_dm_sessions SET last_inbound_at=$1,last_inbound_message_id=$2,follow_up_sent_for_inbound_at=NULL,status=$3,consecutive_replies=$4,updated_at=$1 WHERE recipient_id=$5 AND opted_out_at IS NULL",
+        [timestamp, messageId, nextStatus, count, recipientId]);
+      if (status === 'paused' || (status === 'waiting' && !shouldResume)) return true;
+      if (count >= settings.max_consecutive_banters && !shouldResume) {
+        await db.query("UPDATE jaiden_dm_sessions SET status='waiting',updated_at=$1 WHERE recipient_id=$2 AND opted_out_at IS NULL", [now(), recipientId]);
+        return true;
+      }
+      await sendForSession({ ...session, last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: count });
+      return true;
+    } catch (error) {
+      log.warn && log.warn('[JAIDEN-DM] Incoming DM handler failed safely:', error && (error.message || error));
+      return false;
+    }
+  }
+
+  async function processSilence() {
+    const settings = await getSettings();
+    if (!settings.enabled || settings.reply_style !== 'jaiden' || settings.silence_behavior !== 'once') return;
+    const cutoff = now() - settings.follow_up_interval_minutes * 60000;
+    const result = await db.query("SELECT recipient_id,thread_id,recipient_name,last_inbound_at,consecutive_replies FROM jaiden_dm_sessions WHERE status='active' AND consented_at IS NOT NULL AND opted_out_at IS NULL AND last_inbound_at IS NOT NULL AND last_inbound_at <= $1 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at ORDER BY last_inbound_at ASC LIMIT 20", [cutoff]);
+    for (const row of result.rows) {
+      const claim = await db.query("UPDATE jaiden_dm_sessions SET status='paused',follow_up_sent_for_inbound_at=last_inbound_at,updated_at=$1 WHERE recipient_id=$2 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$3 AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at RETURNING recipient_id,thread_id,recipient_name,consecutive_replies",
+        [now(), row.recipient_id, row.last_inbound_at]);
+      if (!claim.rows[0]) continue;
+      try {
+        const api = getApi();
+        if (!api) continue;
+        const currentResult = await db.query("SELECT recipient_id,thread_id,recipient_name,consented_at,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1", [row.recipient_id]);
+        const current = currentResult.rows[0];
+        if (!current || current.opted_out_at || !current.consented_at) continue;
+        const text = await makeReply(api, current);
+        if (!text) continue;
+        await sendMessage(api, text, current.thread_id);
+        await db.query("UPDATE jaiden_dm_sessions SET last_outbound_at=$1,consecutive_replies=consecutive_replies+1,updated_at=$1 WHERE recipient_id=$2 AND status='paused' AND opted_out_at IS NULL", [now(), row.recipient_id]);
+      } catch (error) {
+        log.warn && log.warn('[JAIDEN-DM] Follow-up failed and will not be retried automatically:', error && (error.message || error));
+      }
+    }
+  }
+
+  async function listSessions() {
+    await ensureSchema();
+    const result = await db.query("SELECT recipient_id,thread_id,recipient_name,status,consented_at,opted_out_at,last_inbound_at,last_outbound_at,consecutive_replies,updated_at FROM jaiden_dm_sessions ORDER BY updated_at DESC LIMIT 100");
+    return result.rows;
+  }
+
+  async function updateSessionAction(recipientId, action) {
+    await ensureSchema();
+    const id = cleanId(recipientId);
+    if (!id) throw new Error('Invalid recipient ID.');
+    const result = await db.query("SELECT recipient_id,status,consented_at,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [id]);
+    const session = result.rows[0];
+    if (!session) throw new Error('Recipient has not opted in to Jaiden DM Banat.');
+    if (session.opted_out_at || session.status === 'opted_out') throw new Error('This recipient opted out. Dashboard actions cannot override opt-out.');
+    let status;
+    if (action === 'stop') status = 'stopped';
+    else if (action === 'pause') status = 'paused';
+    else if (action === 'start' || action === 'resume') {
+      if (!session.consented_at) throw new Error('Recipient consent is required.');
+      const settings = await getSettings();
+      if (!settings.enabled || settings.reply_style !== 'jaiden') throw new Error('Enable Jaiden DM Banat and select Jaiden reply style first.');
+      status = 'active';
+    } else throw new Error('Unsupported session action.');
+    await db.query("UPDATE jaiden_dm_sessions SET status=$1,consecutive_replies=CASE WHEN $1='active' THEN 0 ELSE consecutive_replies END,follow_up_sent_for_inbound_at=CASE WHEN $1='active' THEN NULL ELSE follow_up_sent_for_inbound_at END,updated_at=$2 WHERE recipient_id=$3 AND opted_out_at IS NULL", [status, now(), id]);
+    return { recipient_id: id, status };
+  }
+
+  function registerRoutes(app, auth) {
+    app.get('/api/dashboard/jaiden-dm/settings', auth, async (_req, res) => {
+      try { return res.json({ ok: true, settings: await getSettings() }); }
+      catch (error) { log.error && log.error('[JAIDEN-DM] Settings read failed:', error && (error.message || error)); return res.status(503).json({ ok: false, error: 'Jaiden DM settings are unavailable.' }); }
+    });
+    app.put('/api/dashboard/jaiden-dm/settings', auth, async (req, res) => {
+      try { return res.json({ ok: true, settings: await saveSettings(req.body || {}) }); }
+      catch (error) { return res.status(400).json({ ok: false, error: error && error.message || 'Invalid Jaiden DM settings.' }); }
+    });
+    app.get('/api/dashboard/jaiden-dm/sessions', auth, async (_req, res) => {
+      try { return res.json({ ok: true, sessions: await listSessions() }); }
+      catch (error) { log.error && log.error('[JAIDEN-DM] Session list failed:', error && (error.message || error)); return res.status(503).json({ ok: false, error: 'Jaiden DM sessions are unavailable.' }); }
+    });
+    app.post('/api/dashboard/jaiden-dm/sessions/:recipientId/:action', auth, async (req, res) => {
+      try {
+        if (!['start', 'pause', 'resume', 'stop'].includes(String(req.params.action || ''))) return res.status(400).json({ ok: false, error: 'Unsupported session action.' });
+        return res.json({ ok: true, session: await updateSessionAction(req.params.recipientId, req.params.action) });
+      } catch (error) { return res.status(400).json({ ok: false, error: error && error.message || 'Could not update DM session.' }); }
+    });
+  }
+
+  async function initialize() {
+    await ensureSchema();
+    if (!scheduler) {
+      scheduler = setInterval(() => { void processSilence().catch((error) => log.warn && log.warn('[JAIDEN-DM] Scheduler failed:', error && (error.message || error))); }, Math.max(5000, schedulerIntervalMs));
+      if (typeof scheduler.unref === 'function') scheduler.unref();
+    }
+  }
+
+  return { initialize, registerRoutes, handleIncoming, getSettings, saveSettings, listSessions, updateSessionAction, processSilence };
+}
+
+module.exports = { DEFAULT_SETTINGS, normalizeSettings, normalizeText, isOptIn, isOptOut, matchesTrigger, createJaidenDmController };

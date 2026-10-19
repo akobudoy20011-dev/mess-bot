@@ -66,6 +66,8 @@ const { login } = require("ws3-fca");
 const db = require("./db");
 const trafficDeliveryStore = require("./trafficDeliveryHistory");
 const { resolveTargetName } = require("./targetName");
+const { pickBanatJaidenReply } = require("./banat-jaiden");
+const { createJaidenDmController } = require("./jaidenDm");
 const { createJaidenMessageQueue } = require("./jaiden-message-queue");
 const { createBanatSendQueue } = require("./banat-send-queue");
 const { registerGroupProfileRoutes, handleGroupProfileEvent } = require("./groupProfileRoutes");
@@ -3604,6 +3606,16 @@ const liveChat = createLiveChat({
 });
 liveChat.registerRoutes(app, requireDashboardAccess);
 
+const jaidenDm = createJaidenDmController({
+  db,
+  getApi: () => activeMessengerApi && activeListenerGeneration > 0 ? activeMessengerApi : null,
+  resolveTargetName,
+  pickReply: pickBanatJaidenReply,
+  log: console,
+});
+jaidenDm.registerRoutes(app, requireDashboardAccess);
+void jaidenDm.initialize().catch(error => console.error("[JAIDEN-DM] Initialization failed:", error?.message || error));
+
 // Group profile uploads use a route-scoped JSON parser with a larger bounded limit.
 registerGroupProfileRoutes(app, {
   auth: requireDashboardAccess,
@@ -6757,7 +6769,7 @@ function attemptLogin() {
       );
 
       api.listenMqtt(
-        (
+        async (
           listenError,
           event
         ) => {
@@ -6886,6 +6898,9 @@ function attemptLogin() {
               String(
                 event.threadID
               );
+
+            // Direct-message consent, opt-out, and Jaiden replies are isolated from group routing.
+            if (await jaidenDm.handleIncoming(api, event)) return;
 
             pushDashboardEvent("messenger", "Incoming Messenger message received.", {
               thread_id: threadID,
