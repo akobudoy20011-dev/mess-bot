@@ -58,6 +58,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   const inboundTokens = new Map();
   const incomingChains = new Map();
   const scheduledTokens = new Map();
+  const countingRecipients = new Set();
   const sessionToken = (session) => String(session && session.last_inbound_at || '') + ':' + String(session && session.last_inbound_message_id || '');
   const invalidateRecipient = (recipientId) => { const id = String(recipientId); suppressedRecipients.add(id); inboundTokens.set(id, 'cancelled:' + String(now())); };
 
@@ -183,7 +184,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       const status = String(session.status || 'paused');
       const firstInbound = !session.consented_at;
       const countRequested = /^(?:count(?: to)? 100|count to one hundred|start counting|count)$/i.test(normalizeText(body));
-      const shouldResume = firstInbound || status === 'awaiting_consent' || countRequested || (status === 'waiting' && matchesTrigger(body, settings.trigger_phrases));
+      const shouldResume = firstInbound || status === 'awaiting_consent' || countRequested || countingRecipients.has(recipientId) || (status === 'waiting' && matchesTrigger(body, settings.trigger_phrases));
       if (shouldResume) suppressedRecipients.delete(recipientId);
       const nextStatus = shouldResume ? 'active' : status;
       const count = shouldResume ? 0 : Number(session.consecutive_replies || 0);
@@ -192,13 +193,19 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       if (!shouldResume && (status === 'paused' || status === 'awaiting_consent' || status === 'waiting')) return true;
       const activeSession = { ...session, consented_at: session.consented_at || now(), last_inbound_at: timestamp, last_inbound_message_id: messageId, status: 'active', consecutive_replies: count };
       if (countRequested) {
-        const numbers = Array.from({ length: 100 }, (_, i) => String(i + 1)).join(', ');
+        const countToken = sessionToken(activeSession);
         try {
           const apiNow = getApi();
-          if (apiNow) await sendMessage(apiNow, numbers, threadId, recipientId, sessionToken(activeSession));
-          await db.query("UPDATE jaiden_dm_sessions SET status='waiting',last_outbound_at=$1,consecutive_replies=0,updated_at=$1 WHERE recipient_id=$2 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$3 AND last_inbound_message_id IS NOT DISTINCT FROM $4",
-            [now(), recipientId, timestamp, messageId]);
-          invalidateRecipient(recipientId);
+          for (let number = 1; number <= 10; number += 1) {
+            if (!apiNow || !featureEnabled || suppressedRecipients.has(recipientId) || inboundTokens.get(recipientId) !== countToken) break;
+            await sendMessage(apiNow, String(number), threadId, recipientId, countToken);
+            if (number < 10) await new Promise(resolve => setTimeout(resolve, 2000));
+          }
+          if (inboundTokens.get(recipientId) === countToken) {
+            await db.query("UPDATE jaiden_dm_sessions SET status='waiting',last_outbound_at=$1,consecutive_replies=0,updated_at=$1 WHERE recipient_id=$2 AND status='active' AND opted_out_at IS NULL AND last_inbound_at=$3 AND last_inbound_message_id IS NOT DISTINCT FROM $4",
+              [now(), recipientId, timestamp, messageId]);
+            invalidateRecipient(recipientId);
+          }
         } catch (error) {
           log.warn && log.warn('[JAIDEN-DM] Count response failed safely:', error && (error.message || error));
         }
@@ -240,17 +247,23 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       const claimed = await db.query("UPDATE jaiden_dm_sessions SET follow_up_sent_for_inbound_at=last_inbound_at,updated_at=$1 WHERE recipient_id=$2 AND status IN ('active','waiting') AND consented_at IS NOT NULL AND opted_out_at IS NULL AND follow_up_sent_for_inbound_at IS DISTINCT FROM last_inbound_at AND last_inbound_at IS NOT DISTINCT FROM $3 RETURNING recipient_id", [now(), id, session.last_inbound_at]);
       if (!claimed.rows[0]) continue;
       suppressedRecipients.delete(id);
+      countingRecipients.add(id);
       try {
         await sendMessage(api, 'Wag ka D.O., bibilang na ako.', session.thread_id, id, token);
-        // Start counting immediately after the reminder, without requiring a separate command.
-        // Keep the full count in one message to avoid a 100-message barrage.
-        const numbers = Array.from({ length: 100 }, (_, i) => String(i + 1)).join(', ');
-        await sendMessage(api, numbers, session.thread_id, id, token);
-        await db.query("UPDATE jaiden_dm_sessions SET status='waiting',last_outbound_at=$1,updated_at=$1 WHERE recipient_id=$2 AND status IN ('active','waiting') AND opted_out_at IS NULL AND last_inbound_at IS NOT DISTINCT FROM $3", [now(), id, session.last_inbound_at]);
+        // Send individual numbers with a two-second pause; stop as soon as a new inbound message changes the token.
+        for (let number = 1; number <= 10; number += 1) {
+          if (!featureEnabled || suppressedRecipients.has(id) || inboundTokens.get(id) !== token) break;
+          await sendMessage(api, String(number), session.thread_id, id, token);
+          if (number < 10) await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+        if (inboundTokens.get(id) === token) {
+          await db.query("UPDATE jaiden_dm_sessions SET status='waiting',last_outbound_at=$1,updated_at=$1 WHERE recipient_id=$2 AND status IN ('active','waiting') AND opted_out_at IS NULL AND last_inbound_at IS NOT DISTINCT FROM $3", [now(), id, session.last_inbound_at]);
+          invalidateRecipient(id);
+        }
       } catch (error) {
         log.warn && log.warn('[JAIDEN-DM] Silence follow-up/count failed safely:', error && (error.message || error));
       } finally {
-        invalidateRecipient(id);
+        countingRecipients.delete(id);
       }
     }
   }
