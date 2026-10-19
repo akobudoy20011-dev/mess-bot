@@ -221,6 +221,22 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: 'own_message' }));
         return false;
       }
+      // A private Messenger conversation may be keyed by either participant,
+      // depending on the MQTT event variant. Accept the bot's own ID as the
+      // alternate DM thread key; reject every other mismatched thread so group
+      // messages can never activate a selected recipient's session.
+      if (threadId !== recipientId && (!ownId || threadId !== ownId)) {
+        diagnostics.rejectedEvents += 1;
+        diagnostics.lastInboundOutcome = 'rejected';
+        diagnostics.lastInboundReason = 'not_direct_message';
+        log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({
+          reason: 'not_direct_message',
+          eventType: String(event.type || ''),
+          senderMatchesThread: false,
+          threadMatchesBot: Boolean(ownId && threadId === ownId)
+        }));
+        return false;
+      }
       log.info && log.info('[JAIDEN-PM-DIAG] inbound_accepted_for_lookup', JSON.stringify({ eventType: String(event.type), senderPresent: true, threadPresent: true, directMessage: true, bodyLength: body.length, messageIdPresent: Boolean(event.messageID || event.messageId) }));
       await ensureSchema();
       const rawTimestamp = Number(event.timestamp || event.timestampMS || event.timestamp_ms);
