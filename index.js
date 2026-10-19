@@ -6913,8 +6913,25 @@ function attemptLogin() {
                 event.threadID
               );
 
-            // Direct-message consent, opt-out, and Jaiden replies are isolated from group routing.
-            if (await jaidenDm.handleIncoming(api, event)) return;
+            // JaidenPM diagnostics: identify whether direct messages reach and pass the handler.
+            const isDirectCandidate = String(event.threadID || '') === String(event.senderID || '');
+            if (isDirectCandidate) {
+              console.log("[JAIDEN-PM-DIAG] messenger_event_received", JSON.stringify({
+                eventType: String(event.type || ""),
+                senderPresent: Boolean(event.senderID),
+                threadPresent: Boolean(event.threadID),
+                senderMatchesThread: true,
+                bodyPresent: Boolean(String(event.body || "").trim()),
+                bodyLength: String(event.body || "").trim().length,
+                messageIdPresent: Boolean(event.messageID || event.messageId),
+                passesIncomingFilter
+              }));
+            }
+            const jaidenHandled = await jaidenDm.handleIncoming(api, event);
+            if (isDirectCandidate) {
+              console.log("[JAIDEN-PM-DIAG] handler_result", JSON.stringify({ handled: Boolean(jaidenHandled), eventType: String(event.type || "") }));
+            }
+            if (jaidenHandled) return;
 
             pushDashboardEvent("messenger", "Incoming Messenger message received.", {
               thread_id: threadID,
