@@ -141,14 +141,15 @@ test('DMs do not send before recipient opt-in; configured trigger starts the con
   assert.equal(await controller.handleIncoming(null, event('hi', 1000, 'm1')), false);
   assert.equal(queued.length, 0);
   assert.equal(await controller.handleIncoming(null, event('jaiden dm on', 2000, 'm2')), true);
-  assert.equal(db.state.sessions.get('12345').status, 'waiting');
-  assert.equal(queued.length, 0);
-  assert.equal(await controller.handleIncoming(null, event('hi', 3000, 'm3')), true);
+  assert.equal(db.state.sessions.get('12345').status, 'active');
   await waitFor(() => queued.length === 1);
   assert.equal(queued[0].shouldSend(), true);
   queued[0].callback(null, { messageID: 'sent-1' });
   await waitFor(() => db.state.sessions.get('12345').consecutive_replies === 1);
   assert.match(queued[0].text, /Target/);
+  assert.equal(await controller.handleIncoming(null, event('hi', 3000, 'm3')), true);
+  await waitFor(() => queued.length === 2);
+  assert.equal(queued[1].shouldSend(), true);
 });
 
 test('recipient picker only stages a verified group member and never sends before opt-in', async () => {
@@ -211,10 +212,9 @@ test('opt-out invalidates a pending queued Jaiden DM before it is sent', async (
   const controller = makeController(db, queued);
   const event = (body, timestamp, messageID) => ({ type: 'message', threadID: '54321', senderID: '54321', body, timestamp, messageID });
   await controller.handleIncoming(null, event('jaiden dm on', 1000, 'm1'));
-  await controller.handleIncoming(null, event('hello', 2000, 'm2'));
   await waitFor(() => queued.length === 1);
   assert.equal(queued[0].shouldSend(), true);
-  await controller.handleIncoming(null, event('stop', 3000, 'm3'));
+  await controller.handleIncoming(null, event('stop', 2000, 'm2'));
   assert.equal(db.state.sessions.get('54321').status, 'opted_out');
   assert.equal(queued[0].shouldSend(), false);
   const error = new Error('cancelled');
