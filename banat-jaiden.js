@@ -1,6 +1,7 @@
 "use strict";
 
 const { pickFromBag, clearPool } = require("./banat-randomizer");
+const { readSection, writeSection } = require("./banat-state-store");
 const { renderTargetReply } = require("./targetName");
 
 // Use the shared Fisher-Yates shuffle-bag selector: each distinct reply is
@@ -286,20 +287,87 @@ function renderBanatJaidenTemplate(template, targetName) {
   return renderTargetReply(template, name);
 }
 
+// Classify the structure of a line, not its subject matter. Avoiding the
+// same family in consecutive replies makes the 1,200-line pool feel less
+// repetitive even when the exact wording differs.
+function getTemplateFamily(template) {
+  const text = String(template || "").trim().toLowerCase();
+  if (/^moka ka\\b/.test(text)) return "moka-object";
+  if (/^mukha kang\\b/.test(text)) return "mukha-comparison";
+  if (/^imagine being\\b/.test(text)) return "imagine-being";
+  if (/^kung usapan ay\\b/.test(text)) return "conditional-example";
+  if (/^sa dami ng sinabi\\b/.test(text)) return "conversation-recap";
+  if (/\\bmay award para sa\\b/.test(text)) return "award";
+  if (/\\bp ag ikaw ang\\b/.test(text) || /, pag ikaw ang /.test(text)) return "conditional-address";
+  if (/\\bparang\\b/.test(text) && /^(?:bro|teh|pre|beh|boss|lodi|idol|tol|mamser|grabe)/.test(text)) return "addressed-analogy";
+  if (/^jaiden\\b/.test(text)) return "jaiden-callout";
+  if (/\\?/.test(text)) return "question";
+  if (/^muka kang\\b/.test(text)) return "muka-comparison";
+  if (/^bro\\b|^teh\\b|^pre\\b|^beh\\b|^boss\\b|^lodi\\b|^idol\\b|^tol\\b|^mamser\\b|^grabe\\b/.test(text)) return "addressed-opener";
+  if (/^kung\\b/.test(text)) return "conditional";
+  if (/^may award\\b/.test(text)) return "award";
+  if (/^mukha\\b|^muka\\b/.test(text)) return "appearance-comparison";
+  if (/^moka\\b/.test(text)) return "moka";
+  return "other";
+}
+
+const FAMILY_HISTORY_SECTION = "jaiden-family-history";
+const MAX_RECENT_FAMILIES = 2;
+const MAX_THREAD_HISTORIES = 1000;
+
+function readFamilyHistory() {
+  return readSection(FAMILY_HISTORY_SECTION, {});
+}
+
 function pickBanatJaidenReply(threadID, targetName) {
   const thread = String(threadID || "global");
-  const selected = pickFromBag(thread, POOL_NAME, TEMPLATES);
+  const historyByThread = readFamilyHistory();
+  const recentFamilies = Array.isArray(historyByThread[thread])
+    ? historyByThread[thread]
+    : [];
+  const blockedFamilies = new Set(recentFamilies.slice(-MAX_RECENT_FAMILIES));
+  const eligibleValues = TEMPLATES.filter(
+    (template) => !blockedFamilies.has(getTemplateFamily(template))
+  );
+
+  // Keep one canonical shuffle bag for this full pool. Eligibility only
+  // changes which remaining item may be selected; it never rebuilds the bag.
+  const selected =
+    pickFromBag(thread, POOL_NAME, TEMPLATES, { eligibleValues }) ||
+    pickFromBag(thread, POOL_NAME, TEMPLATES);
   if (!selected) return null;
+
+  historyByThread[thread] = [
+    ...recentFamilies,
+    getTemplateFamily(selected),
+  ].slice(-MAX_RECENT_FAMILIES);
+  const keys = Object.keys(historyByThread);
+  if (keys.length > MAX_THREAD_HISTORIES) {
+    keys
+      .sort((a, b) => Number(historyByThread[a]?.at || 0) - Number(historyByThread[b]?.at || 0))
+      .slice(0, keys.length - MAX_THREAD_HISTORIES)
+      .forEach((key) => delete historyByThread[key]);
+  }
+  writeSection(FAMILY_HISTORY_SECTION, historyByThread);
   return renderBanatJaidenTemplate(selected, targetName);
 }
 
 function clearBanatJaidenPool(threadID) {
   // Clear only this selector's bag, not unrelated Banat / trigger bags.
-  clearPool(POOL_NAME, threadID == null ? null : String(threadID || "global"));
+  const thread = threadID == null ? null : String(threadID || "global");
+  clearPool(POOL_NAME, thread);
+  const history = readFamilyHistory();
+  if (thread == null) {
+    writeSection(FAMILY_HISTORY_SECTION, {});
+  } else {
+    delete history[thread];
+    writeSection(FAMILY_HISTORY_SECTION, history);
+  }
 }
 
 module.exports = {
   TEMPLATES,
+  getTemplateFamily,
   renderBanatJaidenTemplate,
   pickBanatJaidenReply,
   clearBanatJaidenPool,
