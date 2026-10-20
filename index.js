@@ -5065,11 +5065,52 @@ app.get(
       console.warn("[DASHBOARD] Could not fetch Messenger thread list:", error?.message || error);
     }
 
-    // Include recently active groups that may not be present in the inbox page.
-    const candidates = Array.from(activeThreads.entries())
-      .sort((a, b) => Number(b[1]) - Number(a[1]))
+    // The Messenger inbox endpoint can fail independently of the live listener.
+    // Recover previously known thread IDs from durable bot tables so a transient
+    // getThreadList failure does not make the dashboard group picker go blank
+    // after a process restart (when activeThreads starts empty).
+    const persistedThreadIds = new Map();
+    try {
+      const persisted = await db.query(`
+        SELECT thread_id, MIN(priority) AS priority
+        FROM (
+          SELECT thread_id, 1 AS priority FROM thread_settings
+          UNION ALL
+          SELECT thread_id, 2 AS priority FROM banat_thread_targets
+          UNION ALL
+          SELECT thread_id, 2 AS priority FROM group_photo_guard
+          UNION ALL
+          SELECT thread_id, 3 AS priority FROM users
+        ) AS known_threads
+        WHERE thread_id IS NOT NULL AND BTRIM(thread_id) <> ''
+        GROUP BY thread_id
+        ORDER BY MIN(priority), thread_id
+        LIMIT 500
+      `);
+      for (const row of persisted.rows || []) {
+        const id = String(row.thread_id || "").trim();
+        if (id) persistedThreadIds.set(id, Number(row.priority) || 3);
+      }
+    } catch (error) {
+      console.warn("[DASHBOARD] Could not load persisted group candidates:", error?.message || error);
+    }
+
+    // Prioritize durable group-related IDs, then use recent live activity to
+    // fill remaining slots. Thread info verifies which IDs are actual groups.
+    const candidateMap = new Map();
+    for (const [threadID, priority] of persistedThreadIds) {
+      candidateMap.set(threadID, { priority, lastSeen: Number(activeThreads.get(threadID)) || 0 });
+    }
+    for (const [threadID, lastSeen] of activeThreads) {
+      if (!candidateMap.has(threadID)) {
+        candidateMap.set(threadID, { priority: 4, lastSeen: Number(lastSeen) || 0 });
+      }
+    }
+    const candidates = Array.from(candidateMap.entries())
+      .sort((a, b) => a[1].priority - b[1].priority || b[1].lastSeen - a[1].lastSeen)
       .slice(0, 100);
-    for (const [threadID, lastSeen] of candidates) {
+    for (const [threadID, candidate] of candidates) {
+      const lastSeen = candidate.lastSeen;
       if (known.has(String(threadID))) {
         known.get(String(threadID)).last_seen_at = new Date(Number(lastSeen) || Date.now()).toISOString();
         continue;
