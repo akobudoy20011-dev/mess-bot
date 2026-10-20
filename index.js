@@ -5015,6 +5015,10 @@ app.get(
       return res.status(409).json({ ok: false, error: "Messenger is not connected." });
     }
 
+    // Refresh cached entries when Messenger metadata is available. getThreadList
+    // is intentionally not used for discovery because it currently throws inside
+    // ws3-fca in this deployment.
+    const known = new Map();
     // Seed the picker from durable group names before querying Messenger. This
     // keeps previously known GCs visible when ws3-fca's thread/profile APIs fail.
     try {
@@ -5048,11 +5052,6 @@ app.get(
     } catch (cacheError) {
       console.warn("[DASHBOARD] Could not seed saved groups:", cacheError?.message || cacheError);
     }
-
-    // Refresh cached entries when Messenger metadata is available. getThreadList
-    // is intentionally not used for discovery because it currently throws inside
-    // ws3-fca in this deployment.
-    const known = new Map();
     try {
       const inboxThreads = await dashboardGetThreadList(activeMessengerApi);
       for (const thread of inboxThreads) {
