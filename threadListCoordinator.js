@@ -17,7 +17,9 @@ function stateFor(api) {
 }
 
 function isRateLimit(error) {
-  const value = [error?.message, error?.errorDescription, error?.errorSummary, error?.code, error?.errorCode, error]
+  let serialized = "";
+  try { serialized = JSON.stringify(error); } catch (_) {}
+  const value = [error?.message, error?.errorDescription, error?.errorSummary, error?.code, error?.errorCode, serialized, error]
     .map(x => String(x ?? "")).join(" ");
   return /1675004|rate.?limit|too many requests|temporarily blocked/i.test(value);
 }
