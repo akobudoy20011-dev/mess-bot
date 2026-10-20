@@ -287,6 +287,7 @@ test('recognizes nested ws3-fca direct-message flags while still rejecting neste
   const groupEvent = { type: 'message', threadID: 'group-999', senderID: '12345', body: 'hi', data: { is_group: true }, timestamp: 5000, messageID: 'nested-group-flag-1' };
   assert.equal(await controller.handleIncoming(api, groupEvent), false);
   assert.equal(queued.length, 1);
+});
 
 test('rejects contradictory direct and group flags across event wrappers', async () => {
   const db = makeFakeDb();
@@ -309,6 +310,4 @@ test('rejects contradictory direct and group flags across event wrappers', async
   };
   assert.equal(await controller.handleIncoming(api, contradictoryEvent), false);
   assert.equal(queued.length, 0);
-});
-
 });
