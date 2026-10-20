@@ -1,14 +1,12 @@
 "use strict";
 
-// ws3-fca@2.0.1 can throw while trying to construct utils.CustomError,
-// masking the original Messenger request error. Replace only that broken
-// error constructor call in the installed dependency. This is repeatable and
-// safe to run on every install; it does not change successful API behavior.
 const fs = require("node:fs");
 const path = require("node:path");
 
+// ws3-fca@2.0.1 can mask the original request failure by constructing a
+// nonexistent utils.CustomError. Replace only that broken error constructor.
 const root = path.join(__dirname, "..", "node_modules", "ws3-fca", "src");
-const target = /new\\s+utils\\.CustomError\\s*\\(/g;
+const target = /new\s+utils\.CustomError\s*\(/g;
 
 function patchDirectory(directory) {
   if (!fs.existsSync(directory)) {
