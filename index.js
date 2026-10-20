@@ -5089,22 +5089,28 @@ app.get(
       `);
       for (const row of persisted.rows || []) {
         const id = String(row.thread_id || "").trim();
-        if (id) persistedThreadIds.set(id, 0);
+        if (id) persistedThreadIds.set(id, Number(row.priority) || 3);
       }
     } catch (error) {
       console.warn("[DASHBOARD] Could not load persisted group candidates:", error?.message || error);
     }
 
-    // Include recently active groups and durable IDs, even if the inbox page
-    // is temporarily unavailable. Thread info verifies which IDs are groups.
-    const candidateMap = new Map(activeThreads.entries());
-    for (const [threadID, lastSeen] of persistedThreadIds) {
-      if (!candidateMap.has(threadID)) candidateMap.set(threadID, lastSeen);
+    // Prioritize durable group-related IDs, then use recent live activity to
+    // fill remaining slots. Thread info verifies which IDs are actual groups.
+    const candidateMap = new Map();
+    for (const [threadID, priority] of persistedThreadIds) {
+      candidateMap.set(threadID, { priority, lastSeen: Number(activeThreads.get(threadID)) || 0 });
+    }
+    for (const [threadID, lastSeen] of activeThreads) {
+      if (!candidateMap.has(threadID)) {
+        candidateMap.set(threadID, { priority: 4, lastSeen: Number(lastSeen) || 0 });
+      }
     }
     const candidates = Array.from(candidateMap.entries())
-      .sort((a, b) => Number(b[1]) - Number(a[1]))
+      .sort((a, b) => a[1].priority - b[1].priority || b[1].lastSeen - a[1].lastSeen)
       .slice(0, 100);
-    for (const [threadID, lastSeen] of candidates) {
+    for (const [threadID, candidate] of candidates) {
+      const lastSeen = candidate.lastSeen;
       if (known.has(String(threadID))) {
         known.get(String(threadID)).last_seen_at = new Date(Number(lastSeen) || Date.now()).toISOString();
         continue;
