@@ -29,14 +29,16 @@ test("selected target inactivity starts a separate-message count and exact endin
 test("only the selected target cancels a count; other speakers are suppressed", async () => {
   const sent = [];
   const countdown = createJaidenTargetCountdown({
-    inactivityMs: 10,
+    // Long enough to distinguish cancellation from a fresh inactivity cycle.
+    inactivityMs: 100,
     countIntervalMs: 1_000,
     sendMessage: async (_api, message) => { sent.push(message); },
   });
 
   countdown.noteTargetActivity({ threadID: "thread-b", targetID: "target-b", api: {} });
-  await wait(15);
+  await wait(120);
   assert.equal(countdown.isCounting("thread-b"), true);
+  assert.deepEqual(sent, ["1"]);
 
   assert.deepEqual(
     countdown.handleIncomingMessage({ threadID: "thread-b", senderID: "other", api: {} }),
