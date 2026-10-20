@@ -227,11 +227,11 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: 'own_message' }));
         return false;
       }
-      // A private Messenger conversation may be keyed by either participant,
-      // depending on the MQTT event variant. Accept the bot's own ID as the
-      // alternate DM thread key; reject every other mismatched thread so group
-      // messages can never activate a selected recipient's session.
-      if (threadId !== recipientId && (!ownId || threadId !== ownId)) {
+      // FCA's documented message shape includes isGroup. Trust an explicit
+      // isGroup=false signal for a one-to-one DM even when this fork uses a
+      // non-canonical thread key; never infer a DM from ID mismatch alone.
+      const explicitlyDirect = event.isGroup === false;
+      if (event.isGroup === true || (threadId !== recipientId && (!ownId || threadId !== ownId) && !explicitlyDirect)) {
         diagnostics.rejectedEvents += 1;
         diagnostics.lastInboundOutcome = 'rejected';
         diagnostics.lastInboundReason = 'not_direct_message';
@@ -266,7 +266,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         log.info && log.info('[JAIDEN-PM-DIAG] inbound_suppressed', JSON.stringify({ reason: 'recipient_opted_out' }));
         return true;
       }
-      if (String(session.thread_id) !== threadId && !(ownId && threadId === ownId && String(session.thread_id) === recipientId)) {
+      if (String(session.thread_id) !== threadId && !(ownId && threadId === ownId && String(session.thread_id) === recipientId) && event.isGroup !== false) {
         log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: 'session_thread_mismatch' }));
         return false;
       }
