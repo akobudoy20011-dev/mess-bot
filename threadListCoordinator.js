@@ -23,7 +23,7 @@ function isRateLimit(error) {
   const value = [error?.message, error?.errorDescription, error?.errorSummary,
     error?.code, error?.errorCode, error?.error, serialized]
     .map(value => String(value ?? "")).join(" ");
-  return /1675004|rate.?limit|too many requests|temporarily blocked/i.test(value);
+  return /1675004|rate.?limit|too many requests|temporarily blocked|customerror/i.test(value);
 }
 
 function getThreadList(api, limit = 1000, timeoutMs = 8000) {
@@ -34,7 +34,7 @@ function getThreadList(api, limit = 1000, timeoutMs = 8000) {
   const maxRows = Math.max(1, Number(limit) || 1000);
   if (state.cache && now - state.cachedAt < CACHE_MS) return Promise.resolve(state.cache.slice(0, maxRows));
   if (state.inFlight) return state.inFlight.then(rows => rows.slice(0, maxRows));
-  if (now < state.retryAfter) return Promise.resolve([]);
+  if (now < state.retryAfter) return Promise.resolve(state.cache ? state.cache.slice(0, maxRows) : []);
 
   state.inFlight = new Promise(resolve => {
     let settled = false;
