@@ -89,13 +89,33 @@ function applyBanatSelfReaction(api, reactionEmoji, messageID, threadID) {
     }
   };
 
-  // Pass both IDs so ws3-fca can use its supported MQTT descriptor path.
+  const emoji = String(reactionEmoji || "😆");
+
+  // ws3-fca's public API expects the message ID as a string, a callback as
+  // argument three, and the force flag as argument four. Passing the
+  // { messageID, threadID } descriptor here silently prevents reactions
+  // from being applied on the native API (including Jaiden-targeted Banat).
   if (typeof api?.setMessageReaction === "function") {
-    api.setMessageReaction(String(reactionEmoji || "😆"), target, callback);
-    return true;
+    try {
+      api.setMessageReaction(emoji, target.messageID, callback, true);
+      return true;
+    } catch (error) {
+      console.warn("[BANAT] Native reaction call failed; trying MQTT fallback:", error?.message || error);
+    }
   }
+
   if (typeof api?.setMessageReactionMqtt === "function") {
-    api.setMessageReactionMqtt(String(reactionEmoji || "😆"), target, callback);
+    try {
+      api.setMessageReactionMqtt(emoji, target.messageID, target.threadID, callback);
+    } catch (error) {
+      console.warn("[BANAT] Thread-aware MQTT reaction call failed; retrying legacy signature:", error?.message || error);
+      try {
+        api.setMessageReactionMqtt(emoji, target.messageID, callback);
+      } catch (fallbackError) {
+        console.error("[BANAT] MQTT reaction fallback failed:", fallbackError?.message || fallbackError);
+        return false;
+      }
+    }
     return true;
   }
 
