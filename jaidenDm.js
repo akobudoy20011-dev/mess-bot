@@ -187,46 +187,66 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       const result = await callApi(api, 'getThreadInfo', [threadId], 5000);
       if (!result || typeof result !== 'object') return false;
 
-      // FCA-compatible clients normally return the thread record directly, but
-      // some wrappers return a map keyed by thread ID. Normalize both shapes.
-      const info = result[threadId] && typeof result[threadId] === 'object'
-        ? result[threadId]
-        : result;
-      if (info.isGroup === true) return false;
-
-      // The library's documented getThreadInfo record exposes isGroup. When it
-      // explicitly says false, that is stronger evidence than an incomplete or
-      // differently-shaped participant roster. This is important for ws3-fca
-      // variants where participantIDs/userInfo are omitted from the response.
-      if (info.isGroup === false) return true;
-
-      const sources = [info.participantIDs, info.participantIds, info.participants, info.participantList, info.participant_list, info.userInfo];
-      const ids = new Set();
-      for (const source of sources) {
-        if (Array.isArray(source)) {
-          for (const item of source) {
-            const id = cleanId(typeof item === 'object' && item
-              ? (item.userID || item.userId || item.id || item.uid)
-              : item);
-            if (id) ids.add(id);
-          }
-        } else if (source && typeof source === 'object') {
-          for (const [key, value] of Object.entries(source)) {
-            const id = cleanId(typeof value === 'object' && value
-              ? (value.userID || value.userId || value.id || value.uid || key)
-              : key);
-            if (id) ids.add(id);
-          }
+      // ws3-fca forks wrap the record differently: direct record, keyed map,
+      // {threadInfo}, {data}, or a one-item array. Unwrap known containers only.
+      let info = result;
+      for (let depth = 0; depth < 5; depth += 1) {
+        if (Array.isArray(info)) {
+          if (info.length !== 1 || !info[0] || typeof info[0] !== 'object') break;
+          info = info[0];
+          continue;
         }
+        if (!info || typeof info !== 'object') break;
+        const keyed = info[threadId];
+        if (keyed && typeof keyed === 'object') { info = keyed; continue; }
+        const nested = info.threadInfo || info.thread_info || info.data || info.result;
+        if (nested && typeof nested === 'object' && nested !== info) { info = nested; continue; }
+        break;
       }
-      // If isGroup is unavailable, require an explicit two-person roster with
-      // both the sender and bot; never infer a DM merely from mismatched IDs.
+      if (Array.isArray(info) || !info || typeof info !== 'object') return false;
+
+      const groupFlag = info.isGroup ?? info.is_group ?? info.isGroupThread ?? info.is_group_thread;
+      const threadType = String(info.threadType ?? info.thread_type ?? info.type ?? '').toUpperCase();
+      if (groupFlag === true || groupFlag === 1 || ['GROUP', 'ROOM', 'GROUP_CHAT'].includes(threadType)) return false;
+      if (groupFlag === false || groupFlag === 0) return true;
+
+      // Participant collections may be nested under common ws3-fca response
+      // keys, or represented as a map instead of an array.
+      const ids = new Set();
+      const seen = new Set();
+      const collect = (value, depth = 0) => {
+        if (!value || depth > 4 || typeof value !== 'object' || seen.has(value)) return;
+        seen.add(value);
+        if (Array.isArray(value)) {
+          for (const item of value) {
+            if (item && typeof item === 'object') {
+              const id = cleanId(item.userID || item.userId || item.id || item.uid || item.participantID || item.participantId);
+              if (id) ids.add(id);
+              else collect(item, depth + 1);
+            } else {
+              const id = cleanId(item);
+              if (id) ids.add(id);
+            }
+          }
+          return;
+        }
+        for (const key of ['participantIDs', 'participantIds', 'participants', 'participantList', 'participant_list', 'userInfo', 'participantInfo', 'participant_info', 'members']) {
+          if (value[key] && typeof value[key] === 'object') collect(value[key], depth + 1);
+        }
+        for (const [key, item] of Object.entries(value)) {
+          if (/^\d{5,}$/.test(key) && item && typeof item === 'object') ids.add(cleanId(key));
+        }
+      };
+      collect(info);
+      ids.delete('');
+      // Fail closed unless the library gives explicit DM evidence or a complete
+      // two-person roster. Do not turn unknown group events into private replies.
       return ids.size === 2 && ids.has(recipientId) && ids.has(ownId);
-    } catch (_) {
+    } catch (error) {
+      log.info && log.info('[JAIDEN-PM-DIAG] thread_verification_error', JSON.stringify({ reason: String(error && (error.message || error)).slice(0, 160) }));
       return false;
     }
   }
-
   async function processIncoming(api, event) {
     try {
       if (!event || !['message', 'message_reply'].includes(String(event.type || ''))) return false;
@@ -527,10 +547,10 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     if (!member) throw new Error('The selected member is not confirmed in that group.');
     const existing = await db.query("SELECT recipient_id,status,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1", [recipientId]);
     const previous = existing.rows[0];
-    if (previous && (previous.opted_out_at || previous.status === 'opted_out')) throw new Error('This recipient has an active opt-out. Dashboard selection cannot override it.');
+    if (previous && (previous.opted_out_at || previous.status === 'opted_out')) throw new Error('This recipient has opted out. Dashboard selection cannot override opt-out.');
     const saved = await db.query("INSERT INTO jaiden_dm_sessions (recipient_id,thread_id,recipient_name,source_group_id,source_group_name,status,updated_at) VALUES ($1,$2,$3,$4,$5,'active',$6) ON CONFLICT (recipient_id) DO UPDATE SET recipient_name=COALESCE(NULLIF(EXCLUDED.recipient_name,''),jaiden_dm_sessions.recipient_name),source_group_id=EXCLUDED.source_group_id,source_group_name=EXCLUDED.source_group_name,status=CASE WHEN jaiden_dm_sessions.status = 'opted_out' THEN 'opted_out' ELSE 'active' END,updated_at=EXCLUDED.updated_at WHERE jaiden_dm_sessions.opted_out_at IS NULL RETURNING recipient_id,status", [recipientId, recipientId, member.name, groupId, groupsName(groupId), now()]);
     if (!saved.rows[0]) throw new Error('Recipient selection was not saved because opt-out is active.');
-    return { ...saved.rows[0], recipient_name: member.name, source_group_id: groupId, source_group_name: groupsName(groupId) };
+    return { ...saved.rows[0], recipient_name: member.name, source_group_id: groupId, source_group_name: groupsName(groupId), consent_required: false };
   }
 
   function groupsName(groupId) {

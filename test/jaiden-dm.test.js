@@ -71,6 +71,10 @@ function makeFakeDb() {
         const row = state.sessions.get(params[0]);
         return { rows: row && row.status === 'active' && !row.opted_out_at ? [{ ...row }] : [] };
       }
+      if (q.startsWith('SELECT recipient_id,status,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
+        const row = state.sessions.get(params[0]);
+        return { rows: row ? [{ recipient_id: row.recipient_id, status: row.status, opted_out_at: row.opted_out_at }] : [] };
+      }
       if (q.startsWith('SELECT recipient_id,status,consented_at,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
         const row = state.sessions.get(params[0]);
         return { rows: row ? [{ recipient_id: row.recipient_id, status: row.status, consented_at: row.consented_at, opted_out_at: row.opted_out_at }] : [] };
@@ -249,6 +253,7 @@ test('recipient picker cannot override a durable opt-out', async () => {
 
 test('opt-out invalidates a pending queued Jaiden DM before it is sent', async () => {
   const db = makeFakeDb();
+  db.state.sessions.set('54321', { recipient_id: '54321', thread_id: '54321', recipient_name: 'Target', status: 'active', opted_out_at: null, last_inbound_at: null, last_inbound_message_id: null, consecutive_replies: 0 });
   const queued = [];
   const controller = makeController(db, queued);
   const event = (body, timestamp, messageID) => ({ type: 'message', threadID: '54321', senderID: '54321', body, timestamp, messageID });
