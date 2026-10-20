@@ -1,5 +1,7 @@
 "use strict";
 
+const { getThreadList } = require("./threadListCoordinator");
+
 const fs = require("fs");
 const fsp = require("fs/promises");
 const os = require("os");
@@ -209,7 +211,7 @@ async function getThreadInfoWithFallback(api, threadId, threadListState) {
   if (typeof api?.getThreadList === "function") {
     try {
       if (!threadListState.promise) {
-        threadListState.promise = withTimeout(callApi(api, "getThreadList", [1000, null, []]), 10_000);
+        threadListState.promise = getThreadList(api, 1000, 10_000);
       }
       const threads = await threadListState.promise;
       if (Array.isArray(threads)) {
