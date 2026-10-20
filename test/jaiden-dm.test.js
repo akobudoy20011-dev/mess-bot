@@ -71,6 +71,10 @@ function makeFakeDb() {
         const row = state.sessions.get(params[0]);
         return { rows: row && row.status === 'active' && !row.opted_out_at ? [{ ...row }] : [] };
       }
+      if (q.startsWith('SELECT recipient_id,status,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
+        const row = state.sessions.get(params[0]);
+        return { rows: row ? [{ recipient_id: row.recipient_id, status: row.status, opted_out_at: row.opted_out_at }] : [] };
+      }
       if (q.startsWith('SELECT recipient_id,status,consented_at,opted_out_at FROM jaiden_dm_sessions WHERE recipient_id=$1 LIMIT 1')) {
         const row = state.sessions.get(params[0]);
         return { rows: row ? [{ recipient_id: row.recipient_id, status: row.status, consented_at: row.consented_at, opted_out_at: row.opted_out_at }] : [] };
