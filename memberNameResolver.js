@@ -152,6 +152,12 @@ function indexUserRecords(data, requestedIDs) {
   return out;
 }
 
+function hasParticipantData(info) {
+  if (!info || typeof info !== "object") return false;
+  const { ids } = collectParticipants(info);
+  return ids.size > 0;
+}
+
 function collectParticipants(info) {
   const ids = new Set();
   const names = new Map();
@@ -196,7 +202,16 @@ async function resolveGroupMembers(api, threadID, options = {}) {
       threadInfo: Boolean(threadInfo && typeof threadInfo === "object"),
       threadListFallback: source === "threadList",
       participantIds: 0, named: 0, unresolved: 0,
-      error: "No usable participant data from getThreadInfo or getThreadList"
+      threadInfoKeys: info ? Object.keys(info).slice(0, 50) : [],
+      participantFieldShapes: info ? {
+        participantIDs: Array.isArray(info.participantIDs) ? "array:" + info.participantIDs.length : typeof info.participantIDs,
+        participants: Array.isArray(info.participants) ? "array:" + info.participants.length : typeof info.participants,
+        userInfo: Array.isArray(info.userInfo) ? "array:" + info.userInfo.length : typeof info.userInfo,
+        participantList: Array.isArray(info.participantList) ? "array:" + info.participantList.length : typeof info.participantList,
+        participant_list: Array.isArray(info.participant_list) ? "array:" + info.participant_list.length : typeof info.participant_list,
+        nicknames: info.nicknames && typeof info.nicknames === "object" ? "object:" + Object.keys(info.nicknames).length : typeof info.nicknames,
+      } : {},
+      error: "getThreadInfo returned no participant IDs; inbox-list fallback is disabled"
     } };
   }
   const { ids, names, nicknameNames } = collectParticipants(info);
