@@ -5053,29 +5053,62 @@ app.delete(
   }
 );
 
+// This upstream endpoint has repeatedly failed in ws3-fca. Coalesce concurrent
+// dashboard requests and back off after errors so polling does not hammer Facebook.
+let dashboardThreadListInFlight = null;
+let dashboardThreadListCache = null;
+let dashboardThreadListCacheAt = 0;
+let dashboardThreadListRetryAfter = 0;
+const DASHBOARD_THREAD_LIST_CACHE_MS = 30_000;
+const DASHBOARD_THREAD_LIST_FAILURE_COOLDOWN_MS = 120_000;
+
 function dashboardGetThreadList(api, timeoutMs = 8000) {
-  return new Promise((resolve, reject) => {
+  const now = Date.now();
+  if (dashboardThreadListCache && now - dashboardThreadListCacheAt < DASHBOARD_THREAD_LIST_CACHE_MS) {
+    return Promise.resolve(dashboardThreadListCache);
+  }
+  if (now < dashboardThreadListRetryAfter) return Promise.resolve([]);
+  if (dashboardThreadListInFlight) return dashboardThreadListInFlight;
+
+  dashboardThreadListInFlight = new Promise((resolve, reject) => {
     let settled = false;
     let timer = null;
-    const done = (error, threads) => {
+    const done = (...args) => {
       if (settled) return;
+      let error = null;
+      let threads = null;
+      if (args.length > 1) {
+        [error, threads] = args;
+      } else {
+        [threads] = args;
+        if (threads instanceof Error) {
+          error = threads;
+          threads = null;
+        }
+      }
       settled = true;
       if (timer) clearTimeout(timer);
-      if (error) reject(error);
-      else resolve(Array.isArray(threads) ? threads : []);
+      if (error) {
+        dashboardThreadListRetryAfter = Date.now() + DASHBOARD_THREAD_LIST_FAILURE_COOLDOWN_MS;
+        reject(error);
+      } else {
+        const rows = Array.isArray(threads) ? threads : [];
+        dashboardThreadListCache = rows;
+        dashboardThreadListCacheAt = Date.now();
+        resolve(rows);
+      }
     };
+
     if (typeof api?.getThreadList !== "function") {
+      dashboardThreadListRetryAfter = Date.now() + DASHBOARD_THREAD_LIST_FAILURE_COOLDOWN_MS;
       reject(new Error("Messenger thread list is unavailable."));
       return;
     }
-
-    // Some ws3-fca calls never invoke their callback after an upstream API
-    // failure. Return an empty list after a bounded wait so dashboard jobs
-    // can report a useful no-targets/fallback result instead of hanging.
     timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      console.warn("[THREAD-LIST] Lookup timed out; no fallback thread list is available.");
+      dashboardThreadListRetryAfter = Date.now() + DASHBOARD_THREAD_LIST_FAILURE_COOLDOWN_MS;
+      console.warn("[THREAD-LIST] Lookup timed out; suppressing retries for 120 seconds.");
       resolve([]);
     }, Math.max(1000, Number(timeoutMs) || 8000));
     timer.unref?.();
@@ -5083,14 +5116,19 @@ function dashboardGetThreadList(api, timeoutMs = 8000) {
     try {
       const result = api.getThreadList(1000, null, [], done);
       if (result && typeof result.then === "function") {
-        result.then((threads) => {
+        result.then(threads => {
           if (threads != null) done(null, threads);
         }).catch(done);
+      } else if (Array.isArray(result)) {
+        done(null, result);
       }
     } catch (error) {
       done(error);
     }
+  }).finally(() => {
+    dashboardThreadListInFlight = null;
   });
+  return dashboardThreadListInFlight;
 }
 
 function dashboardOwnerId() {
