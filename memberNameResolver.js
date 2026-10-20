@@ -1,5 +1,7 @@
 "use strict";
 
+const { getThreadList } = require("./threadListCoordinator");
+
 // Shared member-name resolver for dashboard member pickers and moderation logs.
 // Numeric Facebook IDs are identity keys; names are display-only and are never
 // passed to removeUserFromGroup.
@@ -197,7 +199,7 @@ async function resolveGroupMembers(api, threadID, options = {}) {
   ].some(part => Array.isArray(part) ? part.length > 0 : part && typeof part === "object" && Object.keys(part).length > 0));
   if (!hasParticipantData(info) && typeof api?.getThreadList === "function") {
     try {
-      const threads = await callApi(api, "getThreadList", [1000, null, []], timeoutMs);
+      const threads = await getThreadList(api, 1000, timeoutMs);
       const matching = (Array.isArray(threads) ? threads : []).find(item =>
         String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? item?.id ?? "").trim() === String(threadID)
       );
