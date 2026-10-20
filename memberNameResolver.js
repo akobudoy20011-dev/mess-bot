@@ -152,12 +152,6 @@ function indexUserRecords(data, requestedIDs) {
   return out;
 }
 
-function hasParticipantData(info) {
-  if (!info || typeof info !== "object") return false;
-  const { ids } = collectParticipants(info);
-  return ids.size > 0;
-}
-
 function collectParticipants(info) {
   const ids = new Set();
   const names = new Map();
@@ -194,12 +188,14 @@ async function resolveGroupMembers(api, threadID, options = {}) {
   let info = threadInfo && typeof threadInfo === "object" ? threadInfo : null;
   let source = "threadInfo";
 
-  // Keep the historical inbox-list fallback from the last known-good build.
-  // It is isolated behind try/catch because some ws3-fca responses trigger an
-  // internal CustomError; a broken inbox response must not crash the picker.
-  let threadListError = "";
-  if ((!info || typeof info !== "object" || !hasParticipantData(info)) &&
-      typeof api?.getThreadList === "function") {
+  // Fallback to the matching inbox thread when getThreadInfo is empty or
+  // omits participant data. Some ws3-fca sessions expose profile records only
+  // through getThreadList().userInfo.
+  const hasParticipantData = value => Boolean(value && typeof value === "object" && [
+    value.participantIDs, value.participants, value.userInfo,
+    value.participantList, value.participant_list, value.nicknames
+  ].some(part => Array.isArray(part) ? part.length > 0 : part && typeof part === "object" && Object.keys(part).length > 0));
+  if (!hasParticipantData(info) && typeof api?.getThreadList === "function") {
     try {
       const threads = await callApi(api, "getThreadList", [1000, null, []], timeoutMs);
       const matching = (Array.isArray(threads) ? threads : []).find(item =>
@@ -209,28 +205,16 @@ async function resolveGroupMembers(api, threadID, options = {}) {
         info = matching;
         source = "threadList";
       }
-    } catch (error) {
-      threadListError = String(error?.message || error).replace(/[\\r\\n]+/g, " ").slice(0, 180);
+    } catch (_) {
+      // Continue with any partial threadInfo payload; lookups may still help.
     }
   }
-
   if (!info || typeof info !== "object" || !hasParticipantData(info)) {
     return { members: [], diagnostics: {
       threadInfo: Boolean(threadInfo && typeof threadInfo === "object"),
       threadListFallback: source === "threadList",
       participantIds: 0, named: 0, unresolved: 0,
-      threadInfoKeys: info ? Object.keys(info).slice(0, 50) : [],
-      participantFieldShapes: info ? {
-        participantIDs: Array.isArray(info.participantIDs) ? "array:" + info.participantIDs.length : typeof info.participantIDs,
-        participants: Array.isArray(info.participants) ? "array:" + info.participants.length : typeof info.participants,
-        userInfo: Array.isArray(info.userInfo) ? "array:" + info.userInfo.length : typeof info.userInfo,
-        participantList: Array.isArray(info.participantList) ? "array:" + info.participantList.length : typeof info.participantList,
-        participant_list: Array.isArray(info.participant_list) ? "array:" + info.participant_list.length : typeof info.participant_list,
-        nicknames: info.nicknames && typeof info.nicknames === "object" ? "object:" + Object.keys(info.nicknames).length : typeof info.nicknames,
-      } : {},
-      error: threadListError
-        ? "getThreadInfo had no participant IDs; getThreadList failed: " + threadListError
-        : "getThreadInfo returned no participant IDs and getThreadList returned no matching participant data"
+      error: "No usable participant data from getThreadInfo or getThreadList"
     } };
   }
   const { ids, names, nicknameNames } = collectParticipants(info);
