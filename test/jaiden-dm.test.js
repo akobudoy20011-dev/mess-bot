@@ -253,6 +253,7 @@ test('recipient picker cannot override a durable opt-out', async () => {
 
 test('opt-out invalidates a pending queued Jaiden DM before it is sent', async () => {
   const db = makeFakeDb();
+  db.state.sessions.set('54321', { recipient_id: '54321', thread_id: '54321', recipient_name: 'Target', status: 'active', opted_out_at: null, last_inbound_at: null, last_inbound_message_id: null, consecutive_replies: 0 });
   const queued = [];
   const controller = makeController(db, queued);
   const event = (body, timestamp, messageID) => ({ type: 'message', threadID: '54321', senderID: '54321', body, timestamp, messageID });
