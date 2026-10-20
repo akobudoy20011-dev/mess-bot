@@ -177,6 +177,22 @@ test('accepts a private message keyed to the bot account but rejects group threa
   assert.equal(queued.length, 1);
 });
 
+test('accepts a DM when getThreadInfo explicitly identifies a direct thread but omits participant IDs', async () => {
+  const db = makeFakeDb();
+  db.state.sessions.set('12345', { recipient_id: '12345', thread_id: '12345', recipient_name: 'Target', status: 'active', opted_out_at: null, last_inbound_at: null, last_inbound_message_id: null, consecutive_replies: 0 });
+  const queued = [];
+  const controller = makeController(db, queued);
+  const api = {
+    getCurrentUserID: () => 'bot-account',
+    getThreadInfo: (_threadId, callback) => callback(null, { isGroup: false }),
+  };
+  const event = { type: 'message', threadID: 'thread-key-987', senderID: '12345', body: 'hi', timestamp: 1500, messageID: 'direct-fallback-1' };
+
+  assert.equal(await controller.handleIncoming(api, event), true);
+  await waitFor(() => queued.length === 1);
+  assert.equal(queued[0].threadId, '12345');
+});
+
 test('recipient picker activates only a verified group member', async () => {
   const db = makeFakeDb();
   const queued = [];
