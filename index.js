@@ -6849,7 +6849,28 @@ function attemptLogin() {
           // Evaluate the incoming-event deduplicator exactly once per event.
           // Calling it once for diagnostics and again for the real filter would
           // mark the event as seen on the first call, then suppress it on the second.
+          // JaidenPM ingress diagnostics run before filters; never log message text or credentials.
+          const isMessageEvent = event.type === "message" || event.type === "message_reply";
+          if (isMessageEvent) {
+            const rawMessage = event.message && typeof event.message === "object" ? event.message : {};
+            const rawData = event.data && typeof event.data === "object" ? event.data : {};
+            console.log("[JAIDEN-PM-DIAG] listener_event", JSON.stringify({
+              eventType: String(event.type || ""),
+              senderPresent: Boolean(event.senderID || event.senderId || event.authorID || event.author),
+              threadPresent: Boolean(event.threadID || event.threadId || event.thread_id),
+              senderMatchesThread: Boolean(event.senderID && event.threadID && String(event.senderID) === String(event.threadID)),
+              bodyPresent: Boolean(String(event.body || event.text || rawMessage.body || rawMessage.text || rawMessage.content || rawData.body || rawData.text || "").trim()),
+              messageIdPresent: Boolean(event.messageID || event.messageId)
+            }));
+          }
           const passesIncomingFilter = shouldProcessIncomingEvent(event);
+          if (isMessageEvent) {
+            console.log("[JAIDEN-PM-DIAG] listener_filter", JSON.stringify({
+              eventType: String(event.type || ""),
+              passesIncomingFilter,
+              threadPresent: Boolean(event.threadID || event.threadId || event.thread_id)
+            }));
+          }
           if (event?.type === "event" && String(event?.logMessageType || "").startsWith("log:")) {
             const diagnosticData = event?.logMessageData && typeof event.logMessageData === "object"
               ? event.logMessageData
@@ -6913,24 +6934,14 @@ function attemptLogin() {
                 event.threadID
               );
 
-            // JaidenPM diagnostics: identify whether direct messages reach and pass the handler.
-            const isDirectCandidate = String(event.threadID || '') === String(event.senderID || '');
-            if (isDirectCandidate) {
-              console.log("[JAIDEN-PM-DIAG] messenger_event_received", JSON.stringify({
-                eventType: String(event.type || ""),
-                senderPresent: Boolean(event.senderID),
-                threadPresent: Boolean(event.threadID),
-                senderMatchesThread: true,
-                bodyPresent: Boolean(String(event.body || "").trim()),
-                bodyLength: String(event.body || "").trim().length,
-                messageIdPresent: Boolean(event.messageID || event.messageId),
-                passesIncomingFilter
-              }));
-            }
+            // Log handler results for all message events, including sender/thread mismatches.
             const jaidenHandled = await jaidenDm.handleIncoming(api, event);
-            if (isDirectCandidate) {
-              console.log("[JAIDEN-PM-DIAG] handler_result", JSON.stringify({ handled: Boolean(jaidenHandled), eventType: String(event.type || "") }));
-            }
+            console.log("[JAIDEN-PM-DIAG] handler_result", JSON.stringify({
+              handled: Boolean(jaidenHandled),
+              eventType: String(event.type || ""),
+              senderPresent: Boolean(event.senderID || event.senderId || event.authorID || event.author),
+              threadPresent: Boolean(event.threadID || event.threadId || event.thread_id)
+            }));
             if (jaidenHandled) return;
 
             pushDashboardEvent("messenger", "Incoming Messenger message received.", {
