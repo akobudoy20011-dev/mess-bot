@@ -4556,22 +4556,8 @@ async function dashboardGetParticipantIds(api, threadID, knownInfo = null) {
     for (const id of dashboardParticipantIdsFrom(source)) ids.add(id);
   }
 
-  if (!ids.size) {
-    const threads = await dashboardGetThreadList(api);
-    const thread = threads.find(item =>
-      String(item.threadID || item.threadId || item.thread_id || "") === String(threadID)
-    );
-    if (thread) {
-      for (const source of [
-        thread.participantIDs,
-        thread.userInfo,
-        thread.participants,
-        thread.participantList,
-        thread.participant_list,
-      ]) {
-        for (const id of dashboardParticipantIdsFrom(source)) ids.add(id);
-      }
-    }
+  // The inbox-list endpoint is broken in the deployed ws3-fca version.
+  // Do not call it as a fallback; callers can use cached/database participant data.
   }
   return ids;
 }
@@ -4587,25 +4573,15 @@ app.get(
     try {
       let { members, diagnostics } = await resolveGroupMembers(activeMessengerApi, threadID);
 
-      // Some FCA builds expose real member names in getThreadList().userInfo
-      // even when getThreadInfo() and getUserInfo() return generic placeholders.
-      // Merge those official profile records before attempting further lookups.
-      const [profileThreadInfo, profileThreadList] = await Promise.all([
-        dashboardGetThreadInfo(activeMessengerApi, threadID).catch(() => ({})),
-        dashboardGetThreadList(activeMessengerApi).catch(() => []),
-      ]);
-      const profileListedThread = profileThreadList.find(item =>
-        String(item?.threadID || item?.threadId || item?.thread_id || "") === threadID
-      );
+      // Do not call getThreadList for member resolution: this ws3-fca version
+      // throws "utils.CustomError is not a constructor" when Messenger omits
+      // the inbox payload. Use thread info, then the durable database fallback.
+      const profileThreadInfo = await dashboardGetThreadInfo(activeMessengerApi, threadID).catch(() => ({}));
       const profileRows = [
         profileThreadInfo?.userInfo,
         profileThreadInfo?.participants,
         profileThreadInfo?.participantList,
         profileThreadInfo?.participant_list,
-        profileListedThread?.userInfo,
-        profileListedThread?.participants,
-        profileListedThread?.participantList,
-        profileListedThread?.participant_list,
       ];
       const profileNames = new Map();
       for (const source of profileRows) {
@@ -4830,15 +4806,12 @@ app.get(
           !/^\d{6,32}$/.test(name) &&
           !/^(?:facebook(?:\s+user)?|messenger(?:\s+user)?|unknown|unnamed|user)(?:\s+\d+)?$/i.test(name);
       };
-      const [threadInfoResult, threadListResult] = await Promise.all([
-        dashboardGetThreadInfo(activeMessengerApi, threadID).then(value => ({ ok: true, value })).catch(() => ({ ok: false, value: {} })),
-        dashboardGetThreadList(activeMessengerApi).then(value => ({ ok: true, value })).catch(() => ({ ok: false, value: [] })),
-      ]);
+      const threadInfoResult = await dashboardGetThreadInfo(activeMessengerApi, threadID)
+        .then(value => ({ ok: true, value }))
+        .catch(() => ({ ok: false, value: {} }));
+      const threadListResult = { ok: false, value: [] };
       const threadInfo = threadInfoResult.value || {};
-      const threadList = Array.isArray(threadListResult.value) ? threadListResult.value : [];
-      const listedThread = threadList.find(item =>
-        String(item?.threadID || item?.threadId || item?.thread_id || "") === threadID
-      ) || {};
+      const listedThread = {};
       const countProfileRows = source => {
         const rows = Array.isArray(source)
           ? source
@@ -5126,6 +5099,26 @@ app.get(
         known.set(threadID, {
           thread_id: threadID,
           name: groupName,
+          participant_count: 0,
+          last_seen_at: null,
+          is_group: true,
+          metadata_cached: true,
+        });
+      }
+
+      // Seed IDs from durable per-group settings even when no saved title exists.
+      // This keeps configured GCs visible when Messenger metadata endpoints fail.
+      const configuredGroups = await db.query(`
+        SELECT thread_id FROM thread_settings
+        UNION SELECT thread_id FROM banat_thread_targets
+        UNION SELECT thread_id FROM group_photo_guard
+      `);
+      for (const row of configuredGroups.rows || []) {
+        const threadID = String(row.thread_id || "").trim();
+        if (!/^\d{6,32}$/.test(threadID) || known.has(threadID)) continue;
+        known.set(threadID, {
+          thread_id: threadID,
+          name: "Group ···" + threadID.slice(-4),
           participant_count: 0,
           last_seen_at: null,
           is_group: true,
