@@ -202,6 +202,15 @@ async function resolveGroupMembers(api, threadID, options = {}) {
       threadInfo: Boolean(threadInfo && typeof threadInfo === "object"),
       threadListFallback: source === "threadList",
       participantIds: 0, named: 0, unresolved: 0,
+      threadInfoKeys: info ? Object.keys(info).slice(0, 50) : [],
+      participantFieldShapes: info ? {
+        participantIDs: Array.isArray(info.participantIDs) ? "array:" + info.participantIDs.length : typeof info.participantIDs,
+        participants: Array.isArray(info.participants) ? "array:" + info.participants.length : typeof info.participants,
+        userInfo: Array.isArray(info.userInfo) ? "array:" + info.userInfo.length : typeof info.userInfo,
+        participantList: Array.isArray(info.participantList) ? "array:" + info.participantList.length : typeof info.participantList,
+        participant_list: Array.isArray(info.participant_list) ? "array:" + info.participant_list.length : typeof info.participant_list,
+        nicknames: info.nicknames && typeof info.nicknames === "object" ? "object:" + Object.keys(info.nicknames).length : typeof info.nicknames,
+      } : {},
       error: "getThreadInfo returned no participant IDs; inbox-list fallback is disabled"
     } };
   }
