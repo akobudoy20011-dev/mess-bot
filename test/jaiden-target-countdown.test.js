@@ -30,7 +30,7 @@ test("only the selected target cancels a count; other speakers are suppressed", 
   const sent = [];
   const countdown = createJaidenTargetCountdown({
     inactivityMs: 10,
-    countIntervalMs: 20,
+    countIntervalMs: 1_000,
     sendMessage: async (_api, message) => { sent.push(message); },
   });
 
