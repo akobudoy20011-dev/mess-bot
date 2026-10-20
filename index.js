@@ -6234,21 +6234,18 @@ function attemptLogin() {
     // may reject before calling its callback, which otherwise bypasses the
     // callback's replacement-session cleanup and schedules endless retries.
     if (isReplacementSession) {
+      const failureDetail = getFacebookLoginErrorMessage(error);
       pendingFacebookAppState = null;
       loginInProgress = false;
 
-      if (isDefinitiveFacebookAuthenticationRejection(dashboardLoginError)) {
+      if (isDefinitiveFacebookAuthenticationRejection(failureDetail)) {
         messengerAuthenticationRejected = !activeMessengerApi;
         if (!activeMessengerApi) watchdogSetMessengerConnected(false);
-        dashboardLoginError = activeMessengerApi
-          ? "Facebook explicitly rejected the replacement session; the existing Messenger session remains active."
-          : "Facebook explicitly rejected the replacement session. Automatic retries are paused; complete any security review, then upload a fresh session when the account is cleared.";
+        dashboardLoginError = `Replacement session rejected: ${failureDetail}`;
         console.warn("[AUTH] Replacement session explicitly rejected; discarded without retry.");
       } else {
-        dashboardLoginError = activeMessengerApi
-          ? "Replacement session could not be validated; the existing Messenger session remains active. Upload it again only after checking the session."
-          : "Replacement session could not be validated. Automatic retries are paused; check Facebook access and upload a fresh session to retry.";
-        console.warn("[AUTH] Replacement session validation failed ambiguously; discarded without retry.");
+        dashboardLoginError = `Replacement session login failed: ${failureDetail}`;
+        console.warn("[AUTH] Replacement session validation failed; discarded without retry.");
       }
       return;
     }
@@ -6391,16 +6388,14 @@ function attemptLogin() {
           pendingFacebookAppState = null;
           loginInProgress = false;
 
+          const failureDetail = getFacebookLoginErrorMessage(loginError || "No API object returned.");
+          dashboardLoginError = `Uploaded session login failed: ${failureDetail}`;
           if (activeMessengerApi) {
-            dashboardLoginError =
-              "Uploaded Facebook session was rejected; the existing Messenger session remains active.";
-            console.warn("[AUTH] Uploaded replacement session rejected; keeping the existing Messenger session.");
+            console.warn("[AUTH] Uploaded replacement session failed; keeping the existing Messenger session.");
             return;
           }
 
-          dashboardLoginError =
-            "Uploaded Facebook session was rejected. Upload a fresh session export or cookie header.";
-          console.warn("[AUTH] Uploaded Facebook session rejected; waiting for dashboard recovery.");
+          console.warn("[AUTH] Uploaded session login failed; waiting for dashboard recovery.");
           return;
         }
 
