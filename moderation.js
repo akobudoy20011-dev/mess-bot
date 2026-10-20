@@ -2,6 +2,7 @@
 
 const { resolveModerationTarget } = require("./moderation-target");
 const { resolveMemberName } = require("./memberNameResolver");
+const { getThreadList } = require("./threadListCoordinator");
 
 const db = require("./db");
 
@@ -3345,38 +3346,7 @@ async function removeFromGroup(
     // This is the next authoritative source when thread-info responses omit roles.
     if (!admins.length && typeof api.getThreadList === "function") {
       try {
-        const threads = await new Promise((resolve, reject) => {
-          let settled = false;
-          const timer = setTimeout(() => {
-            if (settled) return;
-            settled = true;
-            resolve([]);
-          }, 8000);
-          const finish = (...args) => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            if (args.length > 1) {
-              const [error, rows] = args;
-              if (error) reject(error);
-              else resolve(Array.isArray(rows) ? rows : []);
-            } else {
-              const [rows] = args;
-              if (rows instanceof Error) reject(rows);
-              else resolve(Array.isArray(rows) ? rows : []);
-            }
-          };
-          try {
-            const result = api.getThreadList(1000, null, [], finish);
-            if (result && typeof result.then === "function") {
-              result.then(rows => finish(null, rows), error => finish(error));
-            } else if (Array.isArray(result)) {
-              finish(null, result);
-            }
-          } catch (error) {
-            finish(error);
-          }
-        });
+        const threads = await getThreadList(api, 1000, 8000);
         const listedThread = threads.find(item =>
           String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? "") === String(threadID)
         );
