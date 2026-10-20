@@ -6920,6 +6920,7 @@ function attemptLogin() {
             return;
           }
 
+          const normalizedThreadID = event && (event.threadID || event.threadId || event.thread_id);
           if (
             (
               event.type ===
@@ -6927,15 +6928,14 @@ function attemptLogin() {
               event.type ===
                 "message_reply"
             ) &&
-            event.threadID
+            normalizedThreadID
           ) {
-            const threadID =
-              String(
-                event.threadID
-              );
+            // Normalize known FCA event variants before downstream message handlers.
+            const normalizedEvent = event.threadID ? event : { ...event, threadID: String(normalizedThreadID) };
+            const threadID = String(normalizedThreadID);
 
             // Log handler results for all message events, including sender/thread mismatches.
-            const jaidenHandled = await jaidenDm.handleIncoming(api, event);
+            const jaidenHandled = await jaidenDm.handleIncoming(api, normalizedEvent);
             console.log("[JAIDEN-PM-DIAG] handler_result", JSON.stringify({
               handled: Boolean(jaidenHandled),
               eventType: String(event.type || ""),
