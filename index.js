@@ -5115,10 +5115,32 @@ app.get(
         known.get(String(threadID)).last_seen_at = new Date(Number(lastSeen) || Date.now()).toISOString();
         continue;
       }
+      const addPersistedFallback = () => {
+        // If Facebook's thread-info and inbox APIs are both unavailable, keep
+        // durable dashboard-managed threads visible rather than returning an
+        // empty picker. The ID suffix makes these degraded entries identifiable
+        // until Messenger starts returning names again.
+        if (candidate.priority > 2) return;
+        known.set(String(threadID), {
+          thread_id: String(threadID),
+          name: "Group ···" + String(threadID).slice(-4),
+          participant_count: 0,
+          last_seen_at: lastSeen ? new Date(Number(lastSeen)).toISOString() : null,
+          is_group: true,
+          name_unavailable: true,
+        });
+      };
       try {
         const info = await dashboardGetThreadInfo(activeMessengerApi, threadID);
         const participants = Array.isArray(info.participantIDs) ? info.participantIDs : [];
-        if (participants.length < 3) continue;
+        if (participants.length < 3) {
+          const hasUsableThreadInfo = Boolean(
+            info.threadName || info.name || info.threadID ||
+            (Array.isArray(info.participantIDs) && info.participantIDs.length > 0)
+          );
+          if (!hasUsableThreadInfo) addPersistedFallback();
+          continue;
+        }
         known.set(String(threadID), {
           thread_id: String(threadID),
           name: String(info.threadName || info.name || "Unnamed group").slice(0, 160),
@@ -5128,6 +5150,7 @@ app.get(
         });
       } catch (error) {
         console.warn("[DASHBOARD] Could not inspect thread " + threadID + ":", error?.message || error);
+        addPersistedFallback();
       }
     }
 
