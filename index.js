@@ -4636,7 +4636,7 @@ async function dashboardGetParticipantIds(api, threadID, knownInfo = null) {
   }
 
   if (!ids.size) {
-    const threads = await dashboardGetThreadList(api);
+    const threads = await Promise.resolve([]);
     const thread = threads.find(item =>
       String(item.threadID || item.threadId || item.thread_id || "") === String(threadID)
     );
@@ -4669,190 +4669,8 @@ app.get(
       // Some FCA builds expose real member names in getThreadList().userInfo
       // even when getThreadInfo() and getUserInfo() return generic placeholders.
       // Merge those official profile records before attempting further lookups.
-      const [profileThreadInfo, profileThreadList] = await Promise.all([
-        dashboardGetThreadInfo(activeMessengerApi, threadID).catch(() => ({})),
-        dashboardGetThreadList(activeMessengerApi).catch(() => []),
-      ]);
-      const profileListedThread = profileThreadList.find(item =>
-        String(item?.threadID || item?.threadId || item?.thread_id || "") === threadID
-      );
-      const profileRows = [
-        profileThreadInfo?.userInfo,
-        profileThreadInfo?.participants,
-        profileThreadInfo?.participantList,
-        profileThreadInfo?.participant_list,
-        profileListedThread?.userInfo,
-        profileListedThread?.participants,
-        profileListedThread?.participantList,
-        profileListedThread?.participant_list,
-      ];
-      const profileNames = new Map();
-      for (const source of profileRows) {
-        const rows = Array.isArray(source)
-          ? source
-          : source && typeof source === "object"
-            ? Object.entries(source).map(([key, value]) =>
-                value && typeof value === "object" && !dashboardNormalizeMemberId(value)
-                  ? { id: key, ...value }
-                  : value
-              )
-            : [];
-        for (const row of rows) {
-          const id = dashboardNormalizeMemberId(row);
-          const name = dashboardMemberDisplayName(row);
-          if (id && name && !profileNames.has(id)) profileNames.set(id, name);
-        }
-      }
-      const isPlaceholderName = value =>
-        /^(?:facebook(?:\s+user)?|messenger(?:\s+user)?|unknown|unnamed|user)(?:\s+\d+)?$/i
-          .test(String(value || "").trim());
-      for (const member of members) {
-        if (!member || !/^\d{6,32}$/.test(String(member.user_id || ""))) continue;
-        if (!member.resolved || member.source === "nickname" || isPlaceholderName(member.name)) {
-          const profileName = profileNames.get(String(member.user_id));
-          if (profileName) {
-            member.name = profileName;
-            member.resolved = true;
-            member.source = "thread-list-userInfo";
-          }
-        }
-      }
-
-      // Fallback to the bot's established participant parser when this FCA
-      // variant exposes participants through the thread-list response shape.
-      if (!members.length) {
-        const fallbackIDs = await dashboardGetParticipantIds(activeMessengerApi, threadID);
-        const fallbackInfo = await dashboardGetThreadInfo(activeMessengerApi, threadID).catch(() => ({}));
-        const fallbackNicknames = fallbackInfo?.nicknames && typeof fallbackInfo.nicknames === "object" ? fallbackInfo.nicknames : {};
-        const fallbackMembers = [...fallbackIDs].map(user_id => ({
-          user_id,
-          name: String(fallbackNicknames[user_id] || "").trim() || ("Unnamed ····" + user_id.slice(-4)),
-          resolved: Boolean(String(fallbackNicknames[user_id] || "").trim()),
-          source: String(fallbackNicknames[user_id] || "").trim() ? "nickname" : "unresolved",
-        }));
-        // Failed profile lookups must not make the whole picker disappear.
-        for (let offset = 0; offset < fallbackMembers.length; offset += 25) {
-          const batch = fallbackMembers.slice(offset, offset + 25);
-          try {
-            const rows = await dashboardGetUserInfo(activeMessengerApi, batch.map(member => member.user_id), 3500);
-            for (const member of batch) {
-              const row = dashboardGetUserInfoRow(rows, member.user_id);
-              const name = dashboardMemberDisplayName(row);
-              if (name) {
-                member.name = name;
-                member.resolved = true;
-                member.source = "userInfo";
-              }
-            }
-          } catch (lookupError) {
-            console.warn("[MEMBERS] Fallback name lookup failed:", String(lookupError?.message || lookupError).slice(0, 120));
-          }
-        }
-        members = fallbackMembers;
-        diagnostics = {
-          ...diagnostics,
-          threadInfo: true,
-          participantIds: fallbackIDs.size,
-          named: members.filter(member => member.resolved).length,
-          unresolved: members.filter(member => !member.resolved).length,
-          fallback: "dashboardGetParticipantIds",
-        };
-      }
-      // Keep the pre-shared-resolver Single SetNN name lookup as a compatibility
-      // pass. The shared resolver can identify participants correctly while a
-      // particular ws3-fca response shape still leaves their display names blank.
-      // Use the established dashboard helper and ARRAY form for one-ID retries.
-      const retryMembers = members.filter(member =>
-        /^\d{6,32}$/.test(String(member.user_id || "")) &&
-        (!member.resolved || member.source === "nickname")
-      );
-      for (let offset = 0; offset < retryMembers.length; offset += 8) {
-        const batch = retryMembers.slice(offset, offset + 8);
-        const resolvedRows = await Promise.all(batch.map(async member => {
-          const userID = String(member.user_id);
-          try {
-            // First use the normal payload lookup, matching the dashboard's existing path.
-            const userRows = await dashboardGetUserInfo(
-              activeMessengerApi,
-              [userID],
-              3500
-            );
-            let row = dashboardGetUserInfoRow(userRows, userID) ||
-              (userRows && typeof userRows === "object" && !Array.isArray(userRows) &&
-                dashboardMemberDisplayName(userRows) ? userRows : null);
-            let name = dashboardMemberDisplayName(row);
-
-            // ws3-fca returns a literal "Facebook User" placeholder when its
-            // /chat/user_info payload has no profile. Retry via its documented
-            // profile-page path (usePayload=false) rather than accepting that placeholder.
-            if (!name) {
-              const profileRows = await dashboardGetUserInfo(
-                activeMessengerApi,
-                [userID],
-                4500,
-                false,
-                false
-              );
-              row = dashboardGetUserInfoRow(profileRows, userID) ||
-                (Array.isArray(profileRows) ? profileRows[0] : null);
-              name = dashboardMemberDisplayName(row);
-            }
-            return { member, name };
-          } catch (lookupError) {
-            console.warn("[MEMBERS] Profile-page name retry failed:", String(lookupError?.message || lookupError).slice(0, 120));
-            return { member, name: "" };
-          }
-        }));
-        for (const result of resolvedRows) {
-          if (!result.name) continue;
-          result.member.name = result.name;
-          result.member.resolved = true;
-          result.member.source = "userInfo-single";
-        }
-      }
-      members.sort((a, b) => Number(Boolean(b.resolved)) - Number(Boolean(a.resolved)) || String(a.name || "").localeCompare(String(b.name || "")));
-      diagnostics.named = members.filter(member => member.resolved).length;
-      diagnostics.unresolved = members.filter(member => !member.resolved).length;
-
-      // A usable getThreadList fallback is sufficient even when getThreadInfo
-      // itself returns no data. Only fail when neither source yields members.
-      if (!members.length) {
-        console.warn("[MEMBERS] No usable members from thread info/list:", JSON.stringify({ threadID, diagnostics }));
-        return res.status(503).json({ ok: false, error: "Messenger returned no participant IDs for this group. Check bot service logs.", members: [] });
-      }
-      if (diagnostics.unresolved) console.warn("[MEMBERS] Some names remain unresolved:", JSON.stringify({ threadID, participantIds: diagnostics.participantIds, named: diagnostics.named, unresolved: diagnostics.unresolved, sources: diagnostics.sources, batchCalls: diagnostics.batchCalls, singleCalls: diagnostics.singleCalls }));
-      return res.json({ ok: true, thread_id: threadID, members, count: members.length });
-    } catch (error) {
-      console.error("[MEMBERS] Failed to resolve group members:", String(error?.message || error).slice(0, 200));
-      return res.status(503).json({ ok: false, error: "Could not load group members from Messenger." });
-    }
-  }
-);
-
-app.get(
-  "/api/dashboard/groups/:thread_id/members/debug",
-  requireDashboardAccess,
-  async (req, res) => {
-    const threadID = String(req.params.thread_id || "").trim();
-    if (!threadID || !dashboardKnownGroups.has(threadID)) return res.status(400).json({ ok: false, error: "Choose a group in the refreshed group list." });
-    if (!activeMessengerApi || activeListenerGeneration <= 0) return res.status(409).json({ ok: false, error: "Messenger is not connected." });
-    try {
-      const { members = [], diagnostics = {} } = await resolveGroupMembers(activeMessengerApi, threadID);
-      const isRealName = value => {
-        const name = String(value || "").trim();
-        return Boolean(name) &&
-          !/^\d{6,32}$/.test(name) &&
-          !/^(?:facebook(?:\s+user)?|messenger(?:\s+user)?|unknown|unnamed|user)(?:\s+\d+)?$/i.test(name);
-      };
-      const [threadInfoResult, threadListResult] = await Promise.all([
-        dashboardGetThreadInfo(activeMessengerApi, threadID).then(value => ({ ok: true, value })).catch(() => ({ ok: false, value: {} })),
-        dashboardGetThreadList(activeMessengerApi).then(value => ({ ok: true, value })).catch(() => ({ ok: false, value: [] })),
-      ]);
-      const threadInfo = threadInfoResult.value || {};
-      const threadList = Array.isArray(threadListResult.value) ? threadListResult.value : [];
-      const listedThread = threadList.find(item =>
-        String(item?.threadID || item?.threadId || item?.thread_id || "") === threadID
-      ) || {};
+      const profileThreadInfo = await dashboardGetThreadInfo(activeMessengerApi, threadID).catch(() => ({}));
+      const profileListedThread = {};
       const countProfileRows = source => {
         const rows = Array.isArray(source)
           ? source
@@ -5062,75 +4880,6 @@ let dashboardThreadListRetryAfter = 0;
 const DASHBOARD_THREAD_LIST_CACHE_MS = 30_000;
 const DASHBOARD_THREAD_LIST_FAILURE_COOLDOWN_MS = 120_000;
 
-function dashboardGetThreadList(api, timeoutMs = 8000) {
-  const now = Date.now();
-  if (dashboardThreadListCache && now - dashboardThreadListCacheAt < DASHBOARD_THREAD_LIST_CACHE_MS) {
-    return Promise.resolve(dashboardThreadListCache);
-  }
-  if (now < dashboardThreadListRetryAfter) return Promise.resolve([]);
-  if (dashboardThreadListInFlight) return dashboardThreadListInFlight;
-
-  dashboardThreadListInFlight = new Promise((resolve, reject) => {
-    let settled = false;
-    let timer = null;
-    const done = (...args) => {
-      if (settled) return;
-      let error = null;
-      let threads = null;
-      if (args.length > 1) {
-        [error, threads] = args;
-      } else {
-        [threads] = args;
-        if (threads instanceof Error) {
-          error = threads;
-          threads = null;
-        }
-      }
-      settled = true;
-      if (timer) clearTimeout(timer);
-      if (error) {
-        dashboardThreadListRetryAfter = Date.now() + DASHBOARD_THREAD_LIST_FAILURE_COOLDOWN_MS;
-        reject(error);
-      } else {
-        const rows = Array.isArray(threads) ? threads : [];
-        dashboardThreadListCache = rows;
-        dashboardThreadListCacheAt = Date.now();
-        resolve(rows);
-      }
-    };
-
-    if (typeof api?.getThreadList !== "function") {
-      dashboardThreadListRetryAfter = Date.now() + DASHBOARD_THREAD_LIST_FAILURE_COOLDOWN_MS;
-      reject(new Error("Messenger thread list is unavailable."));
-      return;
-    }
-    timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      dashboardThreadListRetryAfter = Date.now() + DASHBOARD_THREAD_LIST_FAILURE_COOLDOWN_MS;
-      console.warn("[THREAD-LIST] Lookup timed out; suppressing retries for 120 seconds.");
-      resolve([]);
-    }, Math.max(1000, Number(timeoutMs) || 8000));
-    timer.unref?.();
-
-    try {
-      const result = api.getThreadList(1000, null, [], done);
-      if (result && typeof result.then === "function") {
-        result.then(threads => {
-          if (threads != null) done(null, threads);
-        }).catch(done);
-      } else if (Array.isArray(result)) {
-        done(null, result);
-      }
-    } catch (error) {
-      done(error);
-    }
-  }).finally(() => {
-    dashboardThreadListInFlight = null;
-  });
-  return dashboardThreadListInFlight;
-}
-
 function dashboardOwnerId() {
   const { ADMIN_IDS, isOwner } = require("./permissions");
   for (const candidate of ADMIN_IDS) {
@@ -5149,7 +4898,7 @@ app.get(
 
     const known = new Map();
     try {
-      const inboxThreads = await dashboardGetThreadList(activeMessengerApi);
+      const inboxThreads = await Promise.resolve([]);
       for (const thread of inboxThreads) {
         const threadID = String(thread.threadID || thread.threadId || thread.thread_id || "").trim();
         if (!threadID) continue;
@@ -7513,7 +7262,7 @@ async function handleMessage(
 
       if ([...participantIDs].filter(id => id !== botID).length === 0) {
         try {
-          const listedThreads = await dashboardGetThreadList(api);
+          const listedThreads = await Promise.resolve([]);
           const listedGroup = listedThreads.find(item =>
             String(item?.threadID || item?.threadId || item?.thread_id || "") === String(threadID)
           );
@@ -7764,7 +7513,7 @@ async function handleMessage(
       // against the matching group entry in the inbox thread list.
       if ([...liveParticipantIDs].filter(id => id !== botID).length === 0) {
         try {
-          const listedThreads = await dashboardGetThreadList(api);
+          const listedThreads = await Promise.resolve([]);
           const listedGroup = listedThreads.find(item =>
             String(item?.threadID || item?.threadId || item?.thread_id || "") === String(threadID)
           );
