@@ -152,6 +152,12 @@ function indexUserRecords(data, requestedIDs) {
   return out;
 }
 
+function hasParticipantData(info) {
+  if (!info || typeof info !== "object") return false;
+  const { ids } = collectParticipants(info);
+  return ids.size > 0;
+}
+
 function collectParticipants(info) {
   const ids = new Set();
   const names = new Map();
@@ -196,7 +202,7 @@ async function resolveGroupMembers(api, threadID, options = {}) {
       threadInfo: Boolean(threadInfo && typeof threadInfo === "object"),
       threadListFallback: source === "threadList",
       participantIds: 0, named: 0, unresolved: 0,
-      error: "No usable participant data from getThreadInfo or getThreadList"
+      error: "getThreadInfo returned no participant IDs; inbox-list fallback is disabled"
     } };
   }
   const { ids, names, nicknameNames } = collectParticipants(info);
