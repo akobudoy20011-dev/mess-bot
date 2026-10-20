@@ -4730,7 +4730,30 @@ app.get(
       return res.json({ ok: true, thread_id: threadID, members, count: members.length });
     } catch (error) {
       console.error("[MEMBERS] Failed to resolve group members:", String(error?.message || error).slice(0, 200));
-      return res.status(503).json({ ok: false, error: "Could not load group members from Messenger." });
+      // Messenger profile APIs may fail even when member records were saved earlier.
+      // Fall back to durable names so the dashboard can still show the participant list.
+      try {
+        const savedMembers = await db.query(
+          `SELECT user_id,
+                  COALESCE(NULLIF(BTRIM(display_name), ''), 'Member ····' || RIGHT(user_id, 4)) AS display_name,
+                  (display_name IS NOT NULL AND BTRIM(display_name) <> '') AS has_saved_name
+           FROM users
+           WHERE thread_id = $1 AND user_id ~ '^\\d{6,32}$'
+           ORDER BY display_name NULLS LAST, user_id`,
+          [threadID]
+        );
+        const members = (savedMembers.rows || []).map(row => ({
+          user_id: String(row.user_id),
+          name: String(row.display_name || ("Member ····" + String(row.user_id).slice(-4))),
+          resolved: row.has_saved_name === true,
+          source: "database-fallback",
+        }));
+        return res.json({ ok: true, thread_id: threadID, members, count: members.length, fallback: "database",
+          warning: "Messenger profile lookup failed; showing saved member records." });
+      } catch (dbError) {
+        console.error("[MEMBERS] Database fallback failed:", String(dbError?.message || dbError).slice(0, 200));
+        return res.status(503).json({ ok: false, error: "Could not load group members from Messenger or saved records." });
+      }
     }
   }
 );
@@ -5083,8 +5106,7 @@ app.get(
 
     // Include recently active groups that may not be present in the inbox page.
     const candidates = Array.from(activeThreads.entries())
-      .sort((a, b) => Number(b[1]) - Number(a[1]))
-      .slice(0, 100);
+      .sort((a, b) => Number(b[1]) - Number(a[1]));
     for (const [threadID, lastSeen] of candidates) {
       if (known.has(String(threadID))) {
         known.get(String(threadID)).last_seen_at = new Date(Number(lastSeen) || Date.now()).toISOString();
