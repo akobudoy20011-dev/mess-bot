@@ -5795,6 +5795,24 @@ function parseFacebookCookieHeader(header, source) {
     throw new Error(`${source} must be a cookie array, a wrapped cookie export, JSON text, or a cookie-header string.`);
     }
 
+// ws3-fca 2.0.1 expects options.appState to be a cookie-header string
+// and calls .split(";") internally. Keep normalized arrays for storage, but
+// serialize them at the final login boundary so array uploads cannot crash.
+function facebookAppStateToCookieHeader(appState, source = "Facebook appState") {
+  const cookies = normalizeFacebookAppState(appState, source);
+  if (!Array.isArray(cookies) || cookies.length === 0) {
+    throw new Error(`${source} must contain at least one cookie.`);
+  }
+  return cookies.map((cookie) => {
+    const key = String(cookie.key || cookie.name || "").trim();
+    const value = cookie.value;
+    if (!key || typeof value !== "string") {
+      throw new Error(`${source} contains an invalid cookie name/value.`);
+    }
+    return `${key}=${value}`;
+  }).join("; ");
+}
+
 function getLegacySessionCryptoSecret() {
   return String(process.env.ECLIPSE_DASHBOARD_API_KEY || process.env.DATABASE_URL || "").trim();
 }
@@ -6199,7 +6217,25 @@ function attemptLogin() {
   loginInProgress = true;
   const thisGeneration = ++listenerGeneration;
 
-  const loginInput = { appState: candidateAppState };
+  let loginInput;
+  try {
+    loginInput = {
+      appState: facebookAppStateToCookieHeader(
+        candidateAppState,
+        isReplacementSession ? "Uploaded Facebook session" : "Configured Facebook session"
+      ),
+    };
+  } catch (error) {
+    loginInProgress = false;
+    if (isReplacementSession) pendingFacebookAppState = null;
+    dashboardLoginError = error?.message || "Facebook session input is invalid.";
+    console.error("[LOGIN] Session normalization failed:", dashboardLoginError);
+    pushDashboardEvent("login-failed", "Messenger session input could not be normalized.", {
+      detail: dashboardLoginError.slice(0, 240),
+      session_source: isReplacementSession ? "replacement" : appStateSource,
+    });
+    return;
+  }
 
   let loginSettled = false;
 
