@@ -287,4 +287,28 @@ test('recognizes nested ws3-fca direct-message flags while still rejecting neste
   const groupEvent = { type: 'message', threadID: 'group-999', senderID: '12345', body: 'hi', data: { is_group: true }, timestamp: 5000, messageID: 'nested-group-flag-1' };
   assert.equal(await controller.handleIncoming(api, groupEvent), false);
   assert.equal(queued.length, 1);
+
+test('rejects contradictory direct and group flags across event wrappers', async () => {
+  const db = makeFakeDb();
+  db.state.sessions.set('12345', { recipient_id: '12345', thread_id: '12345', recipient_name: 'Target', status: 'active', opted_out_at: null, last_inbound_at: null, last_inbound_message_id: null, consecutive_replies: 0 });
+  const queued = [];
+  const controller = makeController(db, queued);
+  const api = {
+    getCurrentUserID: () => 'bot-account',
+    getThreadInfo: () => { throw new Error('conflicting explicit flags must reject without thread lookup'); },
+  };
+  const contradictoryEvent = {
+    type: 'message',
+    threadID: 'thread-key-987',
+    senderID: '12345',
+    body: 'hi',
+    isGroup: false,
+    data: { is_group: true },
+    timestamp: 6000,
+    messageID: 'contradictory-group-flag-1',
+  };
+  assert.equal(await controller.handleIncoming(api, contradictoryEvent), false);
+  assert.equal(queued.length, 0);
+});
+
 });
