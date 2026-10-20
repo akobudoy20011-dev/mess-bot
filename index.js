@@ -68,6 +68,7 @@ const trafficDeliveryStore = require("./trafficDeliveryHistory");
 const { resolveTargetName } = require("./targetName");
 const { pickBanatJaidenReply } = require("./banat-jaiden");
 const { createJaidenMessageQueue } = require("./jaiden-message-queue");
+const { createJaidenTargetCountdown } = require("./jaiden-target-countdown");
 const { createBanatSendQueue } = require("./banat-send-queue");
 const { registerGroupProfileRoutes, handleGroupProfileEvent } = require("./groupProfileRoutes");
 const { resolveGroupMembers, noteEvent: noteMemberNameEvent } = require("./memberNameResolver");
@@ -4960,6 +4961,7 @@ app.delete(
     }
     try {
       await db.clearBanatThreadTarget(threadID);
+      jaidenTargetCountdown.stop(threadID);
       clearJaidenCooldownState(threadID);
       clearBanatDirectedTarget(threadID);
       clearBanatConversationTarget(threadID);
@@ -11642,6 +11644,37 @@ const BANAT_DECISION_MIN_MS = Math.max(
 // not reset into an immediate reply every time someone talks.
 const banatBurstState = new Map();
 const jaidenCooldownState = new Map();
+const jaidenTargetCountdown = createJaidenTargetCountdown({
+  inactivityMs: 5 * 60 * 1000,
+  countIntervalMs: 2 * 1000,
+  sendMessage(api, message, threadID) {
+    return new Promise((resolve, reject) => {
+      if (typeof api?.sendMessage !== "function") {
+        reject(new Error("Messenger sendMessage is unavailable."));
+        return;
+      }
+      api.sendMessage(message, threadID, (error, info) => {
+        if (error) reject(error);
+        else resolve(info);
+      });
+    });
+  },
+  onCountdownStart(threadID) {
+    // Drop queued Jaiden/Banat replies so the count owns the group's send lane.
+    clearJaidenCooldownState(threadID);
+    clearBanatBurstState(threadID);
+    console.log("[JAIDEN COUNTDOWN] Started for thread " + threadID);
+  },
+  onCountdownCancel(threadID) {
+    console.log("[JAIDEN COUNTDOWN] Target returned; cancelled for thread " + threadID);
+  },
+  onCountdownFinish(threadID) {
+    console.log("[JAIDEN COUNTDOWN] Completed for thread " + threadID);
+  },
+  onError(threadID, error) {
+    console.error("[JAIDEN COUNTDOWN] Send failed in thread " + threadID + ":", error?.message || error);
+  },
+});
 
 function scheduleJaidenReply(threadID, targetID, job, settings = {}) {
   const threadKey = String(threadID || "").trim();
@@ -12129,6 +12162,15 @@ async function handleAutomaticBanatMessage({
 }) {
   const threadID = threadId;
 
+  // During a count, ignore other speakers so their ordinary handlers cannot
+  // interleave replies. A message from the selected target cancels the count.
+  const countdownGate = jaidenTargetCountdown.handleIncomingMessage({
+    threadID,
+    senderID: senderId,
+    api,
+  });
+  if (countdownGate.suppress) return true;
+
   // ! commands are routed here only when the dashboard explicitly enables
   // the Jaiden trigger for this group's saved target.
   if (/^!/.test(String(body || ""))) {
@@ -12169,6 +12211,19 @@ async function handleAutomaticBanatMessage({
     targetLookupSucceeded = true;
   } catch (error) {
     console.warn("[BANAT] Could not load saved dashboard target:", error?.message || error);
+  }
+
+  // Engagement-based presence: only the selected target's own messages refresh
+  // the five-minute inactivity timer. This is not Facebook online-status data.
+  if (
+    savedBanatTarget?.target_user_id &&
+    String(senderId || "").trim() === String(savedBanatTarget.target_user_id).trim()
+  ) {
+    jaidenTargetCountdown.noteTargetActivity({
+      threadID,
+      targetID: savedBanatTarget.target_user_id,
+      api,
+    });
   }
 
   if (!roastEnabled && !slashPoolEnabled && !savedBanatTarget?.target_user_id) {
