@@ -66,9 +66,7 @@ const { login } = require("ws3-fca");
 const db = require("./db");
 const trafficDeliveryStore = require("./trafficDeliveryHistory");
 const { resolveTargetName } = require("./targetName");
-const { pickBanatJaidenReply } = require("./banat-jaiden");
 const { createJaidenMessageQueue } = require("./jaiden-message-queue");
-const { createJaidenTargetCountdown } = require("./jaiden-target-countdown");
 const { createBanatSendQueue } = require("./banat-send-queue");
 const { registerGroupProfileRoutes, handleGroupProfileEvent } = require("./groupProfileRoutes");
 const { resolveGroupMembers, noteEvent: noteMemberNameEvent } = require("./memberNameResolver");
@@ -1493,7 +1491,7 @@ function trafficSafetyStatus() {
   };
 }
 
-function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null, shouldSend = null) {
+function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null) {
   if (trafficShuttingDown) {
     trafficTotalRejected++;
 
@@ -1542,7 +1540,6 @@ function trafficQueueSend(api, message, threadID, callback, replyToMessageID = n
     threadID: String(threadID),
     callback,
     replyToMessageID: replyToMessageID || null,
-    shouldSend: typeof shouldSend === 'function' ? shouldSend : null,
     enqueuedAt: trafficNow(),
   });
 
@@ -1572,16 +1569,6 @@ async function trafficProcessQueue() {
     while (trafficSendQueue.length) {
       const job =
         trafficSendQueue[0];
-
-      if (job.shouldSend && !job.shouldSend()) {
-        trafficSendQueue.shift();
-        const cancelled = new Error('Pending Messenger send cancelled by recipient/session state.');
-        cancelled.code = 'ECLIPSE_SEND_CANCELLED';
-        if (typeof job.callback === 'function') {
-          try { job.callback(cancelled); } catch (error) { console.error('[TRAFFIC] Cancel callback failed:', error); }
-        }
-        continue;
-      }
 
       const decision =
         trafficCanSendNow(
@@ -2126,16 +2113,14 @@ function trafficSendMessage(
   message,
   threadID,
   callback,
-  replyToMessageID = null,
-  shouldSend = null
+  replyToMessageID = null
 ) {
   return trafficQueueSend(
     api,
     message,
     threadID,
     callback,
-    replyToMessageID,
-    shouldSend
+    replyToMessageID
   );
 }
 
@@ -4407,59 +4392,6 @@ function dashboardGetThreadInfo(api, threadID, timeoutMs = 8000) {
 }
 
 
-function dashboardGetThreadList(api, timeoutMs = 8000) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let timer = null;
-    const done = (...args) => {
-      if (settled) return;
-      let error = null;
-      let threads = null;
-      if (args.length > 1) {
-        [error, threads] = args;
-      } else {
-        [threads] = args;
-        if (threads instanceof Error) {
-          error = threads;
-          threads = null;
-        }
-      }
-      settled = true;
-      if (timer) clearTimeout(timer);
-      if (error) reject(error);
-      else resolve(Array.isArray(threads) ? threads : []);
-    };
-    if (typeof api?.getThreadList !== "function") {
-      reject(new Error("Messenger thread list is unavailable."));
-      return;
-    }
-
-    // Some ws3-fca calls never invoke their callback after an upstream API
-    // failure. Return an empty list after a bounded wait rather than hanging.
-    timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      console.warn("[THREAD-LIST] Lookup timed out; no fallback thread list is available.");
-      resolve([]);
-    }, Math.max(1000, Number(timeoutMs) || 8000));
-    timer.unref?.();
-
-    try {
-      const result = api.getThreadList(1000, null, [], done);
-      if (result && typeof result.then === "function") {
-        result.then(threads => {
-          if (threads != null) done(null, threads);
-        }).catch(done);
-      } else if (Array.isArray(result)) {
-        done(null, result);
-      }
-    } catch (error) {
-      done(error);
-    }
-  });
-}
-
-
 function dashboardGetUserInfo(api, userIDs, timeoutMs = 4000, scalarLookup = false, usePayload = true) {
   return new Promise((resolve, reject) => {
     if (!api || typeof api.getUserInfo !== "function") return resolve({});
@@ -4610,24 +4542,20 @@ async function dashboardGetParticipantIds(api, threadID, knownInfo = null) {
   }
 
   if (!ids.size) {
-    try {
-      const threads = await dashboardGetThreadList(api, 6500);
-      const thread = threads.find(item =>
-        String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? item?.id ?? "").trim() === String(threadID)
-      );
-      if (thread) {
-        for (const source of [
-          thread?.participantIDs,
-          thread?.userInfo,
-          thread?.participants,
-          thread?.participantList,
-          thread?.participant_list,
-        ]) {
-          for (const id of dashboardParticipantIdsFrom(source)) ids.add(id);
-        }
+    const threads = await dashboardGetThreadList(api);
+    const thread = threads.find(item =>
+      String(item.threadID || item.threadId || item.thread_id || "") === String(threadID)
+    );
+    if (thread) {
+      for (const source of [
+        thread.participantIDs,
+        thread.userInfo,
+        thread.participants,
+        thread.participantList,
+        thread.participant_list,
+      ]) {
+        for (const id of dashboardParticipantIdsFrom(source)) ids.add(id);
       }
-    } catch (error) {
-      console.warn("[THREAD-LIST] Participant fallback failed for " + String(threadID) + ": " + String(error?.message || error).slice(0, 120));
     }
   }
   return ids;
@@ -4644,19 +4572,16 @@ app.get(
     try {
       let { members, diagnostics } = await resolveGroupMembers(activeMessengerApi, threadID);
 
-      // Restore the historical member-name merge from both metadata sources.
-      // The inbox-list endpoint can throw in this ws3-fca version, so isolate it
-      // behind a bounded timeout and catch; saved database names remain the last fallback.
+      // Some FCA builds expose real member names in getThreadList().userInfo
+      // even when getThreadInfo() and getUserInfo() return generic placeholders.
+      // Merge those official profile records before attempting further lookups.
       const [profileThreadInfo, profileThreadList] = await Promise.all([
         dashboardGetThreadInfo(activeMessengerApi, threadID).catch(() => ({})),
-        dashboardGetThreadList(activeMessengerApi, 6500).catch(error => {
-          console.warn("[MEMBERS] Thread-list profile fallback failed:", String(error?.message || error).slice(0, 120));
-          return [];
-        }),
+        dashboardGetThreadList(activeMessengerApi).catch(() => []),
       ]);
       const profileListedThread = profileThreadList.find(item =>
-        String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? item?.id ?? "").trim() === threadID
-      ) || {};
+        String(item?.threadID || item?.threadId || item?.thread_id || "") === threadID
+      );
       const profileRows = [
         profileThreadInfo?.userInfo,
         profileThreadInfo?.participants,
@@ -4694,7 +4619,7 @@ app.get(
           if (profileName) {
             member.name = profileName;
             member.resolved = true;
-            member.source = profileListedThread && (profileListedThread.userInfo || profileListedThread.participants || profileListedThread.participantList || profileListedThread.participant_list) ? "thread-list-userInfo" : "thread-info-userInfo";
+            member.source = "thread-list-userInfo";
           }
         }
       }
@@ -4791,24 +4716,6 @@ app.get(
           result.member.source = "userInfo-single";
         }
       }
-      // Use durable per-group display names if Messenger profile APIs fail.
-      try {
-        const savedNames = await db.query(
-          "SELECT user_id, display_name FROM users WHERE thread_id = $1 AND display_name IS NOT NULL AND BTRIM(display_name) <> ''",
-          [threadID]
-        );
-        const byId = new Map((savedNames.rows || []).map(row => [String(row.user_id), String(row.display_name).trim()]));
-        for (const member of members) {
-          const savedName = byId.get(String(member.user_id));
-          if (savedName && (!member.resolved || /^Unnamed/i.test(String(member.name || "")))) {
-            member.name = savedName;
-            member.resolved = true;
-            member.source = "database";
-          }
-        }
-      } catch (cacheError) {
-        console.warn("[MEMBERS] Could not load saved member names:", String(cacheError?.message || cacheError).slice(0, 120));
-      }
       members.sort((a, b) => Number(Boolean(b.resolved)) - Number(Boolean(a.resolved)) || String(a.name || "").localeCompare(String(b.name || "")));
       diagnostics.named = members.filter(member => member.resolved).length;
       diagnostics.unresolved = members.filter(member => !member.resolved).length;
@@ -4816,61 +4723,14 @@ app.get(
       // A usable getThreadList fallback is sufficient even when getThreadInfo
       // itself returns no data. Only fail when neither source yields members.
       if (!members.length) {
-        try {
-          const savedNames = await db.query(
-            `SELECT user_id,
-                    COALESCE(NULLIF(BTRIM(display_name), ''), 'Member ····' || RIGHT(user_id, 4)) AS display_name,
-                    (display_name IS NOT NULL AND BTRIM(display_name) <> '') AS has_saved_name
-             FROM users
-             WHERE thread_id = $1 AND user_id ~ '^\\d{6,32}$'
-             ORDER BY has_saved_name DESC, display_name
-             LIMIT 500`,
-            [threadID]
-          );
-          const fallbackMembers = (savedNames.rows || []).map(row => ({
-            user_id: String(row.user_id),
-            name: String(row.display_name).trim(),
-            resolved: row.has_saved_name === true,
-            source: "database",
-          }));
-          if (fallbackMembers.length) {
-            console.warn("[MEMBERS] Using saved member names because Messenger participant metadata is unavailable:", threadID);
-            return res.json({ ok: true, thread_id: threadID, members: fallbackMembers, count: fallbackMembers.length, degraded: true });
-          }
-        } catch (cacheError) {
-          console.warn("[MEMBERS] Saved-name fallback failed:", String(cacheError?.message || cacheError).slice(0, 120));
-        }
         console.warn("[MEMBERS] No usable members from thread info/list:", JSON.stringify({ threadID, diagnostics }));
-        return res.status(503).json({ ok: false, error: "Messenger returned no participant IDs and no saved member names for this group.", members: [] });
+        return res.status(503).json({ ok: false, error: "Messenger returned no participant IDs for this group. Check bot service logs.", members: [] });
       }
       if (diagnostics.unresolved) console.warn("[MEMBERS] Some names remain unresolved:", JSON.stringify({ threadID, participantIds: diagnostics.participantIds, named: diagnostics.named, unresolved: diagnostics.unresolved, sources: diagnostics.sources, batchCalls: diagnostics.batchCalls, singleCalls: diagnostics.singleCalls }));
       return res.json({ ok: true, thread_id: threadID, members, count: members.length });
     } catch (error) {
       console.error("[MEMBERS] Failed to resolve group members:", String(error?.message || error).slice(0, 200));
-      try {
-        const savedNames = await db.query(
-          `SELECT user_id,
-                  COALESCE(NULLIF(BTRIM(display_name), ''), 'Member ····' || RIGHT(user_id, 4)) AS display_name,
-                  (display_name IS NOT NULL AND BTRIM(display_name) <> '') AS has_saved_name
-           FROM users
-           WHERE thread_id = $1 AND user_id ~ '^\\d{6,32}$'
-           ORDER BY has_saved_name DESC, display_name
-           LIMIT 500`,
-          [threadID]
-        );
-        const fallbackMembers = (savedNames.rows || []).map(row => ({
-          user_id: String(row.user_id),
-          name: String(row.display_name).trim(),
-          resolved: row.has_saved_name === true,
-          source: "database",
-        }));
-        if (fallbackMembers.length) {
-          return res.json({ ok: true, thread_id: threadID, members: fallbackMembers, count: fallbackMembers.length, degraded: true });
-        }
-      } catch (cacheError) {
-        console.warn("[MEMBERS] Saved-name fallback failed:", String(cacheError?.message || cacheError).slice(0, 120));
-      }
-      return res.status(503).json({ ok: false, error: "Messenger metadata is unavailable and no saved member names exist for this group." });
+      return res.status(503).json({ ok: false, error: "Could not load group members from Messenger." });
     }
   }
 );
@@ -4891,19 +4751,13 @@ app.get(
           !/^(?:facebook(?:\s+user)?|messenger(?:\s+user)?|unknown|unnamed|user)(?:\s+\d+)?$/i.test(name);
       };
       const [threadInfoResult, threadListResult] = await Promise.all([
-        dashboardGetThreadInfo(activeMessengerApi, threadID)
-          .then(value => ({ ok: true, value }))
-          .catch(() => ({ ok: false, value: {} })),
-        dashboardGetThreadList(activeMessengerApi, 6500)
-          .then(value => ({ ok: true, value }))
-          .catch(error => {
-            console.warn("[MEMBERS] Diagnostic thread-list lookup failed:", String(error?.message || error).slice(0, 120));
-            return { ok: false, value: [] };
-          }),
+        dashboardGetThreadInfo(activeMessengerApi, threadID).then(value => ({ ok: true, value })).catch(() => ({ ok: false, value: {} })),
+        dashboardGetThreadList(activeMessengerApi).then(value => ({ ok: true, value })).catch(() => ({ ok: false, value: [] })),
       ]);
       const threadInfo = threadInfoResult.value || {};
-      const listedThread = (Array.isArray(threadListResult.value) ? threadListResult.value : []).find(item =>
-        String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? item?.id ?? "").trim() === threadID
+      const threadList = Array.isArray(threadListResult.value) ? threadListResult.value : [];
+      const listedThread = threadList.find(item =>
+        String(item?.threadID || item?.threadId || item?.thread_id || "") === threadID
       ) || {};
       const countProfileRows = source => {
         const rows = Array.isArray(source)
@@ -5061,7 +4915,6 @@ app.put(
       const saved = await db.setBanatThreadTarget(
         threadID, targetID, "dashboard-admin", requestedBangEnabled, targetName, jaidenSettings
       );
-      jaidenTargetCountdown.stop(threadID);
       clearJaidenCooldownState(threadID);
       setBanatDirectedTarget(threadID, targetID, "dashboard-admin", { persistent: true });
       clearBanatConversationTarget(threadID);
@@ -5093,7 +4946,6 @@ app.delete(
     }
     try {
       await db.clearBanatThreadTarget(threadID);
-      jaidenTargetCountdown.stop(threadID);
       clearJaidenCooldownState(threadID);
       clearBanatDirectedTarget(threadID);
       clearBanatConversationTarget(threadID);
@@ -5106,6 +4958,46 @@ app.delete(
     }
   }
 );
+
+function dashboardGetThreadList(api, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer = null;
+    const done = (error, threads) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(Array.isArray(threads) ? threads : []);
+    };
+    if (typeof api?.getThreadList !== "function") {
+      reject(new Error("Messenger thread list is unavailable."));
+      return;
+    }
+
+    // Some ws3-fca calls never invoke their callback after an upstream API
+    // failure. Return an empty list after a bounded wait so dashboard jobs
+    // can report a useful no-targets/fallback result instead of hanging.
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      console.warn("[THREAD-LIST] Lookup timed out; no fallback thread list is available.");
+      resolve([]);
+    }, Math.max(1000, Number(timeoutMs) || 8000));
+    timer.unref?.();
+
+    try {
+      const result = api.getThreadList(1000, null, [], done);
+      if (result && typeof result.then === "function") {
+        result.then((threads) => {
+          if (threads != null) done(null, threads);
+        }).catch(done);
+      }
+    } catch (error) {
+      done(error);
+    }
+  });
+}
 
 function dashboardOwnerId() {
   const { ADMIN_IDS, isOwner } = require("./permissions");
@@ -5123,96 +5015,55 @@ app.get(
       return res.status(409).json({ ok: false, error: "Messenger is not connected." });
     }
 
+    const known = new Map();
+    try {
+      const inboxThreads = await dashboardGetThreadList(activeMessengerApi);
+      for (const thread of inboxThreads) {
+        const threadID = String(thread.threadID || thread.threadId || thread.thread_id || "").trim();
+        if (!threadID) continue;
+        const participants = Array.isArray(thread.participantIDs)
+          ? thread.participantIDs
+          : Array.isArray(thread.participants)
+            ? thread.participants
+            : [];
+        const isGroup = Number(thread.threadType) === 2 ||
+          String(thread.threadType || "").toUpperCase() === "GROUP" ||
+          participants.length >= 3;
+        if (!isGroup) continue;
+        const seenAt = activeThreads.get(threadID);
+        const messageTime = Number(thread.lastMessageTimestamp || thread.last_message_timestamp || 0);
+        const fallbackTime = messageTime > 0
+          ? (messageTime < 1e12 ? messageTime * 1000 : messageTime)
+          : null;
+        known.set(threadID, {
+          thread_id: threadID,
+          name: String(thread.name || thread.threadName || "Unnamed group").slice(0, 160),
+          participant_count: participants.length,
+          last_seen_at: seenAt ? new Date(Number(seenAt)).toISOString()
+            : fallbackTime ? new Date(fallbackTime).toISOString() : null,
+          is_group: true,
+        });
+      }
+    } catch (error) {
+      console.warn("[DASHBOARD] Could not fetch Messenger thread list:", error?.message || error);
+    }
+
+    // Include recently active groups that may not be present in the inbox page.
     const candidates = Array.from(activeThreads.entries())
       .sort((a, b) => Number(b[1]) - Number(a[1]))
       .slice(0, 100);
-    const known = new Map();
-
-    // Seed the picker from durable group names before querying Messenger. This
-    // keeps previously known GCs visible when ws3-fca's thread/profile APIs fail.
-    try {
-      await db.query(`
-        CREATE TABLE IF NOT EXISTS eclipse_dashboard_group_names (
-          thread_id TEXT PRIMARY KEY,
-          group_name TEXT NOT NULL,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-      `);
-      const savedGroups = await db.query(`
-        SELECT thread_id, group_name FROM eclipse_dashboard_group_names
-        UNION
-        SELECT thread_id, expected_title AS group_name
-        FROM group_photo_guard
-        WHERE expected_title IS NOT NULL AND BTRIM(expected_title) <> ''
-      `);
-      for (const row of savedGroups.rows || []) {
-        const threadID = String(row.thread_id || "").trim();
-        const groupName = String(row.group_name || "").trim().slice(0, 160);
-        if (!/^\d{6,32}$/.test(threadID) || !groupName) continue;
-        known.set(threadID, {
-          thread_id: threadID,
-          name: groupName,
-          participant_count: 0,
-          last_seen_at: null,
-          is_group: true,
-          metadata_cached: true,
-        });
-      }
-
-      // Seed IDs from durable per-group settings even when no saved title exists.
-      // This keeps configured GCs visible when Messenger metadata endpoints fail.
-      const configuredGroups = await db.query(`
-        SELECT thread_id FROM thread_settings
-        UNION SELECT thread_id FROM banat_thread_targets
-        UNION SELECT thread_id FROM group_photo_guard
-      `);
-      for (const row of configuredGroups.rows || []) {
-        const threadID = String(row.thread_id || "").trim();
-        if (!/^\d{6,32}$/.test(threadID) || known.has(threadID)) continue;
-        known.set(threadID, {
-          thread_id: threadID,
-          name: "Group ···" + threadID.slice(-4),
-          participant_count: 0,
-          last_seen_at: null,
-          is_group: true,
-          metadata_cached: true,
-        });
-      }
-    } catch (cacheError) {
-      console.warn("[DASHBOARD] Could not seed saved groups:", cacheError?.message || cacheError);
-    }
-
-    // Refresh cached entries when Messenger metadata is available. getThreadList
-    // is intentionally not used for discovery because it currently throws inside
-    // ws3-fca in this deployment.
     for (const [threadID, lastSeen] of candidates) {
+      if (known.has(String(threadID))) {
+        known.get(String(threadID)).last_seen_at = new Date(Number(lastSeen) || Date.now()).toISOString();
+        continue;
+      }
       try {
         const info = await dashboardGetThreadInfo(activeMessengerApi, threadID);
         const participants = Array.isArray(info.participantIDs) ? info.participantIDs : [];
         if (participants.length < 3) continue;
-        const groupName = String(info.threadName || info.name || "").trim().slice(0, 160);
-        if (groupName) {
-          try {
-            await db.query(`
-              CREATE TABLE IF NOT EXISTS eclipse_dashboard_group_names (
-                thread_id TEXT PRIMARY KEY,
-                group_name TEXT NOT NULL,
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-              )
-            `);
-            await db.query(
-              `INSERT INTO eclipse_dashboard_group_names (thread_id, group_name, updated_at)
-               VALUES ($1, $2, NOW())
-               ON CONFLICT (thread_id) DO UPDATE SET group_name = EXCLUDED.group_name, updated_at = NOW()`,
-              [String(threadID), groupName]
-            );
-          } catch (cacheError) {
-            console.warn("[DASHBOARD] Could not cache group name:", cacheError?.message || cacheError);
-          }
-        }
         known.set(String(threadID), {
           thread_id: String(threadID),
-          name: groupName || "Unnamed group",
+          name: String(info.threadName || info.name || "Unnamed group").slice(0, 160),
           participant_count: participants.length,
           last_seen_at: new Date(Number(lastSeen) || Date.now()).toISOString(),
           is_group: true,
@@ -6906,7 +6757,7 @@ function attemptLogin() {
       );
 
       api.listenMqtt(
-        async (
+        (
           listenError,
           event
         ) => {
@@ -7022,7 +6873,6 @@ function attemptLogin() {
             return;
           }
 
-          const normalizedThreadID = event && (event.threadID || event.threadId || event.thread_id);
           if (
             (
               event.type ===
@@ -7030,11 +6880,12 @@ function attemptLogin() {
               event.type ===
                 "message_reply"
             ) &&
-            normalizedThreadID
+            event.threadID
           ) {
-            // Normalize known FCA event variants before downstream message handlers.
-            const normalizedEvent = event.threadID ? event : { ...event, threadID: String(normalizedThreadID) };
-            const threadID = String(normalizedThreadID);
+            const threadID =
+              String(
+                event.threadID
+              );
 
             pushDashboardEvent("messenger", "Incoming Messenger message received.", {
               thread_id: threadID,
@@ -7406,8 +7257,33 @@ async function handleMessage(
         await dashboardGetParticipantIds(api, threadID, threadInfo)
       );
 
-      // Do not retry via getThreadList: this ws3-fca endpoint throws on the
-      // current Messenger response. If participant IDs are absent, stop safely.
+      if ([...participantIDs].filter(id => id !== botID).length === 0) {
+        try {
+          const listedThreads = await dashboardGetThreadList(api);
+          const listedGroup = listedThreads.find(item =>
+            String(item?.threadID || item?.threadId || item?.thread_id || "") === String(threadID)
+          );
+          if (listedGroup) {
+            for (const source of [
+              listedGroup.participantIDs,
+              listedGroup.userInfo,
+              listedGroup.participants,
+              listedGroup.participantList,
+              listedGroup.participant_list,
+            ]) {
+              for (const id of dashboardParticipantIdsFrom(source)) {
+                participantIDs.add(id);
+              }
+            }
+          }
+        } catch (fallbackError) {
+          console.warn(
+            "[NICK GUARD] .removenn participant fallback failed: " +
+              String(fallbackError?.message || fallbackError).slice(0, 160)
+          );
+        }
+      }
+
       const targets = [...participantIDs].filter(id => id && id !== botID);
       if (!targets.length) {
         sendReplyWithTyping(api, "🎀 walang target members sa GC.", threadID);
@@ -7630,8 +7506,34 @@ async function handleMessage(
       );
       let liveParticipantIDs = new Set(resolvedParticipantIDs);
 
-      // Do not retry via getThreadList: this ws3-fca endpoint throws on the
-      // current Messenger response. An empty participant set remains empty.
+      // If the info endpoint only returned the bot (or an empty list), retry
+      // against the matching group entry in the inbox thread list.
+      if ([...liveParticipantIDs].filter(id => id !== botID).length === 0) {
+        try {
+          const listedThreads = await dashboardGetThreadList(api);
+          const listedGroup = listedThreads.find(item =>
+            String(item?.threadID || item?.threadId || item?.thread_id || "") === String(threadID)
+          );
+          if (listedGroup) {
+            for (const source of [
+              listedGroup.participantIDs,
+              listedGroup.userInfo,
+              listedGroup.participants,
+              listedGroup.participantList,
+              listedGroup.participant_list,
+            ]) {
+              for (const id of dashboardParticipantIdsFrom(source)) {
+                liveParticipantIDs.add(id);
+              }
+            }
+          }
+        } catch (error) {
+          console.warn(
+            "[NICK GUARD] Could not load fallback member list for " +
+              threadID + ": " + String(error?.message || error).slice(0, 160)
+          );
+        }
+      }
 
       const liveTargets = [...liveParticipantIDs].filter(
         participantID => participantID !== botID
@@ -11726,37 +11628,6 @@ const BANAT_DECISION_MIN_MS = Math.max(
 // not reset into an immediate reply every time someone talks.
 const banatBurstState = new Map();
 const jaidenCooldownState = new Map();
-const jaidenTargetCountdown = createJaidenTargetCountdown({
-  inactivityMs: 5 * 60 * 1000,
-  countIntervalMs: 2 * 1000,
-  sendMessage(api, message, threadID) {
-    return new Promise((resolve, reject) => {
-      if (typeof api?.sendMessage !== "function") {
-        reject(new Error("Messenger sendMessage is unavailable."));
-        return;
-      }
-      api.sendMessage(message, threadID, (error, info) => {
-        if (error) reject(error);
-        else resolve(info);
-      });
-    });
-  },
-  onCountdownStart(threadID) {
-    // Drop queued Jaiden/Banat replies so the count owns the group's send lane.
-    clearJaidenCooldownState(threadID);
-    clearBanatBurstState(threadID);
-    console.log("[JAIDEN COUNTDOWN] Started for thread " + threadID);
-  },
-  onCountdownCancel(threadID) {
-    console.log("[JAIDEN COUNTDOWN] Target returned; cancelled for thread " + threadID);
-  },
-  onCountdownFinish(threadID) {
-    console.log("[JAIDEN COUNTDOWN] Completed for thread " + threadID);
-  },
-  onError(threadID, error) {
-    console.error("[JAIDEN COUNTDOWN] Send failed in thread " + threadID + ":", error?.message || error);
-  },
-});
 
 function scheduleJaidenReply(threadID, targetID, job, settings = {}) {
   const threadKey = String(threadID || "").trim();
@@ -12244,15 +12115,6 @@ async function handleAutomaticBanatMessage({
 }) {
   const threadID = threadId;
 
-  // During a count, ignore other speakers so their ordinary handlers cannot
-  // interleave replies. A message from the selected target cancels the count.
-  const countdownGate = jaidenTargetCountdown.handleIncomingMessage({
-    threadID,
-    senderID: senderId,
-    api,
-  });
-  if (countdownGate.suppress) return true;
-
   // ! commands are routed here only when the dashboard explicitly enables
   // the Jaiden trigger for this group's saved target.
   if (/^!/.test(String(body || ""))) {
@@ -12293,19 +12155,6 @@ async function handleAutomaticBanatMessage({
     targetLookupSucceeded = true;
   } catch (error) {
     console.warn("[BANAT] Could not load saved dashboard target:", error?.message || error);
-  }
-
-  // Engagement-based presence: only the selected target's own messages refresh
-  // the five-minute inactivity timer. This is not Facebook online-status data.
-  if (
-    savedBanatTarget?.target_user_id &&
-    String(senderId || "").trim() === String(savedBanatTarget.target_user_id).trim()
-  ) {
-    jaidenTargetCountdown.noteTargetActivity({
-      threadID,
-      targetID: savedBanatTarget.target_user_id,
-      api,
-    });
   }
 
   if (!roastEnabled && !slashPoolEnabled && !savedBanatTarget?.target_user_id) {

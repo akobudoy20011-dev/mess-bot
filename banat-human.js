@@ -65,63 +65,6 @@ const BANAT_REACTION_STYLE_RATE = Math.min(
   Math.max(0, Number(process.env.ECLIPSE_BANAT_REACTION_STYLE_RATE || 0.02))
 );
 
-function applyBanatSelfReaction(api, reactionEmoji, messageID, threadID) {
-  const target = {
-    messageID: String(messageID || "").trim(),
-    threadID: String(threadID || "").trim(),
-  };
-  if (!target.messageID || !target.threadID) {
-    console.warn("[BANAT] Self-reaction skipped: missing message or thread ID.");
-    return false;
-  }
-
-  const callback = (reactionError) => {
-    if (reactionError) {
-      console.error(
-        "[BANAT] Self-reaction failed for message " + target.messageID + ":",
-        reactionError
-      );
-    } else {
-      console.log(
-        "[BANAT] Self-reaction API callback completed without error for message:",
-        target.messageID
-      );
-    }
-  };
-
-  const emoji = String(reactionEmoji || "😆");
-
-  // ws3-fca's public API expects a string message ID, callback as argument
-  // three, and force=true as argument four. Passing an object descriptor to
-  // the native API silently prevents reactions on some Messenger sessions.
-  if (typeof api?.setMessageReaction === "function") {
-    try {
-      api.setMessageReaction(emoji, target.messageID, callback, true);
-      return true;
-    } catch (error) {
-      console.warn("[BANAT] Native reaction call failed; trying MQTT fallback:", error?.message || error);
-    }
-  }
-
-  if (typeof api?.setMessageReactionMqtt === "function") {
-    try {
-      api.setMessageReactionMqtt(emoji, target.messageID, target.threadID, callback);
-    } catch (error) {
-      console.warn("[BANAT] Thread-aware MQTT reaction call failed; retrying legacy signature:", error?.message || error);
-      try {
-        api.setMessageReactionMqtt(emoji, target.messageID, callback);
-      } catch (fallbackError) {
-        console.error("[BANAT] MQTT reaction fallback failed:", fallbackError?.message || fallbackError);
-        return false;
-      }
-    }
-    return true;
-  }
-
-  console.warn("[BANAT] Cannot react: this API exposes no supported reaction method.");
-  return false;
-}
-
 function countReplyWords(text) {
   return String(text || "").trim().split(/\s+/).filter(Boolean).length;
 }
@@ -406,8 +349,40 @@ function sendBanatReplyWithTyping(
 
                 setTimeout(() => {
                   try {
+                    const reactionCallback = (reactionError) => {
+                      if (reactionError) {
+                        console.error(
+                          "[BANAT] Self-laugh reaction failed for message " +
+                            String(sentMessageID) + ":",
+                          reactionError
+                        );
+                      } else {
+                        console.log(
+                          "[BANAT] Self-reaction API callback completed without error for message:",
+                          String(sentMessageID)
+                        );
+                      }
+                    };
+
                     const reactionEmoji = String(dependencies.reactionEmoji || "😆");
-                    applyBanatSelfReaction(api, reactionEmoji, sentMessageID, threadID);
+                    if (typeof api?.setMessageReaction === "function") {
+                      api.setMessageReaction(
+                        reactionEmoji,
+                        String(sentMessageID),
+                        reactionCallback,
+                        true
+                      );
+                    } else if (typeof api?.setMessageReactionMqtt === "function") {
+                      api.setMessageReactionMqtt(
+                        reactionEmoji,
+                        String(sentMessageID),
+                        reactionCallback
+                      );
+                    } else {
+                      console.warn(
+                        "[BANAT] Cannot self-laugh: this API exposes no supported message-reaction method."
+                      );
+                    }
                   } catch (reactionError) {
                     console.error("[BANAT] Self-laugh reaction error:", reactionError);
                   }
@@ -458,5 +433,4 @@ module.exports = {
   prepareBanatReply,
   calculateBanatDecisionDelay,
   sendBanatReplyWithTyping,
-  applyBanatSelfReaction,
 };
