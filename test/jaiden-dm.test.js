@@ -268,3 +268,23 @@ test('opt-out invalidates a pending queued Jaiden DM before it is sent', async (
   queued[0].callback(error);
   await new Promise(resolve => setImmediate(resolve));
 });
+
+
+test('recognizes nested ws3-fca direct-message flags while still rejecting nested group flags', async () => {
+  const db = makeFakeDb();
+  db.state.sessions.set('12345', { recipient_id: '12345', thread_id: '12345', recipient_name: 'Target', status: 'active', opted_out_at: null, last_inbound_at: null, last_inbound_message_id: null, consecutive_replies: 0 });
+  const queued = [];
+  const controller = makeController(db, queued);
+  const api = {
+    getCurrentUserID: () => 'bot-account',
+    getThreadInfo: () => { throw new Error('thread lookup should not be needed for explicit event metadata'); },
+  };
+  const privateEvent = { type: 'message', threadID: 'thread-key-987', senderID: '12345', body: 'hi', message: { is_group: false }, timestamp: 4000, messageID: 'nested-direct-flag-1' };
+  assert.equal(await controller.handleIncoming(api, privateEvent), true);
+  await waitFor(() => queued.length === 1);
+  assert.equal(queued[0].threadId, '12345');
+
+  const groupEvent = { type: 'message', threadID: 'group-999', senderID: '12345', body: 'hi', data: { is_group: true }, timestamp: 5000, messageID: 'nested-group-flag-1' };
+  assert.equal(await controller.handleIncoming(api, groupEvent), false);
+  assert.equal(queued.length, 1);
+});
