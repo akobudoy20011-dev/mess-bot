@@ -293,14 +293,24 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: 'own_message' }));
         return false;
       }
-      // FCA's documented message shape includes isGroup. Trust an explicit
-      // isGroup=false signal for a one-to-one DM even when this fork uses a
-      // non-canonical thread key; never infer a DM from ID mismatch alone.
-      const explicitlyDirect = event.isGroup === false;
-      const verifiedDirectThread = threadId !== recipientId && (!ownId || threadId !== ownId)
-        ? (explicitlyDirect || await isVerifiedDirectThread(api, threadId, recipientId, ownId))
-        : true;
-      if (event.isGroup === true || !verifiedDirectThread) {
+      // ws3-fca forks place group metadata on different event wrappers.
+      // Only explicit DM metadata may bypass thread lookup; explicit group
+      // metadata always wins, and unknown shapes still require verification.
+      const groupFlags = [
+        event.isGroup, event.is_group, event.isGroupThread, event.is_group_thread,
+        event.message?.isGroup, event.message?.is_group, event.message?.isGroupThread, event.message?.is_group_thread,
+        event.data?.isGroup, event.data?.is_group, event.data?.isGroupThread, event.data?.is_group_thread
+      ].filter(flag => flag !== null && flag !== undefined);
+      // Group evidence takes precedence across every wrapper; never let an
+      // earlier false value mask a later explicit group marker.
+      const explicitlyGroup = groupFlags.some(flag => flag === true || flag === 1);
+      const explicitlyDirect = !explicitlyGroup && groupFlags.some(flag => flag === false || flag === 0);
+      const verifiedDirectThread = explicitlyGroup
+        ? false
+        : threadId !== recipientId && (!ownId || threadId !== ownId)
+          ? (explicitlyDirect || await isVerifiedDirectThread(api, threadId, recipientId, ownId))
+          : true;
+      if (explicitlyGroup || !verifiedDirectThread) {
         diagnostics.rejectedEvents += 1;
         diagnostics.lastInboundOutcome = 'rejected';
         diagnostics.lastInboundReason = 'not_direct_message';
