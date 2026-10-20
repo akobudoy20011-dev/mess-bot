@@ -4731,6 +4731,24 @@ app.get(
           result.member.source = "userInfo-single";
         }
       }
+      // Use durable per-group display names if Messenger profile APIs fail.
+      try {
+        const savedNames = await db.query(
+          "SELECT user_id, display_name FROM users WHERE thread_id = $1 AND display_name IS NOT NULL AND BTRIM(display_name) <> ''",
+          [threadID]
+        );
+        const byId = new Map((savedNames.rows || []).map(row => [String(row.user_id), String(row.display_name).trim()]));
+        for (const member of members) {
+          const savedName = byId.get(String(member.user_id));
+          if (savedName && (!member.resolved || /^Unnamed/i.test(String(member.name || "")))) {
+            member.name = savedName;
+            member.resolved = true;
+            member.source = "database";
+          }
+        }
+      } catch (cacheError) {
+        console.warn("[MEMBERS] Could not load saved member names:", String(cacheError?.message || cacheError).slice(0, 120));
+      }
       members.sort((a, b) => Number(Boolean(b.resolved)) - Number(Boolean(a.resolved)) || String(a.name || "").localeCompare(String(b.name || "")));
       diagnostics.named = members.filter(member => member.resolved).length;
       diagnostics.unresolved = members.filter(member => !member.resolved).length;
@@ -4738,14 +4756,49 @@ app.get(
       // A usable getThreadList fallback is sufficient even when getThreadInfo
       // itself returns no data. Only fail when neither source yields members.
       if (!members.length) {
+        try {
+          const savedNames = await db.query(
+            "SELECT user_id, display_name FROM users WHERE thread_id = $1 AND display_name IS NOT NULL AND BTRIM(display_name) <> '' ORDER BY display_name LIMIT 500",
+            [threadID]
+          );
+          const fallbackMembers = (savedNames.rows || []).map(row => ({
+            user_id: String(row.user_id),
+            name: String(row.display_name).trim(),
+            resolved: true,
+            source: "database",
+          }));
+          if (fallbackMembers.length) {
+            console.warn("[MEMBERS] Using saved member names because Messenger participant metadata is unavailable:", threadID);
+            return res.json({ ok: true, thread_id: threadID, members: fallbackMembers, count: fallbackMembers.length, degraded: true });
+          }
+        } catch (cacheError) {
+          console.warn("[MEMBERS] Saved-name fallback failed:", String(cacheError?.message || cacheError).slice(0, 120));
+        }
         console.warn("[MEMBERS] No usable members from thread info/list:", JSON.stringify({ threadID, diagnostics }));
-        return res.status(503).json({ ok: false, error: "Messenger returned no participant IDs for this group. Check bot service logs.", members: [] });
+        return res.status(503).json({ ok: false, error: "Messenger returned no participant IDs and no saved member names for this group.", members: [] });
       }
       if (diagnostics.unresolved) console.warn("[MEMBERS] Some names remain unresolved:", JSON.stringify({ threadID, participantIds: diagnostics.participantIds, named: diagnostics.named, unresolved: diagnostics.unresolved, sources: diagnostics.sources, batchCalls: diagnostics.batchCalls, singleCalls: diagnostics.singleCalls }));
       return res.json({ ok: true, thread_id: threadID, members, count: members.length });
     } catch (error) {
       console.error("[MEMBERS] Failed to resolve group members:", String(error?.message || error).slice(0, 200));
-      return res.status(503).json({ ok: false, error: "Could not load group members from Messenger." });
+      try {
+        const savedNames = await db.query(
+          "SELECT user_id, display_name FROM users WHERE thread_id = $1 AND display_name IS NOT NULL AND BTRIM(display_name) <> '' ORDER BY display_name LIMIT 500",
+          [threadID]
+        );
+        const fallbackMembers = (savedNames.rows || []).map(row => ({
+          user_id: String(row.user_id),
+          name: String(row.display_name).trim(),
+          resolved: true,
+          source: "database",
+        }));
+        if (fallbackMembers.length) {
+          return res.json({ ok: true, thread_id: threadID, members: fallbackMembers, count: fallbackMembers.length, degraded: true });
+        }
+      } catch (cacheError) {
+        console.warn("[MEMBERS] Saved-name fallback failed:", String(cacheError?.message || cacheError).slice(0, 120));
+      }
+      return res.status(503).json({ ok: false, error: "Messenger metadata is unavailable and no saved member names exist for this group." });
     }
   }
 );
@@ -5115,19 +5168,50 @@ app.get(
         known.get(String(threadID)).last_seen_at = new Date(Number(lastSeen) || Date.now()).toISOString();
         continue;
       }
-      const addPersistedFallback = () => {
-        // If Facebook's thread-info and inbox APIs are both unavailable, keep
-        // durable dashboard-managed threads visible rather than returning an
-        // empty picker. The ID suffix makes these degraded entries identifiable
-        // until Messenger starts returning names again.
+      const addPersistedFallback = async () => {
+        // Recover a real name from durable sources before using an ID label.
         if (candidate.priority > 2) return;
+        let savedName = "";
+        try {
+          const cached = await db.query(
+            "SELECT group_name FROM eclipse_dashboard_group_names WHERE thread_id = $1 LIMIT 1",
+            [String(threadID)]
+          );
+          savedName = String(cached.rows?.[0]?.group_name || "").trim();
+        } catch (_) {}
+        if (!savedName) {
+          try {
+            const profile = await db.query(
+              "SELECT expected_title FROM group_photo_guard WHERE thread_id = $1 LIMIT 1",
+              [String(threadID)]
+            );
+            savedName = String(profile.rows?.[0]?.expected_title || "").trim();
+          } catch (_) {}
+        }
+        if (!savedName) {
+          try {
+            const archived = await db.query(
+              "SELECT group_name FROM eclipse_dashboard_archived_groups WHERE thread_id = $1 LIMIT 1",
+              [String(threadID)]
+            );
+            savedName = String(archived.rows?.[0]?.group_name || "").trim();
+          } catch (_) {}
+        }
+        let participantCount = 0;
+        try {
+          const count = await db.query(
+            "SELECT COUNT(DISTINCT user_id)::int AS count FROM users WHERE thread_id = $1",
+            [String(threadID)]
+          );
+          participantCount = Number(count.rows?.[0]?.count) || 0;
+        } catch (_) {}
         known.set(String(threadID), {
           thread_id: String(threadID),
-          name: "Group ···" + String(threadID).slice(-4),
-          participant_count: 0,
+          name: savedName || ("Group ···" + String(threadID).slice(-4)),
+          participant_count: participantCount,
           last_seen_at: lastSeen ? new Date(Number(lastSeen)).toISOString() : null,
           is_group: true,
-          name_unavailable: true,
+          name_unavailable: !savedName,
         });
       };
       try {
@@ -5138,19 +5222,39 @@ app.get(
             info.threadName || info.name || info.threadID ||
             (Array.isArray(info.participantIDs) && info.participantIDs.length > 0)
           );
-          if (!hasUsableThreadInfo) addPersistedFallback();
+          if (!hasUsableThreadInfo) await addPersistedFallback();
           continue;
+        }
+        const groupName = String(info.threadName || info.name || "").trim().slice(0, 160);
+        if (groupName) {
+          try {
+            await db.query(`
+              CREATE TABLE IF NOT EXISTS eclipse_dashboard_group_names (
+                thread_id TEXT PRIMARY KEY,
+                group_name TEXT NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              )
+            `);
+            await db.query(
+              `INSERT INTO eclipse_dashboard_group_names (thread_id, group_name, updated_at)
+               VALUES ($1, $2, NOW())
+               ON CONFLICT (thread_id) DO UPDATE SET group_name = EXCLUDED.group_name, updated_at = NOW()`,
+              [String(threadID), groupName]
+            );
+          } catch (cacheError) {
+            console.warn("[DASHBOARD] Could not cache group name:", cacheError?.message || cacheError);
+          }
         }
         known.set(String(threadID), {
           thread_id: String(threadID),
-          name: String(info.threadName || info.name || "Unnamed group").slice(0, 160),
+          name: groupName || "Unnamed group",
           participant_count: participants.length,
           last_seen_at: new Date(Number(lastSeen) || Date.now()).toISOString(),
           is_group: true,
         });
       } catch (error) {
         console.warn("[DASHBOARD] Could not inspect thread " + threadID + ":", error?.message || error);
-        addPersistedFallback();
+        await addPersistedFallback();
       }
     }
 
