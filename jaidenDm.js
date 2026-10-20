@@ -305,9 +305,11 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       // earlier false value mask a later explicit group marker.
       const explicitlyGroup = groupFlags.some(flag => flag === true || flag === 1);
       const explicitlyDirect = !explicitlyGroup && groupFlags.some(flag => flag === false || flag === 0);
-      const verifiedDirectThread = threadId !== recipientId && (!ownId || threadId !== ownId)
-        ? (explicitlyDirect || await isVerifiedDirectThread(api, threadId, recipientId, ownId))
-        : true;
+      const verifiedDirectThread = explicitlyGroup
+        ? false
+        : threadId !== recipientId && (!ownId || threadId !== ownId)
+          ? (explicitlyDirect || await isVerifiedDirectThread(api, threadId, recipientId, ownId))
+          : true;
       if (explicitlyGroup || !verifiedDirectThread) {
         diagnostics.rejectedEvents += 1;
         diagnostics.lastInboundOutcome = 'rejected';
