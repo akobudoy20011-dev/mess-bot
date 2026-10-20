@@ -198,9 +198,30 @@ async function getThreadInfoWithFallback(api, threadId, threadListState) {
   ));
   if (hasUsefulFields(info)) return info;
 
-  // Do not call getThreadInfoDeprecated or getThreadList here. Both legacy
-  // metadata paths can throw in the current ws3-fca runtime. If getThreadInfo
-  // has no useful profile, fail closed and skip this guard pass.
+  // Do not call getThreadInfoDeprecated here. In the current ws3-fca
+  // runtime it throws internally when Messenger omits the expected Mercury
+  // payload, producing repeated errors for every protected group. Prefer the
+  // supported thread-list fallback; if it is unavailable, fail closed by
+  // skipping this pass rather than invoking the broken legacy method.
+
+  // If thread info omits the group, fetch the thread list only once per guard
+  // pass and reuse the matching group record for the remaining rows.
+  if (typeof api?.getThreadList === "function") {
+    try {
+      if (!threadListState.promise) {
+        threadListState.promise = withTimeout(callApi(api, "getThreadList", [1000, null, []]), 10_000);
+      }
+      const threads = await threadListState.promise;
+      if (Array.isArray(threads)) {
+        const listed = threads.find(item =>
+          String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? "") === String(threadId)
+        );
+        if (hasUsefulFields(listed)) return listed;
+      }
+    } catch (error) {
+      console.warn("[PROFILE-GUARD] thread-list fallback failed for " + threadId + ": " + String(error?.message || error).slice(0, 120));
+    }
+  }
   return info;
 }
 
