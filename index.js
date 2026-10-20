@@ -4407,6 +4407,59 @@ function dashboardGetThreadInfo(api, threadID, timeoutMs = 8000) {
 }
 
 
+function dashboardGetThreadList(api, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer = null;
+    const done = (...args) => {
+      if (settled) return;
+      let error = null;
+      let threads = null;
+      if (args.length > 1) {
+        [error, threads] = args;
+      } else {
+        [threads] = args;
+        if (threads instanceof Error) {
+          error = threads;
+          threads = null;
+        }
+      }
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(Array.isArray(threads) ? threads : []);
+    };
+    if (typeof api?.getThreadList !== "function") {
+      reject(new Error("Messenger thread list is unavailable."));
+      return;
+    }
+
+    // Some ws3-fca calls never invoke their callback after an upstream API
+    // failure. Return an empty list after a bounded wait rather than hanging.
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      console.warn("[THREAD-LIST] Lookup timed out; no fallback thread list is available.");
+      resolve([]);
+    }, Math.max(1000, Number(timeoutMs) || 8000));
+    timer.unref?.();
+
+    try {
+      const result = api.getThreadList(1000, null, [], done);
+      if (result && typeof result.then === "function") {
+        result.then(threads => {
+          if (threads != null) done(null, threads);
+        }).catch(done);
+      } else if (Array.isArray(result)) {
+        done(null, result);
+      }
+    } catch (error) {
+      done(error);
+    }
+  });
+}
+
+
 function dashboardGetUserInfo(api, userIDs, timeoutMs = 4000, scalarLookup = false, usePayload = true) {
   return new Promise((resolve, reject) => {
     if (!api || typeof api.getUserInfo !== "function") return resolve({});
@@ -4556,8 +4609,27 @@ async function dashboardGetParticipantIds(api, threadID, knownInfo = null) {
     for (const id of dashboardParticipantIdsFrom(source)) ids.add(id);
   }
 
-  // The inbox-list endpoint is broken in the deployed ws3-fca version.
-  // Do not call it as a fallback; callers can use cached/database participant data.
+  if (!ids.size) {
+    try {
+      const threads = await dashboardGetThreadList(api, 6500);
+      const thread = threads.find(item =>
+        String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? item?.id ?? "").trim() === String(threadID)
+      );
+      if (thread) {
+        for (const source of [
+          thread?.participantIDs,
+          thread?.userInfo,
+          thread?.participants,
+          thread?.participantList,
+          thread?.participant_list,
+        ]) {
+          for (const id of dashboardParticipantIdsFrom(source)) ids.add(id);
+        }
+      }
+    } catch (error) {
+      console.warn("[THREAD-LIST] Participant fallback failed for " + String(threadID) + ": " + String(error?.message || error).slice(0, 120));
+    }
+  }
   return ids;
 }
 
@@ -4572,15 +4644,28 @@ app.get(
     try {
       let { members, diagnostics } = await resolveGroupMembers(activeMessengerApi, threadID);
 
-      // Do not call getThreadList for member resolution: this ws3-fca version
-      // throws "utils.CustomError is not a constructor" when Messenger omits
-      // the inbox payload. Use thread info, then the durable database fallback.
-      const profileThreadInfo = await dashboardGetThreadInfo(activeMessengerApi, threadID).catch(() => ({}));
+      // Restore the historical member-name merge from both metadata sources.
+      // The inbox-list endpoint can throw in this ws3-fca version, so isolate it
+      // behind a bounded timeout and catch; saved database names remain the last fallback.
+      const [profileThreadInfo, profileThreadList] = await Promise.all([
+        dashboardGetThreadInfo(activeMessengerApi, threadID).catch(() => ({})),
+        dashboardGetThreadList(activeMessengerApi, 6500).catch(error => {
+          console.warn("[MEMBERS] Thread-list profile fallback failed:", String(error?.message || error).slice(0, 120));
+          return [];
+        }),
+      ]);
+      const profileListedThread = profileThreadList.find(item =>
+        String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? item?.id ?? "").trim() === threadID
+      ) || {};
       const profileRows = [
         profileThreadInfo?.userInfo,
         profileThreadInfo?.participants,
         profileThreadInfo?.participantList,
         profileThreadInfo?.participant_list,
+        profileListedThread?.userInfo,
+        profileListedThread?.participants,
+        profileListedThread?.participantList,
+        profileListedThread?.participant_list,
       ];
       const profileNames = new Map();
       for (const source of profileRows) {
@@ -4609,7 +4694,7 @@ app.get(
           if (profileName) {
             member.name = profileName;
             member.resolved = true;
-            member.source = "thread-info-userInfo";
+            member.source = profileListedThread && (profileListedThread.userInfo || profileListedThread.participants || profileListedThread.participantList || profileListedThread.participant_list) ? "thread-list-userInfo" : "thread-info-userInfo";
           }
         }
       }
@@ -4805,12 +4890,21 @@ app.get(
           !/^\d{6,32}$/.test(name) &&
           !/^(?:facebook(?:\s+user)?|messenger(?:\s+user)?|unknown|unnamed|user)(?:\s+\d+)?$/i.test(name);
       };
-      const threadInfoResult = await dashboardGetThreadInfo(activeMessengerApi, threadID)
-        .then(value => ({ ok: true, value }))
-        .catch(() => ({ ok: false, value: {} }));
-      const threadListResult = { ok: false, value: [] };
+      const [threadInfoResult, threadListResult] = await Promise.all([
+        dashboardGetThreadInfo(activeMessengerApi, threadID)
+          .then(value => ({ ok: true, value }))
+          .catch(() => ({ ok: false, value: {} })),
+        dashboardGetThreadList(activeMessengerApi, 6500)
+          .then(value => ({ ok: true, value }))
+          .catch(error => {
+            console.warn("[MEMBERS] Diagnostic thread-list lookup failed:", String(error?.message || error).slice(0, 120));
+            return { ok: false, value: [] };
+          }),
+      ]);
       const threadInfo = threadInfoResult.value || {};
-      const listedThread = {};
+      const listedThread = (Array.isArray(threadListResult.value) ? threadListResult.value : []).find(item =>
+        String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? item?.id ?? "").trim() === threadID
+      ) || {};
       const countProfileRows = source => {
         const rows = Array.isArray(source)
           ? source
