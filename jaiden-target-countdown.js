@@ -1,6 +1,6 @@
 "use strict";
 
-const ENDING_PHRASE = "D.O SI TABA AAAAAA DI MAKATAGOS SA BOSS OMA NIYA";
+const ENDING_PHRASE = "COUNTDOWN COMPLETE — YOU WENT QUIET FOR 5 MINUTES.";
 
 function createJaidenTargetCountdown(options = {}) {
   const inactivityMs = Math.max(1, Number(options.inactivityMs) || 300_000);
