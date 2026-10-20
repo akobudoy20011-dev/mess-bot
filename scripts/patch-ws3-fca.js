@@ -23,7 +23,7 @@ function patchDirectory(directory) {
       // A 1-second MQTT reconnect loop can amplify Messenger 1675004 rate
       // limits into a reconnect storm. Back off reconnects to 30 seconds.
       if (entry.name === "listenMqtt.js") {
-        updated = updated.replace(/reconnectPeriod\\s*:\\s*1000\\b/g, "reconnectPeriod: 30000");
+        updated = updated.replace(/reconnectPeriod\s*:\s*1000\b/g, "reconnectPeriod: 30000");
       }
       if (updated !== source) {
         fs.writeFileSync(file, updated, "utf8");
