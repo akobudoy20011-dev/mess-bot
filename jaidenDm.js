@@ -184,24 +184,43 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
   async function isVerifiedDirectThread(api, threadId, recipientId, ownId) {
     if (!api || typeof api.getThreadInfo !== 'function' || !threadId || !recipientId || !ownId) return false;
     try {
-      const info = await callApi(api, 'getThreadInfo', [threadId], 5000);
-      if (!info || typeof info !== 'object') return false;
+      const result = await callApi(api, 'getThreadInfo', [threadId], 5000);
+      if (!result || typeof result !== 'object') return false;
+
+      // FCA-compatible clients normally return the thread record directly, but
+      // some wrappers return a map keyed by thread ID. Normalize both shapes.
+      const info = result[threadId] && typeof result[threadId] === 'object'
+        ? result[threadId]
+        : result;
+      if (info.isGroup === true) return false;
+
+      // The library's documented getThreadInfo record exposes isGroup. When it
+      // explicitly says false, that is stronger evidence than an incomplete or
+      // differently-shaped participant roster. This is important for ws3-fca
+      // variants where participantIDs/userInfo are omitted from the response.
+      if (info.isGroup === false) return true;
+
       const sources = [info.participantIDs, info.participantIds, info.participants, info.participantList, info.participant_list, info.userInfo];
       const ids = new Set();
       for (const source of sources) {
         if (Array.isArray(source)) {
           for (const item of source) {
-            const id = cleanId(typeof item === 'object' && item ? (item.userID || item.userId || item.id || item.uid || item.id) : item);
+            const id = cleanId(typeof item === 'object' && item
+              ? (item.userID || item.userId || item.id || item.uid)
+              : item);
             if (id) ids.add(id);
           }
         } else if (source && typeof source === 'object') {
           for (const [key, value] of Object.entries(source)) {
-            const id = cleanId(typeof value === 'object' && value ? (value.userID || value.userId || value.id || value.uid || key) : key);
+            const id = cleanId(typeof value === 'object' && value
+              ? (value.userID || value.userId || value.id || value.uid || key)
+              : key);
             if (id) ids.add(id);
           }
         }
       }
-      // Require an explicit two-person roster containing both the sender and bot.
+      // If isGroup is unavailable, require an explicit two-person roster with
+      // both the sender and bot; never infer a DM merely from mismatched IDs.
       return ids.size === 2 && ids.has(recipientId) && ids.has(ownId);
     } catch (_) {
       return false;
