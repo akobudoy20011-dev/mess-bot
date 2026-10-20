@@ -13004,11 +13004,10 @@ setInterval(() => {
            LIMIT 500`,
           [threadID]
         );
-        const byId = new Map((savedNames.rows || []).map(row => [String(row.user_id), row]));
         const liveById = new Map(members.map(member => [String(member.user_id), member]));
         for (const row of savedNames.rows || []) {
           const userID = String(row.user_id || "").trim();
-          if (!/^\\d{6,32}$/.test(userID)) continue;
+          if (!/^\d{6,32}$/.test(userID)) continue;
           const savedName = String(row.display_name || "").trim();
           if (!savedName) continue;
           const member = liveById.get(userID);
