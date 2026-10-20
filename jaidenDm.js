@@ -181,6 +181,33 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
     }
   }
 
+  async function isVerifiedDirectThread(api, threadId, recipientId, ownId) {
+    if (!api || typeof api.getThreadInfo !== 'function' || !threadId || !recipientId || !ownId) return false;
+    try {
+      const info = await callApi(api, 'getThreadInfo', [threadId], 5000);
+      if (!info || typeof info !== 'object') return false;
+      const sources = [info.participantIDs, info.participantIds, info.participants, info.participantList, info.participant_list, info.userInfo];
+      const ids = new Set();
+      for (const source of sources) {
+        if (Array.isArray(source)) {
+          for (const item of source) {
+            const id = cleanId(typeof item === 'object' && item ? (item.userID || item.userId || item.id || item.uid || item.id) : item);
+            if (id) ids.add(id);
+          }
+        } else if (source && typeof source === 'object') {
+          for (const [key, value] of Object.entries(source)) {
+            const id = cleanId(typeof value === 'object' && value ? (value.userID || value.userId || value.id || value.uid || key) : key);
+            if (id) ids.add(id);
+          }
+        }
+      }
+      // Require an explicit two-person roster containing both the sender and bot.
+      return ids.size === 2 && ids.has(recipientId) && ids.has(ownId);
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function processIncoming(api, event) {
     try {
       if (!event || !['message', 'message_reply'].includes(String(event.type || ''))) return false;
@@ -231,7 +258,10 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       // isGroup=false signal for a one-to-one DM even when this fork uses a
       // non-canonical thread key; never infer a DM from ID mismatch alone.
       const explicitlyDirect = event.isGroup === false;
-      if (event.isGroup === true || (threadId !== recipientId && (!ownId || threadId !== ownId) && !explicitlyDirect)) {
+      const verifiedDirectThread = threadId !== recipientId && (!ownId || threadId !== ownId)
+        ? (explicitlyDirect || await isVerifiedDirectThread(api, threadId, recipientId, ownId))
+        : true;
+      if (event.isGroup === true || !verifiedDirectThread) {
         diagnostics.rejectedEvents += 1;
         diagnostics.lastInboundOutcome = 'rejected';
         diagnostics.lastInboundReason = 'not_direct_message';
@@ -266,7 +296,7 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         log.info && log.info('[JAIDEN-PM-DIAG] inbound_suppressed', JSON.stringify({ reason: 'recipient_opted_out' }));
         return true;
       }
-      if (String(session.thread_id) !== threadId && !(ownId && threadId === ownId && String(session.thread_id) === recipientId) && event.isGroup !== false) {
+      if (String(session.thread_id) !== threadId && !(ownId && threadId === ownId && String(session.thread_id) === recipientId) && !verifiedDirectThread) {
         log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: 'session_thread_mismatch' }));
         return false;
       }
