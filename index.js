@@ -5065,8 +5065,43 @@ app.get(
       console.warn("[DASHBOARD] Could not fetch Messenger thread list:", error?.message || error);
     }
 
-    // Include recently active groups that may not be present in the inbox page.
-    const candidates = Array.from(activeThreads.entries())
+    // The Messenger inbox endpoint can fail independently of the live listener.
+    // Recover previously known thread IDs from durable bot tables so a transient
+    // getThreadList failure does not make the dashboard group picker go blank
+    // after a process restart (when activeThreads starts empty).
+    const persistedThreadIds = new Map();
+    try {
+      const persisted = await db.query(`
+        SELECT thread_id, MIN(priority) AS priority
+        FROM (
+          SELECT thread_id, 1 AS priority FROM thread_settings
+          UNION ALL
+          SELECT thread_id, 2 AS priority FROM banat_thread_targets
+          UNION ALL
+          SELECT thread_id, 2 AS priority FROM group_photo_guard
+          UNION ALL
+          SELECT thread_id, 3 AS priority FROM users
+        ) AS known_threads
+        WHERE thread_id IS NOT NULL AND BTRIM(thread_id) <> ''
+        GROUP BY thread_id
+        ORDER BY MIN(priority), thread_id
+        LIMIT 500
+      `);
+      for (const row of persisted.rows || []) {
+        const id = String(row.thread_id || "").trim();
+        if (id) persistedThreadIds.set(id, 0);
+      }
+    } catch (error) {
+      console.warn("[DASHBOARD] Could not load persisted group candidates:", error?.message || error);
+    }
+
+    // Include recently active groups and durable IDs, even if the inbox page
+    // is temporarily unavailable. Thread info verifies which IDs are groups.
+    const candidateMap = new Map(activeThreads.entries());
+    for (const [threadID, lastSeen] of persistedThreadIds) {
+      if (!candidateMap.has(threadID)) candidateMap.set(threadID, lastSeen);
+    }
+    const candidates = Array.from(candidateMap.entries())
       .sort((a, b) => Number(b[1]) - Number(a[1]))
       .slice(0, 100);
     for (const [threadID, lastSeen] of candidates) {
