@@ -4758,13 +4758,19 @@ app.get(
       if (!members.length) {
         try {
           const savedNames = await db.query(
-            "SELECT user_id, display_name FROM users WHERE thread_id = $1 AND display_name IS NOT NULL AND BTRIM(display_name) <> '' ORDER BY display_name LIMIT 500",
+            `SELECT user_id,
+                    COALESCE(NULLIF(BTRIM(display_name), ''), 'Member ····' || RIGHT(user_id, 4)) AS display_name,
+                    (display_name IS NOT NULL AND BTRIM(display_name) <> '') AS has_saved_name
+             FROM users
+             WHERE thread_id = $1 AND user_id ~ '^\\d{6,32}$'
+             ORDER BY has_saved_name DESC, display_name
+             LIMIT 500`,
             [threadID]
           );
           const fallbackMembers = (savedNames.rows || []).map(row => ({
             user_id: String(row.user_id),
             name: String(row.display_name).trim(),
-            resolved: true,
+            resolved: row.has_saved_name === true,
             source: "database",
           }));
           if (fallbackMembers.length) {
@@ -4783,13 +4789,19 @@ app.get(
       console.error("[MEMBERS] Failed to resolve group members:", String(error?.message || error).slice(0, 200));
       try {
         const savedNames = await db.query(
-          "SELECT user_id, display_name FROM users WHERE thread_id = $1 AND display_name IS NOT NULL AND BTRIM(display_name) <> '' ORDER BY display_name LIMIT 500",
+          `SELECT user_id,
+                  COALESCE(NULLIF(BTRIM(display_name), ''), 'Member ····' || RIGHT(user_id, 4)) AS display_name,
+                  (display_name IS NOT NULL AND BTRIM(display_name) <> '') AS has_saved_name
+           FROM users
+           WHERE thread_id = $1 AND user_id ~ '^\\d{6,32}$'
+           ORDER BY has_saved_name DESC, display_name
+           LIMIT 500`,
           [threadID]
         );
         const fallbackMembers = (savedNames.rows || []).map(row => ({
           user_id: String(row.user_id),
           name: String(row.display_name).trim(),
-          resolved: true,
+          resolved: row.has_saved_name === true,
           source: "database",
         }));
         if (fallbackMembers.length) {
@@ -5090,9 +5102,43 @@ app.get(
       .slice(0, 100);
     const known = new Map();
 
-    // Restore the original dashboard group discovery path: use recently observed
-    // threads and verify each with getThreadInfo. Do not depend on getThreadList,
-    // which is currently throwing inside ws3-fca and breaking the group picker.
+    // Seed the picker from durable group names before querying Messenger. This
+    // keeps previously known GCs visible when ws3-fca's thread/profile APIs fail.
+    try {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS eclipse_dashboard_group_names (
+          thread_id TEXT PRIMARY KEY,
+          group_name TEXT NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+      const savedGroups = await db.query(`
+        SELECT thread_id, group_name FROM eclipse_dashboard_group_names
+        UNION
+        SELECT thread_id, expected_title AS group_name
+        FROM group_photo_guard
+        WHERE expected_title IS NOT NULL AND BTRIM(expected_title) <> ''
+      `);
+      for (const row of savedGroups.rows || []) {
+        const threadID = String(row.thread_id || "").trim();
+        const groupName = String(row.group_name || "").trim().slice(0, 160);
+        if (!/^\d{6,32}$/.test(threadID) || !groupName) continue;
+        known.set(threadID, {
+          thread_id: threadID,
+          name: groupName,
+          participant_count: 0,
+          last_seen_at: null,
+          is_group: true,
+          metadata_cached: true,
+        });
+      }
+    } catch (cacheError) {
+      console.warn("[DASHBOARD] Could not seed saved groups:", cacheError?.message || cacheError);
+    }
+
+    // Refresh cached entries when Messenger metadata is available. getThreadList
+    // is intentionally not used for discovery because it currently throws inside
+    // ws3-fca in this deployment.
     for (const [threadID, lastSeen] of candidates) {
       try {
         const info = await dashboardGetThreadInfo(activeMessengerApi, threadID);
