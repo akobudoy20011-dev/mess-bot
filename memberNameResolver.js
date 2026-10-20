@@ -188,27 +188,9 @@ async function resolveGroupMembers(api, threadID, options = {}) {
   let info = threadInfo && typeof threadInfo === "object" ? threadInfo : null;
   let source = "threadInfo";
 
-  // Fallback to the matching inbox thread when getThreadInfo is empty or
-  // omits participant data. Some ws3-fca sessions expose profile records only
-  // through getThreadList().userInfo.
-  const hasParticipantData = value => Boolean(value && typeof value === "object" && [
-    value.participantIDs, value.participants, value.userInfo,
-    value.participantList, value.participant_list, value.nicknames
-  ].some(part => Array.isArray(part) ? part.length > 0 : part && typeof part === "object" && Object.keys(part).length > 0));
-  if (!hasParticipantData(info) && typeof api?.getThreadList === "function") {
-    try {
-      const threads = await callApi(api, "getThreadList", [1000, null, []], timeoutMs);
-      const matching = (Array.isArray(threads) ? threads : []).find(item =>
-        String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? item?.id ?? "").trim() === String(threadID)
-      );
-      if (matching && hasParticipantData(matching)) {
-        info = matching;
-        source = "threadList";
-      }
-    } catch (_) {
-      // Continue with any partial threadInfo payload; lookups may still help.
-    }
-  }
+  // Avoid getThreadList: ws3-fca throws inside that endpoint when Messenger
+  // returns an incomplete inbox payload. The dashboard route will fall back to
+  // persisted member records instead of letting this API error break the picker.
   if (!info || typeof info !== "object" || !hasParticipantData(info)) {
     return { members: [], diagnostics: {
       threadInfo: Boolean(threadInfo && typeof threadInfo === "object"),
