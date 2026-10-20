@@ -293,14 +293,18 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
         log.info && log.info('[JAIDEN-PM-DIAG] inbound_rejected', JSON.stringify({ reason: 'own_message' }));
         return false;
       }
-      // FCA's documented message shape includes isGroup. Trust an explicit
-      // isGroup=false signal for a one-to-one DM even when this fork uses a
-      // non-canonical thread key; never infer a DM from ID mismatch alone.
-      const explicitlyDirect = event.isGroup === false;
+      // ws3-fca forks place group metadata on different event wrappers.
+      // Only explicit DM metadata may bypass thread lookup; explicit group
+      // metadata always wins, and unknown shapes still require verification.
+      const groupFlag = event.isGroup ?? event.is_group ?? event.isGroupThread ?? event.is_group_thread
+        ?? event.message?.isGroup ?? event.message?.is_group ?? event.message?.isGroupThread ?? event.message?.is_group_thread
+        ?? event.data?.isGroup ?? event.data?.is_group ?? event.data?.isGroupThread ?? event.data?.is_group_thread;
+      const explicitlyDirect = groupFlag === false || groupFlag === 0;
+      const explicitlyGroup = groupFlag === true || groupFlag === 1;
       const verifiedDirectThread = threadId !== recipientId && (!ownId || threadId !== ownId)
         ? (explicitlyDirect || await isVerifiedDirectThread(api, threadId, recipientId, ownId))
         : true;
-      if (event.isGroup === true || !verifiedDirectThread) {
+      if (explicitlyGroup || !verifiedDirectThread) {
         diagnostics.rejectedEvents += 1;
         diagnostics.lastInboundOutcome = 'rejected';
         diagnostics.lastInboundReason = 'not_direct_message';
