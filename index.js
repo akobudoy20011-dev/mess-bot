@@ -4411,8 +4411,19 @@ function dashboardGetThreadList(api, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let timer = null;
-    const done = (error, threads) => {
+    const done = (...args) => {
       if (settled) return;
+      let error = null;
+      let threads = null;
+      if (args.length > 1) {
+        [error, threads] = args;
+      } else {
+        [threads] = args;
+        if (threads instanceof Error) {
+          error = threads;
+          threads = null;
+        }
+      }
       settled = true;
       if (timer) clearTimeout(timer);
       if (error) reject(error);
@@ -4424,8 +4435,7 @@ function dashboardGetThreadList(api, timeoutMs = 8000) {
     }
 
     // Some ws3-fca calls never invoke their callback after an upstream API
-    // failure. Return an empty list after a bounded wait so dashboard jobs
-    // can report a useful no-targets/fallback result instead of hanging.
+    // failure. Return an empty list after a bounded wait rather than hanging.
     timer = setTimeout(() => {
       if (settled) return;
       settled = true;
@@ -4437,9 +4447,11 @@ function dashboardGetThreadList(api, timeoutMs = 8000) {
     try {
       const result = api.getThreadList(1000, null, [], done);
       if (result && typeof result.then === "function") {
-        result.then((threads) => {
+        result.then(threads => {
           if (threads != null) done(null, threads);
         }).catch(done);
+      } else if (Array.isArray(result)) {
+        done(null, result);
       }
     } catch (error) {
       done(error);
