@@ -294,9 +294,10 @@ test('rejects contradictory direct and group flags across event wrappers', async
   db.state.sessions.set('12345', { recipient_id: '12345', thread_id: '12345', recipient_name: 'Target', status: 'active', opted_out_at: null, last_inbound_at: null, last_inbound_message_id: null, consecutive_replies: 0 });
   const queued = [];
   const controller = makeController(db, queued);
+  let threadLookupCalls = 0;
   const api = {
     getCurrentUserID: () => 'bot-account',
-    getThreadInfo: () => { throw new Error('conflicting explicit flags must reject without thread lookup'); },
+    getThreadInfo: () => { threadLookupCalls += 1; throw new Error('conflicting explicit flags must reject without thread lookup'); },
   };
   const contradictoryEvent = {
     type: 'message',
@@ -310,4 +311,5 @@ test('rejects contradictory direct and group flags across event wrappers', async
   };
   assert.equal(await controller.handleIncoming(api, contradictoryEvent), false);
   assert.equal(queued.length, 0);
+  assert.equal(threadLookupCalls, 0);
 });
