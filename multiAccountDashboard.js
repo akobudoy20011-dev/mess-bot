@@ -1,5 +1,7 @@
 "use strict";
 
+const { getThreadList } = require("./threadListCoordinator");
+
 const { MultiAccountManager } = require("./multiAccountManager");
 const { MultiAccountSessionStore } = require("./multiAccountSessionStore");
 const { createFcaConnector } = require("./multiAccountFcaConnector");
@@ -390,12 +392,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
       return res.status(503).json({ ok: false, error: "This account connector does not support listing threads." });
     }
     try {
-      const threads = await new Promise((resolve, reject) => {
-        api.getThreadList(50, null, [], (error, result) => {
-          if (error) reject(error);
-          else resolve(Array.isArray(result) ? result : []);
-        });
-      });
+      const threads = await getThreadList(api, 50, 8000);
       res.json({
         ok: true,
         accountId,
@@ -462,7 +459,7 @@ function registerMultiAccountDashboard({ app, auth, pool, onMessage, logger = co
     const api = await getScopedApi(res, req.params.id);
     if (!api) return;
     try {
-      const rows = await callApi(api, "getThreadList", 100, null, []);
+      const rows = await getThreadList(api, 100, 8000);
       const groups = (Array.isArray(rows) ? rows : []).map((item) => ({
         threadID: String(item.threadID || item.threadKey?.threadFbId || ""),
         name: String(item.name || item.snippet || "Unnamed group").slice(0, 160),
