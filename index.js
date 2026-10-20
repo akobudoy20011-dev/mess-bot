@@ -4558,7 +4558,6 @@ async function dashboardGetParticipantIds(api, threadID, knownInfo = null) {
 
   // The inbox-list endpoint is broken in the deployed ws3-fca version.
   // Do not call it as a fallback; callers can use cached/database participant data.
-  }
   return ids;
 }
 
@@ -4610,7 +4609,7 @@ app.get(
           if (profileName) {
             member.name = profileName;
             member.resolved = true;
-            member.source = "thread-list-userInfo";
+            member.source = "thread-info-userInfo";
           }
         }
       }
