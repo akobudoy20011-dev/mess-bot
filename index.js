@@ -5085,146 +5085,19 @@ app.get(
       return res.status(409).json({ ok: false, error: "Messenger is not connected." });
     }
 
-    const known = new Map();
-    try {
-      const inboxThreads = await dashboardGetThreadList(activeMessengerApi);
-      for (const thread of inboxThreads) {
-        const threadID = String(thread.threadID || thread.threadId || thread.thread_id || "").trim();
-        if (!threadID) continue;
-        const participants = Array.isArray(thread.participantIDs)
-          ? thread.participantIDs
-          : Array.isArray(thread.participants)
-            ? thread.participants
-            : [];
-        const isGroup = Number(thread.threadType) === 2 ||
-          String(thread.threadType || "").toUpperCase() === "GROUP" ||
-          participants.length >= 3;
-        if (!isGroup) continue;
-        const seenAt = activeThreads.get(threadID);
-        const messageTime = Number(thread.lastMessageTimestamp || thread.last_message_timestamp || 0);
-        const fallbackTime = messageTime > 0
-          ? (messageTime < 1e12 ? messageTime * 1000 : messageTime)
-          : null;
-        known.set(threadID, {
-          thread_id: threadID,
-          name: String(thread.name || thread.threadName || "Unnamed group").slice(0, 160),
-          participant_count: participants.length,
-          last_seen_at: seenAt ? new Date(Number(seenAt)).toISOString()
-            : fallbackTime ? new Date(fallbackTime).toISOString() : null,
-          is_group: true,
-        });
-      }
-    } catch (error) {
-      console.warn("[DASHBOARD] Could not fetch Messenger thread list:", error?.message || error);
-    }
-
-    // The Messenger inbox endpoint can fail independently of the live listener.
-    // Recover previously known thread IDs from durable bot tables so a transient
-    // getThreadList failure does not make the dashboard group picker go blank
-    // after a process restart (when activeThreads starts empty).
-    const persistedThreadIds = new Map();
-    try {
-      const persisted = await db.query(`
-        SELECT thread_id, MIN(priority) AS priority
-        FROM (
-          SELECT thread_id, 1 AS priority FROM thread_settings
-          UNION ALL
-          SELECT thread_id, 2 AS priority FROM banat_thread_targets
-          UNION ALL
-          SELECT thread_id, 2 AS priority FROM group_photo_guard
-          UNION ALL
-          SELECT thread_id, 3 AS priority FROM users
-        ) AS known_threads
-        WHERE thread_id IS NOT NULL AND BTRIM(thread_id) <> ''
-        GROUP BY thread_id
-        ORDER BY MIN(priority), thread_id
-        LIMIT 500
-      `);
-      for (const row of persisted.rows || []) {
-        const id = String(row.thread_id || "").trim();
-        if (id) persistedThreadIds.set(id, Number(row.priority) || 3);
-      }
-    } catch (error) {
-      console.warn("[DASHBOARD] Could not load persisted group candidates:", error?.message || error);
-    }
-
-    // Prioritize durable group-related IDs, then use recent live activity to
-    // fill remaining slots. Thread info verifies which IDs are actual groups.
-    const candidateMap = new Map();
-    for (const [threadID, priority] of persistedThreadIds) {
-      candidateMap.set(threadID, { priority, lastSeen: Number(activeThreads.get(threadID)) || 0 });
-    }
-    for (const [threadID, lastSeen] of activeThreads) {
-      if (!candidateMap.has(threadID)) {
-        candidateMap.set(threadID, { priority: 4, lastSeen: Number(lastSeen) || 0 });
-      }
-    }
-    const candidates = Array.from(candidateMap.entries())
-      .sort((a, b) => a[1].priority - b[1].priority || b[1].lastSeen - a[1].lastSeen)
+    const candidates = Array.from(activeThreads.entries())
+      .sort((a, b) => Number(b[1]) - Number(a[1]))
       .slice(0, 100);
-    for (const [threadID, candidate] of candidates) {
-      const lastSeen = candidate.lastSeen;
-      if (known.has(String(threadID))) {
-        known.get(String(threadID)).last_seen_at = new Date(Number(lastSeen) || Date.now()).toISOString();
-        continue;
-      }
-      const addPersistedFallback = async () => {
-        // Recover a real name from durable sources before using an ID label.
-        if (candidate.priority > 2) return;
-        let savedName = "";
-        try {
-          const cached = await db.query(
-            "SELECT group_name FROM eclipse_dashboard_group_names WHERE thread_id = $1 LIMIT 1",
-            [String(threadID)]
-          );
-          savedName = String(cached.rows?.[0]?.group_name || "").trim();
-        } catch (_) {}
-        if (!savedName) {
-          try {
-            const profile = await db.query(
-              "SELECT expected_title FROM group_photo_guard WHERE thread_id = $1 LIMIT 1",
-              [String(threadID)]
-            );
-            savedName = String(profile.rows?.[0]?.expected_title || "").trim();
-          } catch (_) {}
-        }
-        if (!savedName) {
-          try {
-            const archived = await db.query(
-              "SELECT group_name FROM eclipse_dashboard_archived_groups WHERE thread_id = $1 LIMIT 1",
-              [String(threadID)]
-            );
-            savedName = String(archived.rows?.[0]?.group_name || "").trim();
-          } catch (_) {}
-        }
-        let participantCount = 0;
-        try {
-          const count = await db.query(
-            "SELECT COUNT(DISTINCT user_id)::int AS count FROM users WHERE thread_id = $1",
-            [String(threadID)]
-          );
-          participantCount = Number(count.rows?.[0]?.count) || 0;
-        } catch (_) {}
-        known.set(String(threadID), {
-          thread_id: String(threadID),
-          name: savedName || ("Group ···" + String(threadID).slice(-4)),
-          participant_count: participantCount,
-          last_seen_at: lastSeen ? new Date(Number(lastSeen)).toISOString() : null,
-          is_group: true,
-          name_unavailable: !savedName,
-        });
-      };
+    const known = new Map();
+
+    // Restore the original dashboard group discovery path: use recently observed
+    // threads and verify each with getThreadInfo. Do not depend on getThreadList,
+    // which is currently throwing inside ws3-fca and breaking the group picker.
+    for (const [threadID, lastSeen] of candidates) {
       try {
         const info = await dashboardGetThreadInfo(activeMessengerApi, threadID);
         const participants = Array.isArray(info.participantIDs) ? info.participantIDs : [];
-        if (participants.length < 3) {
-          const hasUsableThreadInfo = Boolean(
-            info.threadName || info.name || info.threadID ||
-            (Array.isArray(info.participantIDs) && info.participantIDs.length > 0)
-          );
-          if (!hasUsableThreadInfo) await addPersistedFallback();
-          continue;
-        }
+        if (participants.length < 3) continue;
         const groupName = String(info.threadName || info.name || "").trim().slice(0, 160);
         if (groupName) {
           try {
@@ -5254,7 +5127,6 @@ app.get(
         });
       } catch (error) {
         console.warn("[DASHBOARD] Could not inspect thread " + threadID + ":", error?.message || error);
-        await addPersistedFallback();
       }
     }
 
