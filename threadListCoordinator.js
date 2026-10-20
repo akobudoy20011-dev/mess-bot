@@ -30,8 +30,8 @@ function getThreadList(api, limit = 1000, timeoutMs = 8000) {
   if (typeof fn !== "function") return Promise.resolve([]);
   const state = stateFor(api);
   const now = Date.now();
-  if (state.cache && now - state.cachedAt < CACHE_MS) return Promise.resolve(state.cache);
-  if (state.inFlight) return state.inFlight;
+  if (state.cache && now - state.cachedAt < CACHE_MS) return Promise.resolve(state.cache.slice(0, Math.max(1, Number(limit) || 1000)));
+  if (state.inFlight) return state.inFlight.then(rows => rows.slice(0, Math.max(1, Number(limit) || 1000)));
   if (now < state.retryAfter) return Promise.resolve([]);
 
   state.inFlight = new Promise(resolve => {
@@ -60,7 +60,7 @@ function getThreadList(api, limit = 1000, timeoutMs = 8000) {
       else finish(null, args[0]);
     };
     try {
-      const result = fn.call(api, limit, null, [], callback);
+      // Always request the broad list once so a concurrent small dashboard request\n      // cannot poison the shared cache for role/member lookups.\n      const result = fn.call(api, 1000, null, [], callback);
       if (result && typeof result.then === "function") result.then(value => {
         if (value != null) callback(null, value);
       }, error => callback(error));
@@ -69,7 +69,7 @@ function getThreadList(api, limit = 1000, timeoutMs = 8000) {
       finish(error);
     }
   }).finally(() => { state.inFlight = null; });
-  return state.inFlight;
+  return state.inFlight.then(rows => rows.slice(0, Math.max(1, Number(limit) || 1000)));
 }
 
 module.exports = { getThreadList };
