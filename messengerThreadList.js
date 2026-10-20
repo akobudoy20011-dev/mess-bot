@@ -39,7 +39,14 @@ function getThreadList(api, options = {}) {
   state.promise = new Promise(resolve => {
     let settled = false;
     let timer;
-    const finish = (error, payload) => {
+    const finish = (...args) => {
+      let [error, payload] = args;
+      // Accept both Node-style (error, value) callbacks and wrappers that
+      // return the thread array as their sole callback argument.
+      if (args.length === 1 && Array.isArray(error)) {
+        payload = error;
+        error = null;
+      }
       if (settled) return;
       settled = true;
       clearTimeout(timer);
