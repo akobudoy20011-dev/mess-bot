@@ -296,11 +296,15 @@ function createJaidenDmController({ db, getApi, resolveTargetName, pickReply, se
       // ws3-fca forks place group metadata on different event wrappers.
       // Only explicit DM metadata may bypass thread lookup; explicit group
       // metadata always wins, and unknown shapes still require verification.
-      const groupFlag = event.isGroup ?? event.is_group ?? event.isGroupThread ?? event.is_group_thread
-        ?? event.message?.isGroup ?? event.message?.is_group ?? event.message?.isGroupThread ?? event.message?.is_group_thread
-        ?? event.data?.isGroup ?? event.data?.is_group ?? event.data?.isGroupThread ?? event.data?.is_group_thread;
-      const explicitlyDirect = groupFlag === false || groupFlag === 0;
-      const explicitlyGroup = groupFlag === true || groupFlag === 1;
+      const groupFlags = [
+        event.isGroup, event.is_group, event.isGroupThread, event.is_group_thread,
+        event.message?.isGroup, event.message?.is_group, event.message?.isGroupThread, event.message?.is_group_thread,
+        event.data?.isGroup, event.data?.is_group, event.data?.isGroupThread, event.data?.is_group_thread
+      ].filter(flag => flag !== null && flag !== undefined);
+      // Group evidence takes precedence across every wrapper; never let an
+      // earlier false value mask a later explicit group marker.
+      const explicitlyGroup = groupFlags.some(flag => flag === true || flag === 1);
+      const explicitlyDirect = !explicitlyGroup && groupFlags.some(flag => flag === false || flag === 0);
       const verifiedDirectThread = threadId !== recipientId && (!ownId || threadId !== ownId)
         ? (explicitlyDirect || await isVerifiedDirectThread(api, threadId, recipientId, ownId))
         : true;
