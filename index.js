@@ -6412,7 +6412,7 @@ function attemptLogin() {
   loginInProgress = true;
   const thisGeneration = ++listenerGeneration;
 
-  const loginInput = candidateAppState;
+  const loginInput = { appState: candidateAppState };
 
   let loginSettled = false;
 
