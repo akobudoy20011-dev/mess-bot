@@ -1,5 +1,7 @@
 "use strict";
 
+const { getThreadList } = require("./threadListCoordinator");
+
 const FIVE_DAYS_MS = 5 * 24 * 60 * 60 * 1000;
 const KICK_LIMIT = 3;
 const KICK_WINDOW_MS = 60_000;
@@ -219,26 +221,7 @@ function registerTemporaryAdminRoutes(app, { auth, db, getApi = () => null, isKn
       let nativeRows = Array.isArray(threadInfo?.adminIDs) ? threadInfo.adminIDs : [];
       if (!nativeRows.length && api && typeof api.getThreadList === "function") {
         try {
-          const threads = await new Promise((resolve) => {
-            let settled = false;
-            const finish = (rows) => {
-              if (settled) return;
-              settled = true;
-              clearTimeout(timer);
-              resolve(Array.isArray(rows) ? rows : []);
-            };
-            const timer = setTimeout(() => finish([]), 9000);
-            try {
-              const result = api.getThreadList(1000, null, [], (error, rows) => finish(error ? [] : rows));
-              if (result && typeof result.then === "function") {
-                result.then(rows => finish(rows), () => finish([]));
-              } else if (Array.isArray(result)) {
-                finish(result);
-              }
-            } catch {
-              finish([]);
-            }
-          });
+          const threads = await getThreadList(api, 1000, 9000);
           const listedThread = threads.find(item =>
             String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? "") === threadId
           );
