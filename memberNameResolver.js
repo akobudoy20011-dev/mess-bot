@@ -194,9 +194,26 @@ async function resolveGroupMembers(api, threadID, options = {}) {
   let info = threadInfo && typeof threadInfo === "object" ? threadInfo : null;
   let source = "threadInfo";
 
-  // Avoid getThreadList: ws3-fca throws inside that endpoint when Messenger
-  // returns an incomplete inbox payload. The dashboard route will fall back to
-  // persisted member records instead of letting this API error break the picker.
+  // Keep the historical inbox-list fallback from the last known-good build.
+  // It is isolated behind try/catch because some ws3-fca responses trigger an
+  // internal CustomError; a broken inbox response must not crash the picker.
+  let threadListError = "";
+  if ((!info || typeof info !== "object" || !hasParticipantData(info)) &&
+      typeof api?.getThreadList === "function") {
+    try {
+      const threads = await callApi(api, "getThreadList", [1000, null, []], timeoutMs);
+      const matching = (Array.isArray(threads) ? threads : []).find(item =>
+        String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? item?.id ?? "").trim() === String(threadID)
+      );
+      if (matching && hasParticipantData(matching)) {
+        info = matching;
+        source = "threadList";
+      }
+    } catch (error) {
+      threadListError = String(error?.message || error).replace(/[\\r\\n]+/g, " ").slice(0, 180);
+    }
+  }
+
   if (!info || typeof info !== "object" || !hasParticipantData(info)) {
     return { members: [], diagnostics: {
       threadInfo: Boolean(threadInfo && typeof threadInfo === "object"),
@@ -211,7 +228,9 @@ async function resolveGroupMembers(api, threadID, options = {}) {
         participant_list: Array.isArray(info.participant_list) ? "array:" + info.participant_list.length : typeof info.participant_list,
         nicknames: info.nicknames && typeof info.nicknames === "object" ? "object:" + Object.keys(info.nicknames).length : typeof info.nicknames,
       } : {},
-      error: "getThreadInfo returned no participant IDs; inbox-list fallback is disabled"
+      error: threadListError
+        ? "getThreadInfo had no participant IDs; getThreadList failed: " + threadListError
+        : "getThreadInfo returned no participant IDs and getThreadList returned no matching participant data"
     } };
   }
   const { ids, names, nicknameNames } = collectParticipants(info);
