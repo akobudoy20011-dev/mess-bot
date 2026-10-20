@@ -5015,6 +5015,43 @@ app.get(
       return res.status(409).json({ ok: false, error: "Messenger is not connected." });
     }
 
+    // Seed the picker from durable group names before querying Messenger. This
+    // keeps previously known GCs visible when ws3-fca's thread/profile APIs fail.
+    try {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS eclipse_dashboard_group_names (
+          thread_id TEXT PRIMARY KEY,
+          group_name TEXT NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `);
+      const savedGroups = await db.query(`
+        SELECT thread_id, group_name FROM eclipse_dashboard_group_names
+        UNION
+        SELECT thread_id, expected_title AS group_name
+        FROM group_photo_guard
+        WHERE expected_title IS NOT NULL AND BTRIM(expected_title) <> ''
+      `);
+      for (const row of savedGroups.rows || []) {
+        const threadID = String(row.thread_id || "").trim();
+        const groupName = String(row.group_name || "").trim().slice(0, 160);
+        if (!/^\d{6,32}$/.test(threadID) || !groupName) continue;
+        known.set(threadID, {
+          thread_id: threadID,
+          name: groupName,
+          participant_count: 0,
+          last_seen_at: null,
+          is_group: true,
+          metadata_cached: true,
+        });
+      }
+    } catch (cacheError) {
+      console.warn("[DASHBOARD] Could not seed saved groups:", cacheError?.message || cacheError);
+    }
+
+    // Refresh cached entries when Messenger metadata is available. getThreadList
+    // is intentionally not used for discovery because it currently throws inside
+    // ws3-fca in this deployment.
     const known = new Map();
     try {
       const inboxThreads = await dashboardGetThreadList(activeMessengerApi);
