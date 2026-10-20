@@ -4930,6 +4930,7 @@ app.put(
       const saved = await db.setBanatThreadTarget(
         threadID, targetID, "dashboard-admin", requestedBangEnabled, targetName, jaidenSettings
       );
+      jaidenTargetCountdown.stop(threadID);
       clearJaidenCooldownState(threadID);
       setBanatDirectedTarget(threadID, targetID, "dashboard-admin", { persistent: true });
       clearBanatConversationTarget(threadID);
