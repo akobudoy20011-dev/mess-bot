@@ -5013,46 +5013,6 @@ app.delete(
   }
 );
 
-function dashboardGetThreadList(api, timeoutMs = 8000) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let timer = null;
-    const done = (error, threads) => {
-      if (settled) return;
-      settled = true;
-      if (timer) clearTimeout(timer);
-      if (error) reject(error);
-      else resolve(Array.isArray(threads) ? threads : []);
-    };
-    if (typeof api?.getThreadList !== "function") {
-      reject(new Error("Messenger thread list is unavailable."));
-      return;
-    }
-
-    // Some ws3-fca calls never invoke their callback after an upstream API
-    // failure. Return an empty list after a bounded wait so dashboard jobs
-    // can report a useful no-targets/fallback result instead of hanging.
-    timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      console.warn("[THREAD-LIST] Lookup timed out; no fallback thread list is available.");
-      resolve([]);
-    }, Math.max(1000, Number(timeoutMs) || 8000));
-    timer.unref?.();
-
-    try {
-      const result = api.getThreadList(1000, null, [], done);
-      if (result && typeof result.then === "function") {
-        result.then((threads) => {
-          if (threads != null) done(null, threads);
-        }).catch(done);
-      }
-    } catch (error) {
-      done(error);
-    }
-  });
-}
-
 function dashboardOwnerId() {
   const { ADMIN_IDS, isOwner } = require("./permissions");
   for (const candidate of ADMIN_IDS) {
@@ -7352,33 +7312,8 @@ async function handleMessage(
         await dashboardGetParticipantIds(api, threadID, threadInfo)
       );
 
-      if ([...participantIDs].filter(id => id !== botID).length === 0) {
-        try {
-          const listedThreads = await dashboardGetThreadList(api);
-          const listedGroup = listedThreads.find(item =>
-            String(item?.threadID || item?.threadId || item?.thread_id || "") === String(threadID)
-          );
-          if (listedGroup) {
-            for (const source of [
-              listedGroup.participantIDs,
-              listedGroup.userInfo,
-              listedGroup.participants,
-              listedGroup.participantList,
-              listedGroup.participant_list,
-            ]) {
-              for (const id of dashboardParticipantIdsFrom(source)) {
-                participantIDs.add(id);
-              }
-            }
-          }
-        } catch (fallbackError) {
-          console.warn(
-            "[NICK GUARD] .removenn participant fallback failed: " +
-              String(fallbackError?.message || fallbackError).slice(0, 160)
-          );
-        }
-      }
-
+      // Do not retry via getThreadList: this ws3-fca endpoint throws on the
+      // current Messenger response. If participant IDs are absent, stop safely.
       const targets = [...participantIDs].filter(id => id && id !== botID);
       if (!targets.length) {
         sendReplyWithTyping(api, "🎀 walang target members sa GC.", threadID);
@@ -7601,34 +7536,8 @@ async function handleMessage(
       );
       let liveParticipantIDs = new Set(resolvedParticipantIDs);
 
-      // If the info endpoint only returned the bot (or an empty list), retry
-      // against the matching group entry in the inbox thread list.
-      if ([...liveParticipantIDs].filter(id => id !== botID).length === 0) {
-        try {
-          const listedThreads = await dashboardGetThreadList(api);
-          const listedGroup = listedThreads.find(item =>
-            String(item?.threadID || item?.threadId || item?.thread_id || "") === String(threadID)
-          );
-          if (listedGroup) {
-            for (const source of [
-              listedGroup.participantIDs,
-              listedGroup.userInfo,
-              listedGroup.participants,
-              listedGroup.participantList,
-              listedGroup.participant_list,
-            ]) {
-              for (const id of dashboardParticipantIdsFrom(source)) {
-                liveParticipantIDs.add(id);
-              }
-            }
-          }
-        } catch (error) {
-          console.warn(
-            "[NICK GUARD] Could not load fallback member list for " +
-              threadID + ": " + String(error?.message || error).slice(0, 160)
-          );
-        }
-      }
+      // Do not retry via getThreadList: this ws3-fca endpoint throws on the
+      // current Messenger response. An empty participant set remains empty.
 
       const liveTargets = [...liveParticipantIDs].filter(
         participantID => participantID !== botID
