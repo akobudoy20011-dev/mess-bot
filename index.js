@@ -12627,6 +12627,10 @@ async function handleAutomaticBanatMessage({
 
 const jaidenTargetCountdown = createJaidenTargetCountdown({
   getTarget: (threadId) => db.getBanatThreadTarget(threadId),
+  getTargetName: async ({ threadId, targetId, savedName, api }) => {
+    const resolved = await resolveTargetName(api, threadId, targetId, { savedName });
+    return resolved?.name || "";
+  },
   send: (api, message, threadID, shouldSend) => new Promise((resolve) => {
     trafficSendMessage(api, message, threadID, (error, messageInfo) => {
       resolve(error ? { sent: false, code: error.code || null } : { sent: true, messageInfo });
