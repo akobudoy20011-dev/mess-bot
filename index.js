@@ -7072,9 +7072,24 @@ async function handleMessage(
       senderID || ""
     ).trim();
 
+  // Temporary command-only tracing; does not change parsing or handler behavior.
+  const commandTrace =
+    originalText.startsWith("!") ||
+    originalText.startsWith("/") ||
+    originalText.startsWith(".") ||
+    originalText.startsWith("\\");
+  if (commandTrace) {
+    console.info(
+      `[COMMAND TRACE] handleMessage entered | command=${originalText.slice(0, 60)} | thread=${threadId} | sender=${senderId} | eventType=${String(event?.type || "")}`
+    );
+  }
+
   // Archived GCs are intentionally ignored by all bot features until restored
   // from the dashboard, including commands, Banat, games, and automod.
-  if (await isDashboardGroupArchived(threadId)) return;
+  if (await isDashboardGroupArchived(threadId)) {
+    if (commandTrace) console.warn(`[COMMAND TRACE] blocked=archived thread=${threadId}`);
+    return;
+  }
 
   // Keep spam monitoring independent of owner presence and the normal bot toggle.
   // The detector serializes events per member and uses persistent group settings.
@@ -7096,6 +7111,7 @@ async function handleMessage(
       /^\\$/.test(originalText) ||
       /^!(?:pause(?:\s+status)?|resume|bot(?:\s+(?:on|off|status))?|shutdown|startup|game(?:\s+(?:on|off|status))?|automod(?:\s+(?:on|off|status))?)$/i.test(originalText);
     if (threadSettings.bot_enabled === false && !allowedWhileGroupOff) {
+      if (commandTrace) console.warn(`[COMMAND TRACE] blocked=group_bot_disabled thread=${threadId}`);
       return;
     }
   } catch (error) {
@@ -8321,6 +8337,7 @@ async function handleMessage(
     eclipseUserID &&
     senderId === eclipseUserID
   ) {
+    if (commandTrace) console.warn(`[COMMAND TRACE] blocked=self_message thread=${threadId}`);
     return;
   }
 
@@ -8337,6 +8354,7 @@ async function handleMessage(
     console.warn(
       `[TRAFFIC] Command suppressed for sender=${senderId} thread=${threadId}`
     );
+    if (commandTrace) console.warn(`[COMMAND TRACE] blocked=traffic_governor thread=${threadId}`);
     return;
   }
 
@@ -8358,6 +8376,7 @@ async function handleMessage(
           " thread=" +
           threadId
         );
+        if (commandTrace) console.warn(`[COMMAND TRACE] blocked=local_ban thread=${threadId}`);
         return;
       }
     } catch (error) {
@@ -9298,8 +9317,13 @@ async function handleMessage(
     global.botPaused === true
   ) {
     if (!banatControlAllowedWhileDisabled) {
+      if (commandTrace) console.warn(`[COMMAND TRACE] blocked=global_paused_or_disabled thread=${threadId} disabled=${global.botDisabled === true} paused=${global.botPaused === true}`);
       return;
     }
+  }
+
+  if (commandTrace) {
+    console.info(`[COMMAND TRACE] passed early gates; continuing handlers | thread=${threadId}`);
   }
 
   // ==========================================================
@@ -9717,9 +9741,14 @@ async function handleMessage(
   // HELP
   // ==========================================================
 
+  if (commandTrace && originalText.startsWith("!")) {
+    console.info(`[COMMAND TRACE] reached bang-command router | command=${originalText.slice(0, 60)} | thread=${threadId}`);
+  }
+
   if (
     text === "!help"
   ) {
+    console.info(`[COMMAND TRACE] matched !help handler | thread=${threadId}`);
     sendReplyWithTyping(
       api,
       [
