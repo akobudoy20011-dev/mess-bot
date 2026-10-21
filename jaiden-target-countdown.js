@@ -50,6 +50,10 @@ function createJaidenTargetCountdown(options = {}) {
         const result = await send(state.api, String(number), threadId, () => !stopped && state.generation === generation && states.get(threadId) === state);
         if (result === false || (result && result.sent === false)) {
           console.warn("[JAIDEN COUNTDOWN] Number send failed for thread " + threadId + "; countdown stopped.");
+          if (!stopped && state.generation === generation && states.get(threadId) === state) {
+            state.counting = false;
+            scheduleInactivity(threadId, state, generation);
+          }
           return;
         }
         if (number < 100) {
@@ -61,6 +65,10 @@ function createJaidenTargetCountdown(options = {}) {
       const result = await send(state.api, COMPLETION_PHRASE, threadId, () => !stopped && state.generation === generation && states.get(threadId) === state);
       if (result === false || (result && result.sent === false)) {
         console.warn("[JAIDEN COUNTDOWN] Completion phrase send failed for thread " + threadId + ".");
+        if (!stopped && state.generation === generation && states.get(threadId) === state) {
+          state.counting = false;
+          scheduleInactivity(threadId, state, generation);
+        }
         return;
       }
       if (stopped || state.generation !== generation || states.get(threadId) !== state) return;
@@ -68,6 +76,10 @@ function createJaidenTargetCountdown(options = {}) {
       scheduleInactivity(threadId, state, generation);
     } catch (error) {
       console.error("[JAIDEN COUNTDOWN] Failed for thread " + threadId + ":", error?.message || error);
+      if (!stopped && state.generation === generation && states.get(threadId) === state) {
+        state.counting = false;
+        scheduleInactivity(threadId, state, generation);
+      }
     } finally {
       if (state.generation === generation) state.counting = false;
     }
