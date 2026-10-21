@@ -6910,7 +6910,12 @@ function attemptLogin() {
             void handleMessage(
               api,
               event
-            );
+            ).catch((error) => {
+              console.error(
+                "[MESSAGE ROUTER] Unhandled command/message handler failure:",
+                error?.stack || error?.message || error
+              );
+            });
           }
         }
       );
