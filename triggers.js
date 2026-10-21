@@ -1261,7 +1261,7 @@ function banatContextPrompt(threadId, currentSpeakerId = null) {
     const combined = speakerMessages.join(" ");
     const lowercaseRatio = speakerMessages.filter(text => text === text.toLowerCase()).length / speakerMessages.length;
     const averageWords = Math.round(
-      speakerMessages.reduce((sum, text) => sum + text.split(/\\s+/).filter(Boolean).length, 0) / speakerMessages.length
+      speakerMessages.reduce((sum, text) => sum + text.split(/\s+/).filter(Boolean).length, 0) / speakerMessages.length
     );
     const shortForms = ["js", "abt", "rn", "n", "u", "ur", "wdym", "ngl", "idk", "bc", "medj", "HAHAHA", "😭", "😂", "🤣", "💀"]
       .filter(token => token.length > 2 && /[A-Z]/.test(token)
