@@ -267,17 +267,33 @@ function createJaidenTargetCountdown(options = {}) {
     return getStatus(threadKey);
   }
 
-  function getStatus(threadId) {
+  async function getStatus(threadId) {
     const threadKey = String(threadId || "").trim();
     if (disabledThreads.has(threadKey)) return { thread_id: threadKey, status: "stopped", running: false };
     const state = states.get(threadKey);
-    if (!state) return { thread_id: threadKey, status: "waiting-for-target-activity", running: true };
+    if (state) {
+      return {
+        thread_id: threadKey,
+        status: state.counting ? "counting" : "waiting-for-inactivity",
+        running: true,
+        target_id: state.targetId,
+        target_name: state.targetName || null,
+      };
+    }
+    let target = null;
+    try {
+      target = typeof getTarget === "function" ? await getTarget(threadKey) : null;
+    } catch {
+      return { thread_id: threadKey, status: "unavailable", running: false };
+    }
+    const targetId = String(target?.target_user_id || "").trim();
+    if (!targetId) return { thread_id: threadKey, status: "idle", running: false };
     return {
       thread_id: threadKey,
-      status: state.counting ? "counting" : "waiting-for-inactivity",
+      status: "waiting-for-target-activity",
       running: true,
-      target_id: state.targetId,
-      target_name: state.targetName || null,
+      target_id: targetId,
+      target_name: String(target?.target_name || "").trim() || null,
     };
   }
 
