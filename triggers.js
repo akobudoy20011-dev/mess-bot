@@ -1266,10 +1266,10 @@ function banatContextPrompt(threadId, currentSpeakerId = null) {
     const shortForms = ["js", "abt", "rn", "n", "u", "ur", "wdym", "ngl", "idk", "bc", "medj", "HAHAHA", "😭", "😂", "🤣", "💀"]
       .filter(token => token.length > 2 && /[A-Z]/.test(token)
         ? combined.includes(token)
-        : new RegExp(`(^|\\\\s)${escapeRegExp(token)}(?=\\\\s|$|[,.!?])`, "i").test(combined));
+        : new RegExp(`(^|\\s)${escapeRegExp(token)}(?=\\s|$|[,.!?])`, "i").test(combined));
     const languageSignals = ["Taglish/Filipino", "English"];
     const taglishCount = ["ano", "bakit", "kasi", "naman", "yung", "yan", "ako", "ikaw", "mo", "ko", "teka", "hala"]
-      .filter(word => new RegExp(`(^|\\\\s)${escapeRegExp(word)}(?=\\\\s|$|[,.!?])`, "i").test(combined)).length;
+      .filter(word => new RegExp(`(^|\\s)${escapeRegExp(word)}(?=\\s|$|[,.!?])`, "i").test(combined)).length;
     lines.push(
       "CURRENT SPEAKER WORDING STYLE (adapt lightly; do not impersonate or copy whole messages):",
       `- lowercase/casual tendency: ${lowercaseRatio >= 0.6 ? "mostly lowercase/casual" : "mixed casing"}`,
