@@ -80,6 +80,7 @@ function patchDirectory(directory) {
         } else if (!updated.includes("ECLIPSE_MQTT_CLOSE_RECOVERY")) {
           console.warn("[postinstall] listenMqtt.js does not match the known mqttClient/globalCallback shape; close-event recovery was not patched.");
         }
+      }
       if (updated !== source) {
         fs.writeFileSync(file, updated, "utf8");
         changed++;
