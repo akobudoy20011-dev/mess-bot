@@ -65,12 +65,17 @@ test("a saved target is tracked independently of the bang toggle", async () => {
 
 test("posts uppercase target name, custom reason, and time-only results after all 100 numbers", async () => {
   const sends = [];
-  const tracker = createJaidenTargetCountdown({
+  let tracker;
+  tracker = createJaidenTargetCountdown({
     inactivityMs: 5,
     countDelayMs: 0,
     getTarget: async () => ({ target_user_id: "target-1", target_name: "Juan Dela Cruz" }),
     getTargetName: async () => "Juan Dela Cruz",
-    send: async (_api, message) => { sends.push(message); return { sent: true }; },
+    send: async (_api, message) => {
+      sends.push(message);
+      if (String(message).startsWith("WIN: HEV")) tracker.stop();
+      return { sent: true };
+    },
   });
   await tracker.onMessage({ api: {}, threadId: "gc-results", senderId: "target-1" });
   await sleep(450);
@@ -85,7 +90,6 @@ test("posts uppercase target name, custom reason, and time-only results after al
 
 test("does not post results when target returns during countdown", async () => {
   const sends = [];
-  let targetMessages = 0;
   const tracker = createJaidenTargetCountdown({
     inactivityMs: 5,
     countDelayMs: 40,
