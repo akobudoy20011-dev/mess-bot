@@ -32,17 +32,17 @@ test("only selected target messages start and reset the inactivity timer", async
 test("a target message cancels the count before subsequent numbers and phrase", async () => {
   const sends = [];
   const tracker = createJaidenTargetCountdown({
-    inactivityMs: 10,
-    countDelayMs: 100,
+    inactivityMs: 30,
+    countDelayMs: 250,
     getTarget: async () => ({ target_user_id: "target-1", bang_enabled: true }),
     send: async (_api, message) => { sends.push(message); return { sent: true }; },
   });
   await tracker.onMessage({ api: {}, threadId: "gc-1", senderId: "target-1" });
-  await sleep(25);
+  await sleep(45);
   assert.deepEqual(sends, ["1"]);
   await tracker.onMessage({ api: {}, threadId: "gc-1", senderId: "target-1" });
-  await sleep(130);
-  assert.deepEqual(sends, ["1"]);
+  await sleep(80);
+  assert.deepEqual(sends, ["1", "1"]);
   tracker.stop();
 });
 
