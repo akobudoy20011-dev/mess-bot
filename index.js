@@ -9717,9 +9717,14 @@ async function handleMessage(
   // HELP
   // ==========================================================
 
+  if (commandTrace && originalText.startsWith("!")) {
+    console.info(`[COMMAND TRACE] reached bang-command router | command=${originalText.slice(0, 60)} | thread=${threadId}`);
+  }
+
   if (
     text === "!help"
   ) {
+    console.info(`[COMMAND TRACE] matched !help handler | thread=${threadId}`);
     sendReplyWithTyping(
       api,
       [
