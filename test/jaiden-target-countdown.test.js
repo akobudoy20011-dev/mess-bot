@@ -46,7 +46,7 @@ test("a target message cancels the count before subsequent numbers and phrase", 
   tracker.stop();
 });
 
-test("a disabled Jaiden target does not start a countdown", async () => {
+test("a saved target is tracked independently of the bang toggle", async () => {
   const sends = [];
   const tracker = createJaidenTargetCountdown({
     inactivityMs: 10,
@@ -55,6 +55,6 @@ test("a disabled Jaiden target does not start a countdown", async () => {
   });
   await tracker.onMessage({ api: {}, threadId: "gc-1", senderId: "target-1" });
   await sleep(20);
-  assert.deepEqual(sends, []);
+  assert.deepEqual(sends, ["1"]);
   tracker.stop();
 });
