@@ -43,7 +43,7 @@ function createJaidenTargetCountdown(options = {}) {
     "REASON: " + RESULT_REASON,
     "START: " + formatTime(startedAt),
     "END: " + formatTime(endedAt),
-  ].join("\\n");
+  ].join("\n");
 
   const wait = (ms) => new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
