@@ -89,6 +89,16 @@ function createJaidenTargetCountdown(options = {}) {
     if (stopped || !api || !String(threadId || "").trim()) return;
     const threadKey = String(threadId).trim();
     const senderKey = String(senderId || "").trim();
+
+    // Invalidate a running count synchronously on the target's message,
+    // before awaiting the database lookup for the current saved target.
+    const currentState = states.get(threadKey);
+    if (currentState && senderKey === currentState.targetId) {
+      currentState.generation += 1;
+      clearTimer(currentState);
+      currentState.counting = false;
+    }
+
     let target = null;
     try {
       target = typeof getTarget === "function" ? await getTarget(threadKey) : null;
