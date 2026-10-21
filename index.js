@@ -1492,7 +1492,7 @@ function trafficSafetyStatus() {
   };
 }
 
-function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null) {
+function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null, options = {}) {
   if (trafficShuttingDown) {
     trafficTotalRejected++;
 
@@ -1541,6 +1541,7 @@ function trafficQueueSend(api, message, threadID, callback, replyToMessageID = n
     threadID: String(threadID),
     callback,
     replyToMessageID: replyToMessageID || null,
+    shouldSend: typeof options.shouldSend === "function" ? options.shouldSend : null,
     enqueuedAt: trafficNow(),
   });
 
@@ -1570,6 +1571,18 @@ async function trafficProcessQueue() {
     while (trafficSendQueue.length) {
       const job =
         trafficSendQueue[0];
+
+      if (job.shouldSend && !job.shouldSend()) {
+        trafficSendQueue.shift();
+        const cancelledError = new Error("Queued Messenger send was cancelled before delivery.");
+        cancelledError.code = "ECLIPSE_SEND_CANCELLED";
+        if (typeof job.callback === "function") {
+          try { job.callback(cancelledError); } catch (error) {
+            console.error("[TRAFFIC] Cancelled-send callback failed:", error?.message || error);
+          }
+        }
+        continue;
+      }
 
       const decision =
         trafficCanSendNow(
@@ -2114,14 +2127,16 @@ function trafficSendMessage(
   message,
   threadID,
   callback,
-  replyToMessageID = null
+  replyToMessageID = null,
+  options = {}
 ) {
   return trafficQueueSend(
     api,
     message,
     threadID,
     callback,
-    replyToMessageID
+    replyToMessageID,
+    options
   );
 }
 
@@ -12599,10 +12614,11 @@ async function handleAutomaticBanatMessage({
 
 const jaidenTargetCountdown = createJaidenTargetCountdown({
   getTarget: (threadId) => db.getBanatThreadTarget(threadId),
-  send: async (api, message, threadID) => sendBanatReplyWithTyping(
-    api, message, threadID, null, false, null, 0, "",
-    { skipTyping: true, returnSendOutcome: true }
-  ),
+  send: (api, message, threadID, shouldSend) => new Promise((resolve) => {
+    trafficSendMessage(api, message, threadID, (error, messageInfo) => {
+      resolve(error ? { sent: false, code: error.code || null } : { sent: true, messageInfo });
+    }, null, { shouldSend });
+  }),
 });
 
 const jaidenMessageQueue = createJaidenMessageQueue({
