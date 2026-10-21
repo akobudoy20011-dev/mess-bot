@@ -62,16 +62,16 @@ function patchDirectory(directory) {
         if (
           /globalCallback/.test(updated) &&
           !updated.includes("ECLIPSE_MQTT_CLOSE_RECOVERY") &&
-          /(?:const|let|var)\\s+mqttClient\\s*=\\s*ctx\\.mqttClient/.test(updated)
+          /(?:const|let|var)\s+mqttClient\s*=\s*ctx\.mqttClient/.test(updated)
         ) {
-          const closeHandlerPattern = /(mqttClient\\.on\\(\\s*['"]close['"]\\s*,\\s*function\\s*\\([^)]*\\)\\s*\\{)([\\s\\S]*?)(\\}\\s*\\);)/;
+          const closeHandlerPattern = /(mqttClient\.on\(\s*['"]close['"]\s*,\s*function\s*\([^)]*\)\s*\{)([\s\S]*?)(\}\s*\);)/;
           if (closeHandlerPattern.test(updated)) {
             updated = updated.replace(closeHandlerPattern, (_match, opening, body, closing) =>
               opening + body +
-              '\\n    // ECLIPSE_MQTT_CLOSE_RECOVERY: report a closed socket to the app.\\n' +
-              '    if (typeof globalCallback === "function") {\\n' +
-              '      globalCallback(new Error("Messenger MQTT connection closed"), null);\\n' +
-              '    }\\n  ' + closing
+              '\n    // ECLIPSE_MQTT_CLOSE_RECOVERY: report a closed socket to the app.\n' +
+              '    if (typeof globalCallback === "function") {\n' +
+              '      globalCallback(new Error("Messenger MQTT connection closed"), null);\n' +
+              '    }\n  ' + closing
             );
             console.log("[postinstall] Added MQTT close-event recovery callback in listenMqtt.js");
           } else {
@@ -80,7 +80,6 @@ function patchDirectory(directory) {
         } else if (!updated.includes("ECLIPSE_MQTT_CLOSE_RECOVERY")) {
           console.warn("[postinstall] listenMqtt.js does not match the known mqttClient/globalCallback shape; close-event recovery was not patched.");
         }
-      }
       if (updated !== source) {
         fs.writeFileSync(file, updated, "utf8");
         changed++;
