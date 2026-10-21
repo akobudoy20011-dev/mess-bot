@@ -41,12 +41,37 @@ function createJaidenTargetCountdown(options = {}) {
     if (typeof state.timer.unref === "function") state.timer.unref();
   }
 
+  async function verifySelectedTarget(threadId, state, generation) {
+    try {
+      const target = typeof getTarget === "function" ? await getTarget(threadId) : null;
+      const currentTargetId = String(target?.target_user_id || "").trim();
+      if (currentTargetId === state.targetId) return true;
+      if (state.generation === generation && states.get(threadId) === state) {
+        state.generation += 1;
+        clearTimer(state);
+        state.counting = false;
+        states.delete(threadId);
+      }
+      return false;
+    } catch (error) {
+      console.warn("[JAIDEN COUNTDOWN] Could not verify selected target for thread " + threadId + ":", error?.message || error);
+      if (!stopped && state.generation === generation && states.get(threadId) === state) {
+        state.counting = false;
+        scheduleInactivity(threadId, state, generation);
+      }
+      return false;
+    }
+  }
+
   async function runCountdown(threadId, state, generation) {
     if (stopped || state.generation !== generation || state.counting) return;
     state.counting = true;
     try {
       for (let number = 1; number <= 100; number += 1) {
         if (stopped || state.generation !== generation || states.get(threadId) !== state) return;
+        // Dashboard target changes happen outside this process. Recheck at
+        // count start and every five numbers so stale targets are discarded.
+        if ((number === 1 || number % 5 === 0) && !(await verifySelectedTarget(threadId, state, generation))) return;
         const result = await send(state.api, String(number), threadId, () => !stopped && state.generation === generation && states.get(threadId) === state);
         if (result === false || (result && result.sent === false)) {
           console.warn("[JAIDEN COUNTDOWN] Number send failed for thread " + threadId + "; countdown stopped.");
@@ -62,6 +87,7 @@ function createJaidenTargetCountdown(options = {}) {
         }
       }
       if (stopped || state.generation !== generation || states.get(threadId) !== state) return;
+      if (!(await verifySelectedTarget(threadId, state, generation))) return;
       const result = await send(state.api, COMPLETION_PHRASE, threadId, () => !stopped && state.generation === generation && states.get(threadId) === state);
       if (result === false || (result && result.sent === false)) {
         console.warn("[JAIDEN COUNTDOWN] Completion phrase send failed for thread " + threadId + ".");
