@@ -50,7 +50,7 @@ function createJaidenTargetCountdown(options = {}) {
     const template = typeof settings.template === "string" && settings.template.trim()
       ? settings.template
       : DEFAULT_RESULT_TEMPLATE;
-    return template.replace(/\{\{\\s*(WIN|LOSE|REASON|START|END)\\s*\}\}/gi, (_match, key) => values[String(key).toUpperCase()]);
+    return template.replace(/\{\{\s*(WIN|LOSE|REASON|START|END)\s*\}\}/gi, (_match, key) => values[String(key).toUpperCase()]);
   };
 
   const wait = (ms) => new Promise((resolve) => {
