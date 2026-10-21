@@ -3575,10 +3575,10 @@ async function isBibleVerseEnabled(threadId) {
   if (!rows.length) {
     await conn.query(
       `INSERT INTO bible_verse_settings(thread_id, enabled, updated_at)
-       VALUES($1, TRUE, $2) ON CONFLICT(thread_id) DO NOTHING`,
+       VALUES($1, FALSE, $2) ON CONFLICT(thread_id) DO NOTHING`,
       [id, Date.now()]
     );
-    return true;
+    return false;
   }
   return rows[0].enabled === true;
 }
