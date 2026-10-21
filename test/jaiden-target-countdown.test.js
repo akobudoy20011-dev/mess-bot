@@ -172,3 +172,42 @@ test("does not clear the selected target when the results message fails", async 
   assert.deepEqual(completed, []);
   tracker.stop();
 });
+
+
+test("Start arms Auto Target but waits for a target message before starting inactivity", async () => {
+  const sends = [];
+  const tracker = createJaidenTargetCountdown({
+    inactivityMs: 35,
+    countDelayMs: 1000,
+    getTarget: async () => ({ target_user_id: "target-1", target_name: "Target" }),
+    send: async (_api, message) => { sends.push(message); return { sent: true }; },
+  });
+  const started = await tracker.start({ api: {}, threadId: "gc-manual-start" });
+  assert.equal(started.status, "waiting-for-target-activity");
+  await sleep(50);
+  assert.deepEqual(sends, []);
+  await tracker.onMessage({ api: {}, threadId: "gc-manual-start", senderId: "target-1" });
+  await sleep(50);
+  assert.deepEqual(sends, ["1"]);
+  tracker.stop();
+});
+
+test("Stop blocks countdown re-arming until Start is pressed again", async () => {
+  const sends = [];
+  const tracker = createJaidenTargetCountdown({
+    inactivityMs: 35,
+    countDelayMs: 1000,
+    getTarget: async () => ({ target_user_id: "target-1", target_name: "Target" }),
+    send: async (_api, message) => { sends.push(message); return { sent: true }; },
+  });
+  tracker.stopThread("gc-stop");
+  await tracker.onMessage({ api: {}, threadId: "gc-stop", senderId: "target-1" });
+  await sleep(50);
+  assert.deepEqual(sends, []);
+  const started = await tracker.start({ api: {}, threadId: "gc-stop" });
+  assert.equal(started.status, "waiting-for-target-activity");
+  await tracker.onMessage({ api: {}, threadId: "gc-stop", senderId: "target-1" });
+  await sleep(50);
+  assert.deepEqual(sends, ["1"]);
+  tracker.stop();
+});

@@ -3793,6 +3793,42 @@ app.put(
 );
 
 app.get(
+  "/api/dashboard/jaiden-target-countdown/status",
+  requireDashboardAccess,
+  (req, res) => {
+    const threadId = String(req.query?.thread_id || "").trim();
+    if (!threadId) return res.status(400).json({ ok: false, error: "thread_id is required." });
+    const status = await jaidenTargetCountdown.getStatus(threadId);
+    return res.json({ ok: true, status });
+  }
+);
+
+app.post(
+  "/api/dashboard/jaiden-target-countdown/start",
+  requireDashboardAccess,
+  async (req, res) => {
+    const threadId = String(req.body?.thread_id || "").trim();
+    if (!threadId) return res.status(400).json({ ok: false, error: "thread_id is required." });
+    const result = await jaidenTargetCountdown.start({ api: activeMessengerApi, threadId });
+    if (!result.ok) return res.status(400).json(result);
+    pushDashboardEvent("jaiden-target", "Auto Target started for group " + threadId + ".");
+    return res.json({ ok: true, status: result });
+  }
+);
+
+app.post(
+  "/api/dashboard/jaiden-target-countdown/stop",
+  requireDashboardAccess,
+  (req, res) => {
+    const threadId = String(req.body?.thread_id || "").trim();
+    if (!threadId) return res.status(400).json({ ok: false, error: "thread_id is required." });
+    const status = await jaidenTargetCountdown.stopThread(threadId);
+    pushDashboardEvent("jaiden-target", "Auto Target stopped for group " + threadId + ".");
+    return res.json({ ok: true, status });
+  }
+);
+
+app.get(
   "/api/dashboard/status",
   requireDashboardAccess,
   async (_req, res) => {
