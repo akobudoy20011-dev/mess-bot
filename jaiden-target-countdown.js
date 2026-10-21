@@ -47,7 +47,7 @@ function createJaidenTargetCountdown(options = {}) {
     try {
       for (let number = 1; number <= 100; number += 1) {
         if (stopped || state.generation !== generation || states.get(threadId) !== state) return;
-        const result = await send(state.api, String(number), threadId);
+        const result = await send(state.api, String(number), threadId, () => !stopped && state.generation === generation && states.get(threadId) === state);
         if (result === false || (result && result.sent === false)) {
           console.warn("[JAIDEN COUNTDOWN] Number send failed for thread " + threadId + "; countdown stopped.");
           return;
@@ -58,7 +58,7 @@ function createJaidenTargetCountdown(options = {}) {
         }
       }
       if (stopped || state.generation !== generation || states.get(threadId) !== state) return;
-      const result = await send(state.api, COMPLETION_PHRASE, threadId);
+      const result = await send(state.api, COMPLETION_PHRASE, threadId, () => !stopped && state.generation === generation && states.get(threadId) === state);
       if (result === false || (result && result.sent === false)) {
         console.warn("[JAIDEN COUNTDOWN] Completion phrase send failed for thread " + threadId + ".");
         return;
