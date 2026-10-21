@@ -4062,7 +4062,7 @@ async function getDashboardAnalytics(hours = 24) {
 
 
 const DEFAULT_JAIDEN_TARGET_COUNTDOWN_SETTINGS = {
-  template: "WIN: {{WIN}}\\nLOSE: {{LOSE}}\\nREASON: {{REASON}}\\nSTART: {{START}}\\nEND: {{END}}",
+  template: "WIN: {{WIN}}\nLOSE: {{LOSE}}\nREASON: {{REASON}}\nSTART: {{START}}\nEND: {{END}}",
   reason: "DI TUMAGOS SA HEV CHALLENGE, NA-OUTPLAY SA COUNTDOWN 😭",
 };
 let jaidenTargetCountdownSettingsTableReady = null;
