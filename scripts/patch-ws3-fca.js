@@ -24,16 +24,16 @@ function patchDirectory(directory) {
       // This preserves the underlying failure instead of crashing on undefined.reduce.
       // Match by source content, not filename: ws3-fca versions/forks may
       // place the send implementation in differently named API files.
-      const sendResponsePattern = /(^[ \\t]*)(?:const|let|var)\\s+messageInfo\\s*=\\s*resData\\.payload\\.actions\\.reduce\\s*\\(/m;
-      if (/resData\\.payload\\.actions\\.reduce\\s*\\(/.test(updated)) {
+      const sendResponsePattern = /(^[ \t]*)(?:const|let|var)\s+messageInfo\s*=\s*resData\.payload\.actions\.reduce\s*\(/m;
+      if (/resData\.payload\.actions\.reduce\s*\(/.test(updated)) {
         if (updated.includes("Messenger send response missing payload.actions")) {
           // Already patched; keep postinstall idempotent.
         } else if (sendResponsePattern.test(updated)) {
           updated = updated.replace(sendResponsePattern, (_match, indent) =>
             indent +
-            'if (!resData || !resData.payload || !Array.isArray(resData.payload.actions)) {\\n' +
-            indent + '  throw new Error("Messenger send response missing payload.actions (possible session, permission, or rate-limit response).");\\n' +
-            indent + '}\\n' +
+            'if (!resData || !resData.payload || !Array.isArray(resData.payload.actions)) {\n' +
+            indent + '  throw new Error("Messenger send response missing payload.actions (possible session, permission, or rate-limit response).");\n' +
+            indent + '}\n' +
             indent + 'const messageInfo = resData.payload.actions.reduce('
           );
           console.log("[postinstall] Guarded ws3-fca send response in " + path.relative(root, file));
