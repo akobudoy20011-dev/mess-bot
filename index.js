@@ -12672,9 +12672,15 @@ const jaidenTargetCountdown = createJaidenTargetCountdown({
   onComplete: async ({ threadId, targetId }) => {
     // Only clear the target that actually completed. If an admin selected a
     // different target while the results message was in flight, preserve it.
-    const current = await db.getBanatThreadTarget(threadId);
-    if (String(current?.target_user_id || "").trim() !== String(targetId || "").trim()) return;
-    await db.clearBanatThreadTarget(threadId);
+    const targetKey = String(targetId || "").trim();
+    if (!targetKey) return;
+    // Use one conditional DELETE so a target change in the dashboard cannot
+    // race between a separate read and delete.
+    const cleared = await db.query(
+      "DELETE FROM banat_thread_targets WHERE thread_id = $1 AND target_user_id = $2",
+      [String(threadId || "").trim(), targetKey]
+    );
+    if (!cleared?.rowCount) return;
     clearJaidenCooldownState(threadId);
     clearBanatDirectedTarget(threadId);
     clearBanatConversationTarget(threadId);
