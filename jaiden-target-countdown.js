@@ -2,12 +2,14 @@
 
 const INACTIVITY_MS = 5 * 60 * 1000;
 const COUNT_DELAY_MS = 2 * 1000;
-const RESULT_REASON = "DI TUMAGOS SA HEV CHALLENGE, NA-OUTPLAY SA COUNTDOWN 😭";
+const DEFAULT_RESULT_TEMPLATE = "WIN: {{WIN}}\nLOSE: {{LOSE}}\nREASON: {{REASON}}\nSTART: {{START}}\nEND: {{END}}";
+const DEFAULT_RESULT_REASON = "DI TUMAGOS SA HEV CHALLENGE, NA-OUTPLAY SA COUNTDOWN 😭";
 
 function createJaidenTargetCountdown(options = {}) {
   const getTarget = options.getTarget;
   const send = options.send;
   const getTargetName = options.getTargetName;
+  const getResultsSettings = options.getResultsSettings;
   const timeZone = options.timeZone || "Asia/Manila";
   const inactivityMs = Number.isFinite(options.inactivityMs) ? Math.max(1, options.inactivityMs) : INACTIVITY_MS;
   const countDelayMs = Number.isFinite(options.countDelayMs) ? Math.max(0, options.countDelayMs) : COUNT_DELAY_MS;
@@ -37,13 +39,19 @@ function createJaidenTargetCountdown(options = {}) {
     hour12: true,
   }).format(new Date(timestamp));
 
-  const buildResultsMessage = (targetName, startedAt, endedAt) => [
-    "WIN: HEV",
-    "LOSE: " + (String(targetName || "").trim().toLocaleUpperCase("en-US") || "UNKNOWN TARGET"),
-    "REASON: " + RESULT_REASON,
-    "START: " + formatTime(startedAt),
-    "END: " + formatTime(endedAt),
-  ].join("\n");
+  const buildResultsMessage = (targetName, startedAt, endedAt, settings = {}) => {
+    const values = {
+      WIN: "HEV",
+      LOSE: String(targetName || "").trim().toLocaleUpperCase("en-US") || "UNKNOWN TARGET",
+      REASON: typeof settings.reason === "string" ? settings.reason : DEFAULT_RESULT_REASON,
+      START: formatTime(startedAt),
+      END: formatTime(endedAt),
+    };
+    const template = typeof settings.template === "string" && settings.template.trim()
+      ? settings.template
+      : DEFAULT_RESULT_TEMPLATE;
+    return template.replace(/\{\{\s*(WIN|LOSE|REASON|START|END)\s*\}\}/gi, (_match, key) => values[String(key).toUpperCase()]);
+  };
 
   const wait = (ms) => new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -124,7 +132,16 @@ function createJaidenTargetCountdown(options = {}) {
       // A target can return while the async name lookup is running. Never post
       // a results message for a cancelled generation.
       if (stopped || state.generation !== generation || states.get(threadId) !== state) return;
-      const resultsMessage = buildResultsMessage(targetName, startedAt, endedAt);
+      let resultsSettings = {};
+      if (typeof getResultsSettings === "function") {
+        try {
+          resultsSettings = await getResultsSettings() || {};
+        } catch (error) {
+          console.warn("[JAIDEN COUNTDOWN] Could not load custom results settings; using defaults:", error?.message || error);
+        }
+      }
+      if (stopped || state.generation !== generation || states.get(threadId) !== state) return;
+      const resultsMessage = buildResultsMessage(targetName, startedAt, endedAt, resultsSettings);
       const result = await send(state.api, resultsMessage, threadId, () => !stopped && state.generation === generation && states.get(threadId) === state);
       if (result === false || (result && result.sent === false)) {
         console.warn("[JAIDEN COUNTDOWN] Results message send failed for thread " + threadId + ".");
@@ -213,6 +230,7 @@ function createJaidenTargetCountdown(options = {}) {
 module.exports = {
   INACTIVITY_MS,
   COUNT_DELAY_MS,
-  RESULT_REASON,
+  DEFAULT_RESULT_TEMPLATE,
+  DEFAULT_RESULT_REASON,
   createJaidenTargetCountdown,
 };
