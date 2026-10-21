@@ -7085,6 +7085,24 @@ async function handleMessage(
   const threadId =
     String(threadID || "");
 
+  // Check archive state once for this event, and track target activity even
+  // when the incoming message has no text body (for example, a sticker/photo).
+  const countdownArchiveCheck = threadId
+    ? isDashboardGroupArchived(threadId)
+    : Promise.resolve(false);
+  if (threadId) {
+    void countdownArchiveCheck.then((archived) => {
+      if (archived) return;
+      return jaidenTargetCountdown.onMessage({
+        api,
+        threadId,
+        senderId: String(senderID || "").trim(),
+      });
+    }).catch((error) => {
+      console.error("[JAIDEN COUNTDOWN] Activity tracker failed:", error?.message || error);
+    });
+  }
+
   const hasBroadcastImage =
     Boolean(
       getBroadcastImageAttachment(event)
@@ -7138,12 +7156,7 @@ async function handleMessage(
 
   // Archived GCs are intentionally ignored by all bot features until restored
   // from the dashboard, including commands, Banat, games, and automod.
-  if (await isDashboardGroupArchived(threadId)) return;
-
-  // Track selected-target activity independently of whether Banat replies.
-  void jaidenTargetCountdown.onMessage({ api, threadId, senderId }).catch((error) => {
-    console.error("[JAIDEN COUNTDOWN] Activity tracker failed:", error?.message || error);
-  });
+  if (await countdownArchiveCheck) return;
 
   // Keep spam monitoring independent of owner presence and the normal bot toggle.
   // The detector serializes events per member and uses persistent group settings.
