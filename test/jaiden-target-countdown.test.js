@@ -116,7 +116,7 @@ test("uses the custom dashboard template and reason", async () => {
     getTarget: async () => ({ target_user_id: "target-1", target_name: "Ana Santos" }),
     getTargetName: async () => "Ana Santos",
     getResultsSettings: async () => ({
-      template: "🏆 {{WIN}}\\n💀 {{LOSE}}\\nREASON: {{REASON}}\\nStarted {{START}} / ended {{END}}",
+      template: "🏆 {{WIN}}\n💀 {{LOSE}}\nREASON: {{REASON}}\nStarted {{START}} / ended {{END}}",
       reason: "Custom result reason",
     }),
     send: async (_api, message) => {
@@ -128,6 +128,6 @@ test("uses the custom dashboard template and reason", async () => {
   await tracker.onMessage({ api: {}, threadId: "gc-custom-results", senderId: "target-1" });
   await sleep(450);
   assert.equal(sends.length, 101);
-  assert.match(sends[100], /^🏆 HEV\\n💀 ANA SANTOS\\nREASON: Custom result reason\\nStarted \\d{1,2}:\\d{2}:\\d{2} [AP]M \/ ended \\d{1,2}:\\d{2}:\\d{2} [AP]M$/);
+  assert.match(sends[100], /^🏆 HEV\n💀 ANA SANTOS\nREASON: Custom result reason\nStarted \d{1,2}:\d{2}:\d{2} [AP]M \/ ended \d{1,2}:\d{2}:\d{2} [AP]M$/);
   tracker.stop();
 });
