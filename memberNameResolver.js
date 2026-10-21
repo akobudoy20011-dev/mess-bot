@@ -1,10 +1,9 @@
 "use strict";
 
-const { getThreadList } = require("./threadListCoordinator");
-
 // Shared member-name resolver for dashboard member pickers and moderation logs.
 // Numeric Facebook IDs are identity keys; names are display-only and are never
 // passed to removeUserFromGroup.
+const { getThreadList: getSharedThreadList } = require("./messengerThreadList");
 const ID_RE = /^\d{6,32}$/;
 const NAME_FIELDS = [
   "name", "fullName", "full_name", "displayName", "display_name",
@@ -17,6 +16,40 @@ const CACHE_MAX = 6000;
 const LEARN_MAX = 10000;
 const cache = new Map();
 const learned = new Map();
+
+// getThreadList is expensive and Facebook may rate-limit it. Share one result
+// and one in-flight request per API session across all member-picker requests.
+const threadLists = new WeakMap();
+async function getCachedThreadList(api, timeoutMs) {
+  if (!api || (typeof api !== "object" && typeof api !== "function")) return null;
+  let state = threadLists.get(api);
+  if (!state) {
+    state = { value: null, expiresAt: 0, failedUntil: 0, promise: null };
+    threadLists.set(api, state);
+  }
+  const now = Date.now();
+  if (state.value && now < state.expiresAt) return state.value;
+  if (state.promise) return state.promise;
+  if (now < state.failedUntil) return null;
+
+  state.promise = getSharedThreadList(api, { timeoutMs })
+    .then(value => {
+      if (Array.isArray(value) && value.length) {
+        state.value = value;
+        state.expiresAt = Date.now() + 60_000;
+        state.failedUntil = 0;
+        return value;
+      }
+      state.failedUntil = Date.now() + 15_000;
+      return state.value || null;
+    })
+    .catch(() => {
+      state.failedUntil = Date.now() + 15_000;
+      return state.value || null;
+    })
+    .finally(() => { state.promise = null; });
+  return state.promise;
+}
 
 function idOf(value) {
   const raw = value && typeof value === "object"
@@ -186,7 +219,12 @@ function collectParticipants(info) {
 
 async function resolveGroupMembers(api, threadID, options = {}) {
   const timeoutMs = Math.max(1000, Math.min(10000, Number(options.timeoutMs) || 4500));
-  const threadInfo = await callApi(api, "getThreadInfo", [String(threadID)], timeoutMs);
+  // Routes may pass data they already fetched for this request. Reuse it rather
+  // than issuing a second getThreadInfo/getThreadList call against Messenger.
+  const hasSuppliedThreadInfo = Object.prototype.hasOwnProperty.call(options, "threadInfo");
+  const threadInfo = hasSuppliedThreadInfo
+    ? options.threadInfo
+    : await callApi(api, "getThreadInfo", [String(threadID)], timeoutMs);
   let info = threadInfo && typeof threadInfo === "object" ? threadInfo : null;
   let source = "threadInfo";
 
@@ -199,7 +237,9 @@ async function resolveGroupMembers(api, threadID, options = {}) {
   ].some(part => Array.isArray(part) ? part.length > 0 : part && typeof part === "object" && Object.keys(part).length > 0));
   if (!hasParticipantData(info) && typeof api?.getThreadList === "function") {
     try {
-      const threads = await getThreadList(api, 1000, timeoutMs);
+      const threads = Array.isArray(options.threadList)
+        ? options.threadList
+        : await getCachedThreadList(api, timeoutMs);
       const matching = (Array.isArray(threads) ? threads : []).find(item =>
         String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? item?.id ?? "").trim() === String(threadID)
       );

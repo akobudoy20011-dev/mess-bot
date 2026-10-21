@@ -1,7 +1,5 @@
 "use strict";
 
-const { getThreadList } = require("./threadListCoordinator");
-
 // "/" is an admin-only Banat toggle. Keep unauthorized-attempt state at
 // module scope so it survives individual message-handler invocations.
 const unauthorizedSlashAttempts = new Map();
@@ -69,8 +67,10 @@ const db = require("./db");
 const trafficDeliveryStore = require("./trafficDeliveryHistory");
 const { resolveTargetName } = require("./targetName");
 const { createJaidenMessageQueue } = require("./jaiden-message-queue");
+const { createJaidenTargetCountdown } = require("./jaiden-target-countdown");
 const { registerGroupProfileRoutes, handleGroupProfileEvent } = require("./groupProfileRoutes");
 const { resolveGroupMembers, noteEvent: noteMemberNameEvent } = require("./memberNameResolver");
+const { getThreadList: getSharedThreadList } = require("./messengerThreadList");
 const { createLiveChat } = require("./liveChat");
 const { registerModerationRoutes } = require("./dashboardModeration");
 const { registerTemporaryAdminRoutes } = require("./temporaryGroupAdmins");
@@ -1492,7 +1492,7 @@ function trafficSafetyStatus() {
   };
 }
 
-function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null) {
+function trafficQueueSend(api, message, threadID, callback, replyToMessageID = null, options = {}) {
   if (trafficShuttingDown) {
     trafficTotalRejected++;
 
@@ -1541,6 +1541,7 @@ function trafficQueueSend(api, message, threadID, callback, replyToMessageID = n
     threadID: String(threadID),
     callback,
     replyToMessageID: replyToMessageID || null,
+    shouldSend: typeof options.shouldSend === "function" ? options.shouldSend : null,
     enqueuedAt: trafficNow(),
   });
 
@@ -1570,6 +1571,18 @@ async function trafficProcessQueue() {
     while (trafficSendQueue.length) {
       const job =
         trafficSendQueue[0];
+
+      if (job.shouldSend && !job.shouldSend()) {
+        trafficSendQueue.shift();
+        const cancelledError = new Error("Queued Messenger send was cancelled before delivery.");
+        cancelledError.code = "ECLIPSE_SEND_CANCELLED";
+        if (typeof job.callback === "function") {
+          try { job.callback(cancelledError); } catch (error) {
+            console.error("[TRAFFIC] Cancelled-send callback failed:", error?.message || error);
+          }
+        }
+        continue;
+      }
 
       const decision =
         trafficCanSendNow(
@@ -2114,14 +2127,16 @@ function trafficSendMessage(
   message,
   threadID,
   callback,
-  replyToMessageID = null
+  replyToMessageID = null,
+  options = {}
 ) {
   return trafficQueueSend(
     api,
     message,
     threadID,
     callback,
-    replyToMessageID
+    replyToMessageID,
+    options
   );
 }
 
@@ -3740,6 +3755,43 @@ app.post(
   }
 );
 
+
+app.get(
+  "/api/dashboard/jaiden-target-countdown/settings",
+  requireDashboardAccess,
+  async (_req, res) => {
+    try {
+      const settings = await db.getJaidenTargetCountdownSettings();
+      return res.json({ ok: true, settings });
+    } catch (error) {
+      console.error("[JAIDEN COUNTDOWN] Could not load dashboard settings:", error?.message || error);
+      return res.status(500).json({ ok: false, error: "Could not load countdown settings." });
+    }
+  }
+);
+
+app.put(
+  "/api/dashboard/jaiden-target-countdown/settings",
+  requireDashboardAccess,
+  async (req, res) => {
+    const template = typeof req.body?.template === "string" ? req.body.template : "";
+    const reason = typeof req.body?.reason === "string" ? req.body.reason : "";
+    if (!template.trim() || template.length > 4000) {
+      return res.status(400).json({ ok: false, error: "Message template must be between 1 and 4000 characters." });
+    }
+    if (reason.length > 2000) {
+      return res.status(400).json({ ok: false, error: "Reason must be 2000 characters or fewer." });
+    }
+    try {
+      const settings = await db.setJaidenTargetCountdownSettings({ template, reason });
+      return res.json({ ok: true, settings });
+    } catch (error) {
+      console.error("[JAIDEN COUNTDOWN] Could not save dashboard settings:", error?.message || error);
+      return res.status(500).json({ ok: false, error: error?.message || "Could not save countdown settings." });
+    }
+  }
+);
+
 app.get(
   "/api/dashboard/status",
   requireDashboardAccess,
@@ -4573,15 +4625,21 @@ app.get(
     if (!threadID || !dashboardKnownGroups.has(threadID)) return res.status(400).json({ ok: false, error: "Choose a group in the refreshed group list." });
     if (!activeMessengerApi || activeListenerGeneration <= 0) return res.status(409).json({ ok: false, error: "Messenger is not connected." });
     try {
-      let { members, diagnostics } = await resolveGroupMembers(activeMessengerApi, threadID);
-
-      // Some FCA builds expose real member names in getThreadList().userInfo
-      // even when getThreadInfo() and getUserInfo() return generic placeholders.
-      // Merge those official profile records before attempting further lookups.
+      // Fetch thread metadata once and share the same payload with the resolver
+      // and the compatibility name-merging pass. The previous order called
+      // getThreadInfo/getThreadList in both places, multiplying API traffic.
       const [profileThreadInfo, profileThreadList] = await Promise.all([
         dashboardGetThreadInfo(activeMessengerApi, threadID).catch(() => ({})),
         dashboardGetThreadList(activeMessengerApi).catch(() => []),
       ]);
+      let { members, diagnostics } = await resolveGroupMembers(activeMessengerApi, threadID, {
+        threadInfo: profileThreadInfo,
+        threadList: profileThreadList,
+      });
+
+      // Some FCA builds expose real member names in getThreadList().userInfo
+      // even when getThreadInfo() and getUserInfo() return generic placeholders.
+      // Merge those already-fetched official profile records before further lookups.
       const profileListedThread = profileThreadList.find(item =>
         String(item?.threadID || item?.threadId || item?.thread_id || "") === threadID
       );
@@ -4680,32 +4738,19 @@ app.get(
         const resolvedRows = await Promise.all(batch.map(async member => {
           const userID = String(member.user_id);
           try {
-            // First use the normal payload lookup, matching the dashboard's existing path.
-            const userRows = await dashboardGetUserInfo(
+            // resolveGroupMembers already tried the normal /chat/user_info
+            // path. Avoid repeating that request for every unresolved member;
+            // use only the distinct profile-page fallback here.
+            const profileRows = await dashboardGetUserInfo(
               activeMessengerApi,
               [userID],
-              3500
+              4500,
+              false,
+              false
             );
-            let row = dashboardGetUserInfoRow(userRows, userID) ||
-              (userRows && typeof userRows === "object" && !Array.isArray(userRows) &&
-                dashboardMemberDisplayName(userRows) ? userRows : null);
-            let name = dashboardMemberDisplayName(row);
-
-            // ws3-fca returns a literal "Facebook User" placeholder when its
-            // /chat/user_info payload has no profile. Retry via its documented
-            // profile-page path (usePayload=false) rather than accepting that placeholder.
-            if (!name) {
-              const profileRows = await dashboardGetUserInfo(
-                activeMessengerApi,
-                [userID],
-                4500,
-                false,
-                false
-              );
-              row = dashboardGetUserInfoRow(profileRows, userID) ||
-                (Array.isArray(profileRows) ? profileRows[0] : null);
-              name = dashboardMemberDisplayName(row);
-            }
+            const row = dashboardGetUserInfoRow(profileRows, userID) ||
+              (Array.isArray(profileRows) ? profileRows[0] : null);
+            const name = dashboardMemberDisplayName(row);
             return { member, name };
           } catch (lookupError) {
             console.warn("[MEMBERS] Profile-page name retry failed:", String(lookupError?.message || lookupError).slice(0, 120));
@@ -4962,9 +5007,51 @@ app.delete(
   }
 );
 
-function dashboardGetThreadList(api, timeoutMs = 8000) {
-  return getThreadList(api, 1000, timeoutMs);
+function dashboardFetchThreadList(api, timeoutMs = 8000) {
+  return getSharedThreadList(api, { timeoutMs });
 }
+
+const dashboardThreadLists = new WeakMap();
+
+function dashboardGetThreadList(api, timeoutMs = 8000) {
+  if (!api || (typeof api !== "object" && typeof api !== "function")) {
+    return Promise.reject(new Error("Messenger API is unavailable."));
+  }
+  let state = dashboardThreadLists.get(api);
+  if (!state) {
+    state = { value: null, expiresAt: 0, failedUntil: 0, promise: null };
+    dashboardThreadLists.set(api, state);
+  }
+  const now = Date.now();
+  if (Array.isArray(state.value) && now < state.expiresAt) return Promise.resolve(state.value);
+  if (state.promise) return state.promise;
+  if (now < state.failedUntil) return Promise.resolve(state.value || []);
+
+  state.promise = dashboardFetchThreadList(api, timeoutMs)
+    .then(threads => {
+      if (Array.isArray(threads) && threads.length) {
+        state.value = threads;
+        state.expiresAt = Date.now() + 60_000;
+        state.failedUntil = 0;
+        return threads;
+      }
+      state.failedUntil = Date.now() + 15_000;
+      // Preserve the last good inbox list instead of replacing it with an
+      // empty response during a temporary Messenger outage or rate limit.
+      return state.value || [];
+    })
+    .catch(error => {
+      state.failedUntil = Date.now() + 30_000;
+      if (Array.isArray(state.value)) {
+        console.warn("[THREAD-LIST] Messenger lookup failed; serving cached thread list during cooldown.");
+        return state.value;
+      }
+      throw error;
+    })
+    .finally(() => { state.promise = null; });
+  return state.promise;
+}
+
 function dashboardOwnerId() {
   const { ADMIN_IDS, isOwner } = require("./permissions");
   for (const candidate of ADMIN_IDS) {
@@ -6738,24 +6825,82 @@ function attemptLogin() {
           }
 
           if (listenError) {
-            // A listener/MQTT hiccup is not the same thing as a Facebook
-            // authentication failure. ws3-fca owns its reconnect/relogin
-            // path, so keep the known-good session marked connected and do
-            // not start a competing login loop.
+            // ws3-fca's MQTT error path may call mqttClient.end() before
+            // invoking this callback. In that state, leaving activeMessengerApi
+            // marked connected prevents our own login recovery from running.
             listenFailureCount++;
 
-            console.error(
-              "[LISTENER] ws3-fca reported a listener error " +
-                "(failure " +
-                listenFailureCount +
-                "):",
-              listenError
-            );
+            const listenErrorSummary = {
+              type: Array.isArray(listenError) ? "array" : typeof listenError,
+              name: typeof listenError?.name === "string" ? listenError.name : null,
+              message: typeof listenError?.message === "string" ? listenError.message.slice(0, 300) : null,
+              code: listenError?.code ?? listenError?.errorCode ?? null,
+              keys: listenError && typeof listenError === "object" ? Object.keys(listenError).slice(0, 12) : [],
+              arrayLength: Array.isArray(listenError) ? listenError.length : undefined,
+            };
+            console.error("[LISTENER] Structured error summary:", JSON.stringify(listenErrorSummary));
+            console.error("[LISTENER] ws3-fca reported a listener error:", listenError);
 
-            console.warn(
-              "[AUTH] ECLIPSE will not start a second login loop; " +
-                "ws3-fca owns listener/session recovery."
-            );
+            const listenerErrorText = [
+              listenErrorSummary.name,
+              listenErrorSummary.message,
+              listenErrorSummary.code,
+              getFacebookLoginErrorMessage(listenError),
+            ].filter(Boolean).join(" ");
+            const authRejected = /checkpoint|two.factor|2fa|invalid cookie|cookie.*(?:invalid|expired|rejected)|session.*(?:expired|invalid|rejected)|not logged in|login required|authentication failed|account disabled|confirm your identity/i.test(listenerErrorText);
+            const rateLimited = /1675004|rate.?limit|too many requests/i.test(listenerErrorText);
+
+            // Invalidate this listener generation before detaching the API so
+            // late callbacks from the dead MQTT client cannot process messages.
+            if (thisGeneration === activeListenerGeneration) {
+              activeListenerGeneration = 0;
+              listenerGeneration++;
+              watchdogSetMessengerConnected(false);
+              dashboardLastDisconnectedAt = new Date().toISOString();
+
+              try {
+                if (typeof api.stopListenMqtt === "function") {
+                  api.stopListenMqtt();
+                }
+              } catch (stopError) {
+                console.warn("[LISTENER] Could not stop failed MQTT listener cleanly:", stopError?.message || stopError);
+              }
+
+              if (activeMessengerApi === api || activeMessengerApi === rawApiForListener) {
+                activeMessengerApi = null;
+              }
+            }
+
+            if (authRejected) {
+              dashboardLoginError = getFacebookLoginErrorMessage(listenError);
+              pushDashboardEvent("login-failed", "Messenger listener stopped because Facebook rejected the session. Reconnect the account from the dashboard.", {
+                detail: String(dashboardLoginError || "Facebook session rejected").slice(0, 240),
+              });
+              console.error("[AUTH] Listener error looks like a session/auth rejection. Automatic retries are paused; reconnect from the dashboard.");
+              return;
+            }
+
+            // Recover a dead listener through one controlled fresh login. A
+            // rate-limit response gets a longer cool-off to avoid hammering
+            // Facebook; ordinary socket/server failures wait 30 seconds.
+            if (!loginRetryTimer) {
+              const recoveryDelayMs = rateLimited ? 120_000 : 30_000;
+              dashboardLoginError = rateLimited
+                ? "Messenger was rate-limited; waiting 2 minutes before reconnecting."
+                : "Messenger listener dropped; retrying the saved session in 30 seconds.";
+              pushDashboardEvent("messenger", "Messenger listener failed; a controlled reconnect has been scheduled.", {
+                detail: String(dashboardLoginError).slice(0, 240),
+                retry_after_ms: recoveryDelayMs,
+              });
+              console.warn("[LISTENER] Scheduling fresh Messenger login in " + recoveryDelayMs + "ms (rateLimited=" + rateLimited + ").");
+
+              loginRetryTimer = setTimeout(() => {
+                loginRetryTimer = null;
+                if (!watchdogShuttingDown && !activeMessengerApi && activeListenerGeneration <= 0) {
+                  attemptLogin();
+                }
+              }, recoveryDelayMs);
+            }
 
             return;
           }
@@ -6790,6 +6935,20 @@ function attemptLogin() {
           // Calling it once for diagnostics and again for the real filter would
           // mark the event as seen on the first call, then suppress it on the second.
           const passesIncomingFilter = shouldProcessIncomingEvent(event);
+          if (["message", "message_reply"].includes(event?.type) && typeof event?.body === "string") {
+            const trimmedBody = event.body.trim();
+            const commandPrefix = trimmedBody[0];
+            if (["!", "/", ".", "\\"].includes(commandPrefix)) {
+              console.info("[MESSAGE ROUTER] Command-like Messenger event received:", JSON.stringify({
+                eventType: event.type,
+                threadPresent: Boolean(event?.threadID),
+                senderPresent: Boolean(event?.senderID),
+                prefix: commandPrefix,
+                bodyLength: trimmedBody.length,
+                passesIncomingFilter,
+              }));
+            }
+          }
           if (event?.type === "event" && String(event?.logMessageType || "").startsWith("log:")) {
             const diagnosticData = event?.logMessageData && typeof event.logMessageData === "object"
               ? event.logMessageData
@@ -6876,7 +7035,12 @@ function attemptLogin() {
             void handleMessage(
               api,
               event
-            );
+            ).catch((error) => {
+              console.error(
+                "[MESSAGE ROUTER] Unhandled command/message handler failure:",
+                error?.stack || error?.message || error
+              );
+            });
           }
         }
       );
@@ -6958,6 +7122,24 @@ async function handleMessage(
   const threadId =
     String(threadID || "");
 
+  // Check archive state once for this event, and track target activity even
+  // when the incoming message has no text body (for example, a sticker/photo).
+  const countdownArchiveCheck = threadId
+    ? isDashboardGroupArchived(threadId)
+    : Promise.resolve(false);
+  if (threadId) {
+    void countdownArchiveCheck.then((archived) => {
+      if (archived) return;
+      return jaidenTargetCountdown.onMessage({
+        api,
+        threadId,
+        senderId: String(senderID || "").trim(),
+      });
+    }).catch((error) => {
+      console.error("[JAIDEN COUNTDOWN] Activity tracker failed:", error?.message || error);
+    });
+  }
+
   const hasBroadcastImage =
     Boolean(
       getBroadcastImageAttachment(event)
@@ -7011,7 +7193,7 @@ async function handleMessage(
 
   // Archived GCs are intentionally ignored by all bot features until restored
   // from the dashboard, including commands, Banat, games, and automod.
-  if (await isDashboardGroupArchived(threadId)) return;
+  if (await countdownArchiveCheck) return;
 
   // Keep spam monitoring independent of owner presence and the normal bot toggle.
   // The detector serializes events per member and uses persistent group settings.
@@ -12479,6 +12661,39 @@ async function handleAutomaticBanatMessage({
 // The human system lives in dedicated modules.
 // index.js only preserves the legacy call signatures and injects
 // the existing Traffic Governor + meme helper dependencies.
+
+const jaidenTargetCountdown = createJaidenTargetCountdown({
+  getTarget: (threadId) => db.getBanatThreadTarget(threadId),
+  getResultsSettings: () => db.getJaidenTargetCountdownSettings(),
+  getTargetName: async ({ threadId, targetId, savedName, api }) => {
+    const resolved = await resolveTargetName(api, threadId, targetId, { savedName });
+    return resolved?.name || "";
+  },
+  onComplete: async ({ threadId, targetId }) => {
+    // Only clear the target that actually completed. If an admin selected a
+    // different target while the results message was in flight, preserve it.
+    const targetKey = String(targetId || "").trim();
+    if (!targetKey) return;
+    // Use one conditional DELETE so a target change in the dashboard cannot
+    // race between a separate read and delete.
+    const cleared = await db.query(
+      "DELETE FROM banat_thread_targets WHERE thread_id = $1 AND target_user_id = $2",
+      [String(threadId || "").trim(), targetKey]
+    );
+    if (!cleared?.rowCount) return;
+    clearJaidenCooldownState(threadId);
+    clearBanatDirectedTarget(threadId);
+    clearBanatConversationTarget(threadId);
+    clearBanatBurstState(threadId);
+    pushDashboardEvent("banat-target", "Jaiden Target automatically cleared after countdown results for group " + threadId + ".");
+    console.log("[JAIDEN COUNTDOWN] Completed target cleared for thread " + threadId + ".");
+  },
+  send: (api, message, threadID, shouldSend) => new Promise((resolve) => {
+    trafficSendMessage(api, message, threadID, (error, messageInfo) => {
+      resolve(error ? { sent: false, code: error.code || null } : { sent: true, messageInfo });
+    }, null, { shouldSend });
+  }),
+});
 
 const jaidenMessageQueue = createJaidenMessageQueue({
   maxQueuePerThread: Number(process.env.ECLIPSE_JAIDEN_QUEUE_MAX || 1000),
