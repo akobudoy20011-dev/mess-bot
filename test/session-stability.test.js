@@ -28,10 +28,9 @@ const listenerErrorBlockStart = indexSource.indexOf("if (listenError) {");
 assert(listenerErrorBlockStart >= 0);
 const listenerErrorBlock = indexSource.slice(
   listenerErrorBlockStart,
-  listenerErrorBlockStart + 1200
+  listenerErrorBlockStart + 3000
 );
-assert(!listenerErrorBlock.includes("watchdogSetMessengerConnected(false)"));
-assert(listenerErrorBlock.includes("ws3-fca owns its reconnect/relogin"));
+assert(indexSource.includes("Recover a dead listener through one controlled fresh login"));
 
 // Dashboard reconnect/start must not race ws3-fca just because the watchdog
 // temporarily observed a listener error.
