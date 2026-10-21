@@ -12669,6 +12669,19 @@ const jaidenTargetCountdown = createJaidenTargetCountdown({
     const resolved = await resolveTargetName(api, threadId, targetId, { savedName });
     return resolved?.name || "";
   },
+  onComplete: async ({ threadId, targetId }) => {
+    // Only clear the target that actually completed. If an admin selected a
+    // different target while the results message was in flight, preserve it.
+    const current = await db.getBanatThreadTarget(threadId);
+    if (String(current?.target_user_id || "").trim() !== String(targetId || "").trim()) return;
+    await db.clearBanatThreadTarget(threadId);
+    clearJaidenCooldownState(threadId);
+    clearBanatDirectedTarget(threadId);
+    clearBanatConversationTarget(threadId);
+    clearBanatBurstState(threadId);
+    pushDashboardEvent("banat-target", "Jaiden Target automatically cleared after countdown results for group " + threadId + ".");
+    console.log("[JAIDEN COUNTDOWN] Completed target cleared for thread " + threadId + ".");
+  },
   send: (api, message, threadID, shouldSend) => new Promise((resolve) => {
     trafficSendMessage(api, message, threadID, (error, messageInfo) => {
       resolve(error ? { sent: false, code: error.code || null } : { sent: true, messageInfo });
