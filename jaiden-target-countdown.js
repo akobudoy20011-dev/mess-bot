@@ -239,22 +239,17 @@ function createJaidenTargetCountdown(options = {}) {
     const targetId = String(target?.target_user_id || "").trim();
     if (!targetId) return { ok: false, error: "Select a target for this group first." };
     disabledThreads.delete(threadKey);
-    let state = states.get(threadKey);
+    const state = states.get(threadKey);
     if (state && state.targetId !== targetId) {
       state.generation += 1;
       clearTimer(state);
       states.delete(threadKey);
-      state = null;
+    } else if (state) {
+      state.api = api;
+      state.targetName = String(target?.target_name || state.targetName || "").trim();
     }
-    if (!state) {
-      state = { targetId, targetName: String(target?.target_name || "").trim(), timer: null, generation: 0, counting: false, api };
-      states.set(threadKey, state);
-    }
-    state.api = api;
-    state.targetName = String(target?.target_name || state.targetName || "").trim();
-    state.generation += 1;
-    state.counting = false;
-    scheduleInactivity(threadKey, state, state.generation);
+    // Start arms Auto Target but does not invent a target activity timestamp.
+    // The inactivity timer begins/reset only when the selected target sends a message.
     return getStatus(threadKey);
   }
 
