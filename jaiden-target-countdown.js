@@ -15,6 +15,7 @@ function createJaidenTargetCountdown(options = {}) {
   const inactivityMs = Number.isFinite(options.inactivityMs) ? Math.max(1, options.inactivityMs) : INACTIVITY_MS;
   const countDelayMs = Number.isFinite(options.countDelayMs) ? Math.max(0, options.countDelayMs) : COUNT_DELAY_MS;
   const states = new Map();
+  const disabledThreads = new Set();
   let stopped = false;
 
   const clearTimer = (state) => {
@@ -214,7 +215,7 @@ function createJaidenTargetCountdown(options = {}) {
       states.delete(threadKey);
       state = null;
     }
-    if (senderKey !== targetId) return;
+    if (senderKey !== targetId || disabledThreads.has(threadKey)) return;
     if (!state) {
       state = { targetId, targetName: String(target?.target_name || "").trim(), timer: null, generation: 0, counting: false, api };
       states.set(threadKey, state);
@@ -224,6 +225,65 @@ function createJaidenTargetCountdown(options = {}) {
     state.generation += 1;
     state.counting = false;
     scheduleInactivity(threadKey, state, state.generation);
+  }
+
+  async function start({ api, threadId }) {
+    const threadKey = String(threadId || "").trim();
+    if (!api || !threadKey) return { ok: false, error: "Choose a group and make sure Messenger is connected." };
+    let target = null;
+    try {
+      target = typeof getTarget === "function" ? await getTarget(threadKey) : null;
+    } catch (error) {
+      return { ok: false, error: "Could not load the selected target." };
+    }
+    const targetId = String(target?.target_user_id || "").trim();
+    if (!targetId) return { ok: false, error: "Select a target for this group first." };
+    disabledThreads.delete(threadKey);
+    let state = states.get(threadKey);
+    if (state && state.targetId !== targetId) {
+      state.generation += 1;
+      clearTimer(state);
+      states.delete(threadKey);
+      state = null;
+    }
+    if (!state) {
+      state = { targetId, targetName: String(target?.target_name || "").trim(), timer: null, generation: 0, counting: false, api };
+      states.set(threadKey, state);
+    }
+    state.api = api;
+    state.targetName = String(target?.target_name || state.targetName || "").trim();
+    state.generation += 1;
+    state.counting = false;
+    scheduleInactivity(threadKey, state, state.generation);
+    return getStatus(threadKey);
+  }
+
+  function stopThread(threadId) {
+    const threadKey = String(threadId || "").trim();
+    if (!threadKey) return { ok: false, error: "Choose a group first." };
+    disabledThreads.add(threadKey);
+    const state = states.get(threadKey);
+    if (state) {
+      state.generation += 1;
+      clearTimer(state);
+      state.counting = false;
+      states.delete(threadKey);
+    }
+    return getStatus(threadKey);
+  }
+
+  function getStatus(threadId) {
+    const threadKey = String(threadId || "").trim();
+    if (disabledThreads.has(threadKey)) return { thread_id: threadKey, status: "stopped", running: false };
+    const state = states.get(threadKey);
+    if (!state) return { thread_id: threadKey, status: "waiting-for-target-activity", running: true };
+    return {
+      thread_id: threadKey,
+      status: state.counting ? "counting" : "waiting-for-inactivity",
+      running: true,
+      target_id: state.targetId,
+      target_name: state.targetName || null,
+    };
   }
 
   function stop() {
@@ -236,7 +296,7 @@ function createJaidenTargetCountdown(options = {}) {
     states.clear();
   }
 
-  return { onMessage, cancel, stop };
+  return { onMessage, cancel, start, stopThread, getStatus, stop };
 }
 
 module.exports = {
