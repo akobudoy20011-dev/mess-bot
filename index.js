@@ -67,6 +67,7 @@ const db = require("./db");
 const trafficDeliveryStore = require("./trafficDeliveryHistory");
 const { resolveTargetName } = require("./targetName");
 const { createJaidenMessageQueue } = require("./jaiden-message-queue");
+const { createJaidenTargetCountdown } = require("./jaiden-target-countdown");
 const { registerGroupProfileRoutes, handleGroupProfileEvent } = require("./groupProfileRoutes");
 const { resolveGroupMembers, noteEvent: noteMemberNameEvent } = require("./memberNameResolver");
 const { getThreadList: getSharedThreadList } = require("./messengerThreadList");
@@ -7124,6 +7125,11 @@ async function handleMessage(
   // from the dashboard, including commands, Banat, games, and automod.
   if (await isDashboardGroupArchived(threadId)) return;
 
+  // Track selected-target activity independently of whether Banat replies.
+  void jaidenTargetCountdown.onMessage({ api, threadId, senderId }).catch((error) => {
+    console.error("[JAIDEN COUNTDOWN] Activity tracker failed:", error?.message || error);
+  });
+
   // Keep spam monitoring independent of owner presence and the normal bot toggle.
   // The detector serializes events per member and uses persistent group settings.
   void antiSpam.onMessage(api, event).catch(error => {
@@ -12590,6 +12596,14 @@ async function handleAutomaticBanatMessage({
 // The human system lives in dedicated modules.
 // index.js only preserves the legacy call signatures and injects
 // the existing Traffic Governor + meme helper dependencies.
+
+const jaidenTargetCountdown = createJaidenTargetCountdown({
+  getTarget: (threadId) => db.getBanatThreadTarget(threadId),
+  send: async (api, message, threadID) => sendBanatReplyWithTyping(
+    api, message, threadID, null, false, null, 0, "",
+    { skipTyping: true, returnSendOutcome: true }
+  ),
+});
 
 const jaidenMessageQueue = createJaidenMessageQueue({
   maxQueuePerThread: Number(process.env.ECLIPSE_JAIDEN_QUEUE_MAX || 1000),
