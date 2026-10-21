@@ -3,14 +3,17 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
-  COMPLETION_PHRASE,
+  RESULT_REASON,
   createJaidenTargetCountdown,
 } = require("../jaiden-target-countdown");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test("exports the exact completion phrase", () => {
-  assert.equal(COMPLETION_PHRASE, "D.O SI TABA AAAAAA DI MAKATAGOS SA BOSS OMA NIYA");
+test("exports the configured results reason exactly", () => {
+  assert.equal(
+    RESULT_REASON,
+    "DI TUMAGOS SA NAG IISANG HEV SA LUPA KAYA NAG TAGO SA KWEBA NIYA NA PURO LUGA PUTANGINA AKALA NETO MAKUNAT EH YUNG MAKUNAT LANG SAKANYA YUNG LIBAG SA LEEG AT HOOD NIYANG PATAPON NA AKALA MO HEARD EH TUNOG LATA NAMAN\\n\\nBAWE KA SAKEN JAN PAG DI KANA UTAK TALANGKA."
+  );
 });
 
 test("only selected target messages start and reset the inactivity timer", async () => {
@@ -56,5 +59,45 @@ test("a saved target is tracked independently of the bang toggle", async () => {
   await tracker.onMessage({ api: {}, threadId: "gc-1", senderId: "target-1" });
   await sleep(20);
   assert.deepEqual(sends, ["1"]);
+  tracker.stop();
+});
+
+
+test("posts uppercase target name, custom reason, and time-only results after all 100 numbers", async () => {
+  const sends = [];
+  const tracker = createJaidenTargetCountdown({
+    inactivityMs: 5,
+    countDelayMs: 0,
+    getTarget: async () => ({ target_user_id: "target-1", target_name: "Juan Dela Cruz" }),
+    getTargetName: async () => "Juan Dela Cruz",
+    send: async (_api, message) => { sends.push(message); return { sent: true }; },
+  });
+  await tracker.onMessage({ api: {}, threadId: "gc-results", senderId: "target-1" });
+  await sleep(450);
+  assert.deepEqual(sends.slice(0, 100), Array.from({ length: 100 }, (_, i) => String(i + 1)));
+  assert.equal(sends.length, 101);
+  assert.match(sends[100], /^WIN: HEV\\nLOSE: JUAN DELA CRUZ\\nREASON: /);
+  assert.ok(sends[100].includes(RESULT_REASON));
+  assert.match(sends[100], /\\nSTART: \\d{1,2}:\\d{2}:\\d{2} [AP]M\\nEND: \\d{1,2}:\\d{2}:\\d{2} [AP]M$/);
+  assert.ok(!sends[100].includes("D.O SI TABA"));
+  tracker.stop();
+});
+
+test("does not post results when target returns during countdown", async () => {
+  const sends = [];
+  let targetMessages = 0;
+  const tracker = createJaidenTargetCountdown({
+    inactivityMs: 5,
+    countDelayMs: 40,
+    getTarget: async () => ({ target_user_id: "target-1", target_name: "Juan Dela Cruz" }),
+    getTargetName: async () => "Juan Dela Cruz",
+    send: async (_api, message) => { sends.push(message); return { sent: true }; },
+  });
+  await tracker.onMessage({ api: {}, threadId: "gc-cancel-results", senderId: "target-1" });
+  await sleep(20);
+  await tracker.onMessage({ api: {}, threadId: "gc-cancel-results", senderId: "target-1" });
+  await sleep(100);
+  assert.ok(sends.length < 101);
+  assert.ok(!sends.some(message => String(message).includes("WIN: HEV")));
   tracker.stop();
 });
