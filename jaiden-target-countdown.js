@@ -96,7 +96,7 @@ function createJaidenTargetCountdown(options = {}) {
       console.warn("[JAIDEN COUNTDOWN] Could not load selected target for thread " + threadKey + ":", error?.message || error);
       return;
     }
-    const targetId = target?.bang_enabled === true ? String(target?.target_user_id || "").trim() : "";
+    const targetId = String(target?.target_user_id || "").trim();
     let state = states.get(threadKey);
     if (!targetId) {
       if (state) {
