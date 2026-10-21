@@ -250,7 +250,7 @@ function createJaidenTargetCountdown(options = {}) {
     }
     // Start arms Auto Target but does not invent a target activity timestamp.
     // The inactivity timer begins/reset only when the selected target sends a message.
-    return getStatus(threadKey);
+    return { ok: true, ...(await getStatus(threadKey)) };
   }
 
   function stopThread(threadId) {
