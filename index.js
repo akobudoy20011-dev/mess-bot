@@ -3798,7 +3798,8 @@ app.get(
   (req, res) => {
     const threadId = String(req.query?.thread_id || "").trim();
     if (!threadId) return res.status(400).json({ ok: false, error: "thread_id is required." });
-    return res.json({ ok: true, status: jaidenTargetCountdown.getStatus(threadId) });
+    const status = await jaidenTargetCountdown.getStatus(threadId);
+    return res.json({ ok: true, status });
   }
 );
 
@@ -3821,7 +3822,7 @@ app.post(
   (req, res) => {
     const threadId = String(req.body?.thread_id || "").trim();
     if (!threadId) return res.status(400).json({ ok: false, error: "thread_id is required." });
-    const status = jaidenTargetCountdown.stopThread(threadId);
+    const status = await jaidenTargetCountdown.stopThread(threadId);
     pushDashboardEvent("jaiden-target", "Auto Target stopped for group " + threadId + ".");
     return res.json({ ok: true, status });
   }
