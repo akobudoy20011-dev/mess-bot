@@ -2,7 +2,7 @@
 
 const INACTIVITY_MS = 5 * 60 * 1000;
 const COUNT_DELAY_MS = 2 * 1000;
-const DEFAULT_RESULT_TEMPLATE = "WIN: {{WIN}}\\nLOSE: {{LOSE}}\\nREASON: {{REASON}}\\nSTART: {{START}}\\nEND: {{END}}";
+const DEFAULT_RESULT_TEMPLATE = "WIN: {{WIN}}\nLOSE: {{LOSE}}\nREASON: {{REASON}}\nSTART: {{START}}\nEND: {{END}}";
 const DEFAULT_RESULT_REASON = "DI TUMAGOS SA HEV CHALLENGE, NA-OUTPLAY SA COUNTDOWN 😭";
 
 function createJaidenTargetCountdown(options = {}) {
@@ -50,7 +50,7 @@ function createJaidenTargetCountdown(options = {}) {
     const template = typeof settings.template === "string" && settings.template.trim()
       ? settings.template
       : DEFAULT_RESULT_TEMPLATE;
-    return template.replace(/\\{\\{\\s*(WIN|LOSE|REASON|START|END)\\s*\\}\\}/gi, (_match, key) => values[String(key).toUpperCase()]);
+    return template.replace(/\{\{\\s*(WIN|LOSE|REASON|START|END)\\s*\}\}/gi, (_match, key) => values[String(key).toUpperCase()]);
   };
 
   const wait = (ms) => new Promise((resolve) => {
