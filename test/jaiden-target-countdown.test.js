@@ -81,9 +81,9 @@ test("posts uppercase target name, custom reason, and time-only results after al
   await sleep(450);
   assert.deepEqual(sends.slice(0, 100), Array.from({ length: 100 }, (_, i) => String(i + 1)));
   assert.equal(sends.length, 101);
-  assert.match(sends[100], /^WIN: HEV\\nLOSE: JUAN DELA CRUZ\\nREASON: /);
+  assert.match(sends[100], /^WIN: HEV\nLOSE: JUAN DELA CRUZ\nREASON: /);
   assert.ok(sends[100].includes(RESULT_REASON));
-  assert.match(sends[100], /\\nSTART: \\d{1,2}:\\d{2}:\\d{2} [AP]M\\nEND: \\d{1,2}:\\d{2}:\\d{2} [AP]M$/);
+  assert.match(sends[100], /\nSTART: \d{1,2}:\d{2}:\d{2} [AP]M\nEND: \d{1,2}:\d{2}:\d{2} [AP]M$/);
   assert.ok(!sends[100].includes("D.O SI TABA"));
   tracker.stop();
 });
