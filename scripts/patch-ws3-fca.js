@@ -25,9 +25,9 @@ function patchDirectory(directory) {
       if (entry.name === "sendMessage.js") {
         const sendResponsePattern = /const messageInfo = resData\.payload\.actions\.reduce\s*\(/;
         const sendResponseGuard =
-          'if (!resData || !resData.payload || !Array.isArray(resData.payload.actions)) {\\n' +
-          '        throw new Error("Messenger send response missing payload.actions (possible session, permission, or rate-limit response).");\\n' +
-          '      }\\n' +
+          'if (!resData || !resData.payload || !Array.isArray(resData.payload.actions)) {\n' +
+          '        throw new Error("Messenger send response missing payload.actions (possible session, permission, or rate-limit response).");\n' +
+          '      }\n' +
           '      const messageInfo = resData.payload.actions.reduce(';
         if (sendResponsePattern.test(updated)) {
           updated = updated.replace(sendResponsePattern, sendResponseGuard);
