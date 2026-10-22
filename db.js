@@ -4148,6 +4148,26 @@ async function saveJaidenTargetCountdownResult(result = {}) {
       String(result.reason || ""), String(result.resultMessage || ""), Date.now()]);
 }
 
+async function saveJaidenTargetCountdownResult(result = {}) {
+  const threadId = String(result.threadId || '').trim();
+  const targetId = String(result.targetId || '').trim();
+  const startedAt = Number(result.startedAt);
+  const endedAt = Number(result.endedAt);
+  if (!threadId || !targetId || !Number.isFinite(startedAt) || startedAt <= 0 || !Number.isFinite(endedAt) || endedAt <= 0) {
+    throw new Error('Completed countdown requires thread, target, start, and end timestamps.');
+  }
+  await requireConn().query(`CREATE TABLE IF NOT EXISTS jaiden_target_countdown_history (
+    id BIGSERIAL PRIMARY KEY, thread_id TEXT NOT NULL, target_user_id TEXT NOT NULL,
+    target_name TEXT NOT NULL DEFAULT '', started_at BIGINT NOT NULL, ended_at BIGINT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '', result_message TEXT NOT NULL DEFAULT '', created_at BIGINT NOT NULL
+  )`);
+  await requireConn().query(`INSERT INTO jaiden_target_countdown_history
+    (thread_id, target_user_id, target_name, started_at, ended_at, reason, result_message, created_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [threadId, targetId, String(result.targetName || ''), startedAt, endedAt,
+      String(result.reason || ''), String(result.resultMessage || ''), Date.now()]);
+}
+
 async function getJaidenTargetCountdownState(threadId) {
   await ensureJaidenCountdownStateTable();
   const { rows } = await requireConn().query(
