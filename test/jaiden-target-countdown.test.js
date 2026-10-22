@@ -244,14 +244,14 @@ test("removes duplicate REASON label and persists completed timestamps", async (
     inactivityMs: 5, countDelayMs: 0,
     getTarget: async () => ({ target_user_id: "target-history", target_name: "Target Name" }),
     getTargetName: async () => "Target Name",
-    getResultsSettings: async () => ({ reason: "REASON: DI TUMAGOS SA NAG IISANG HEV SA LUPA", template: "WIN: {{WIN}}\\nLOSE: {{LOSE}}\\nREASON: {{REASON}}\\nSTART: {{START}}\\nEND: {{END}}" }),
+    getResultsSettings: async () => ({ reason: "REASON: DI TUMAGOS SA NAG IISANG HEV SA LUPA", template: "WIN: {{WIN}}\nLOSE: {{LOSE}}\nREASON: {{REASON}}\nSTART: {{START}}\nEND: {{END}}" }),
     saveResult: async (result) => { savedResults.push(result); },
     send: async (_api, message) => { sends.push(message); return { sent: true }; },
   });
   await tracker.onMessage({ api: {}, threadId: "gc-history", senderId: "target-history" });
   await sleep(450);
   assert.equal(sends.length, 101);
-  assert.match(sends[100], /\\nREASON: DI TUMAGOS SA NAG IISANG HEV SA LUPA\\nSTART: /);
+  assert.match(sends[100], /\nREASON: DI TUMAGOS SA NAG IISANG HEV SA LUPA\nSTART: /);
   assert.doesNotMatch(sends[100], /REASON: REASON:/);
   assert.equal(savedResults.length, 1);
   assert.equal(savedResults[0].threadId, "gc-history");
