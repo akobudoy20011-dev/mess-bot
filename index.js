@@ -12832,7 +12832,7 @@ const jaidenTargetCountdown = createJaidenTargetCountdown({
   getTarget: (threadId) => db.getBanatThreadTarget(threadId),
   getResultsSettings: () => db.getJaidenTargetCountdownSettings(),
   getTargetName: async ({ threadId, targetId, savedName, api }) => {
-    const isDefaultPlaceholder = (value) => /^(?:kei|facebook|facebook user|unknown(?: target)?|unnamed|messenger(?: user)?|user)(?:\\s+\\d+)?$/i.test(String(value || "").trim());
+    const isDefaultPlaceholder = (value) => /^(?:kei|facebook|facebook user|unknown(?: target)?|unnamed|messenger(?: user)?|user)(?:\s+\d+)?$/i.test(String(value || "").trim());
     let resolved = await resolveTargetName(api, threadId, targetId, {
       savedName: isDefaultPlaceholder(savedName) ? "" : savedName,
     });
