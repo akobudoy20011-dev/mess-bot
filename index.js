@@ -12824,6 +12824,7 @@ async function handleAutomaticBanatMessage({
 // the existing Traffic Governor + meme helper dependencies.
 
 const jaidenTargetCountdown = createJaidenTargetCountdown({
+  saveResult: (result) => db.saveJaidenTargetCountdownResult(result),
   persistState: (state) => db.saveJaidenTargetCountdownState(state),
   loadState: (threadId) => db.getJaidenTargetCountdownState(threadId),
   loadAllStates: () => db.listJaidenTargetCountdownStates(),
