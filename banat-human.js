@@ -349,34 +349,64 @@ function sendBanatReplyWithTyping(
 
                 setTimeout(() => {
                   try {
-                    const reactionCallback = (reactionError) => {
-                      if (reactionError) {
-                        console.error(
-                          "[BANAT] Self-laugh reaction failed for message " +
-                            String(sentMessageID) + ":",
-                          reactionError
-                        );
-                      } else {
+                    const messageID = String(sentMessageID);
+                    const nativeReaction = api?.setMessageReaction;
+                    const mqttReaction = api?.setMessageReactionMqtt;
+                    let fallbackAttempted = false;
+
+                    const reportReactionResult = (reactionError, method) => {
+                      if (!reactionError) {
                         console.log(
-                          "[BANAT] Self-reaction API callback completed without error for message:",
-                          String(sentMessageID)
+                          "[BANAT] Self-laugh reaction completed via " + method + " for message:",
+                          messageID
                         );
+                        return;
                       }
+
+                      // Some ws3-fca builds expose the native method but fail
+                      // to persist the reaction. Try MQTT once before reporting
+                      // a final failure; never loop between the two adapters.
+                      if (
+                        !fallbackAttempted &&
+                        typeof mqttReaction === "function" &&
+                        method !== "MQTT"
+                      ) {
+                        fallbackAttempted = true;
+                        try {
+                          mqttReaction.call(api, "😆", messageID, (mqttError) => {
+                            if (mqttError) {
+                              console.error(
+                                "[BANAT] Self-laugh reaction failed via native and MQTT for message " + messageID + ":",
+                                mqttError
+                              );
+                            } else {
+                              console.log(
+                                "[BANAT] Self-laugh reaction completed via MQTT fallback for message:",
+                                messageID
+                              );
+                            }
+                          });
+                          return;
+                        } catch (mqttError) {
+                          console.error("[BANAT] Self-laugh MQTT fallback threw:", mqttError);
+                        }
+                      }
+
+                      console.error(
+                        "[BANAT] Self-laugh reaction failed for message " + messageID + " via " + method + ":",
+                        reactionError
+                      );
                     };
 
-                    if (typeof api?.setMessageReaction === "function") {
-                      api.setMessageReaction(
-                        "😆",
-                        String(sentMessageID),
-                        reactionCallback,
-                        true
-                      );
-                    } else if (typeof api?.setMessageReactionMqtt === "function") {
-                      api.setMessageReactionMqtt(
-                        "😆",
-                        String(sentMessageID),
-                        reactionCallback
-                      );
+                    if (typeof nativeReaction === "function") {
+                      // ws3-fca uses the fourth argument as its force flag.
+                      nativeReaction.call(api, "😆", messageID, (error) => {
+                        reportReactionResult(error, "native");
+                      }, true);
+                    } else if (typeof mqttReaction === "function") {
+                      mqttReaction.call(api, "😆", messageID, (error) => {
+                        reportReactionResult(error, "MQTT");
+                      });
                     } else {
                       console.warn(
                         "[BANAT] Cannot self-laugh: this API exposes no supported message-reaction method."
