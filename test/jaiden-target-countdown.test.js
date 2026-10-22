@@ -246,7 +246,7 @@ test("removes duplicate REASON label and persists completed timestamps", async (
     getTargetName: async () => "Target Name",
     getResultsSettings: async () => ({ reason: "REASON: DI TUMAGOS SA NAG IISANG HEV SA LUPA", template: "WIN: {{WIN}}\\nLOSE: {{LOSE}}\\nREASON: {{REASON}}\\nSTART: {{START}}\\nEND: {{END}}" }),
     saveResult: async (result) => { savedResults.push(result); },
-    send: async (_api, message) => { sends.push(message); if (String(message).startsWith("WIN: HEV")) tracker.stop(); return { sent: true }; },
+    send: async (_api, message) => { sends.push(message); return { sent: true }; },
   });
   await tracker.onMessage({ api: {}, threadId: "gc-history", senderId: "target-history" });
   await sleep(450);
