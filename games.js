@@ -7,6 +7,7 @@ const examManager = require("./exam-manager");
 const gameRegistry = require("./game-registry");
 const { handleSlots: handleExternalSlots } = require("./slots");
 const socialGames = require("./social-games");
+const { startTyping, stopTyping } = require("./typingIndicator");
 
 // ============================================================
 // CONFIG
@@ -361,11 +362,16 @@ const GAME_SEND_TIMEOUT_MS = Math.max(
 function sendMessageAsync(api, threadID, text) {
   return new Promise((resolve, reject) => {
     let finished = false;
+    // Games share the same typing-indicator lifecycle as Banat replies.
+    // Keep it scoped to the send itself so timers are always stopped on
+    // success, API error, synchronous throw, or timeout.
+    startTyping(api, threadID);
 
     const finish = (error, messageInfo) => {
       if (finished) return;
       finished = true;
       clearTimeout(timeout);
+      stopTyping(api, threadID);
 
       if (error) {
         reject(error);
