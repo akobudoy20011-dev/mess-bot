@@ -16,6 +16,7 @@ function createJaidenTargetCountdown(options = {}) {
   const loadState = options.loadState;
   const loadAllStates = options.loadAllStates;
   const deleteState = options.deleteState;
+  const saveResult = options.saveResult;
   const timeZone = options.timeZone || "Asia/Manila";
   const inactivityMs = Number.isFinite(options.inactivityMs) ? Math.max(1, options.inactivityMs) : INACTIVITY_MS;
   const countDelayMs = Number.isFinite(options.countDelayMs) ? Math.max(0, options.countDelayMs) : COUNT_DELAY_MS;
@@ -65,11 +66,16 @@ function createJaidenTargetCountdown(options = {}) {
     hour12: true,
   }).format(new Date(timestamp));
 
+  const normalizeReason = (reason) => {
+    const value = typeof reason === "string" ? reason.trim() : DEFAULT_RESULT_REASON;
+    return value.replace(/^(?:REASON\s*:\s*)+/i, "").trim();
+  };
+
   const buildResultsMessage = (targetName, startedAt, endedAt, settings = {}) => {
     const values = {
       WIN: "HEV",
       LOSE: String(targetName || "").trim().toLocaleUpperCase("en-US") || "UNKNOWN TARGET",
-      REASON: typeof settings.reason === "string" ? settings.reason : DEFAULT_RESULT_REASON,
+      REASON: normalizeReason(settings.reason),
       START: formatTime(startedAt),
       END: formatTime(endedAt),
     };
@@ -200,6 +206,16 @@ function createJaidenTargetCountdown(options = {}) {
         return;
       }
       if (stopped || state.generation !== generation || states.get(threadId) !== state) return;
+
+      // Keep a durable completion record before deleting the active checkpoint.
+      if (typeof saveResult === "function") {
+        try {
+          await saveResult({ threadId, targetId: state.targetId, targetName, startedAt, endedAt,
+            reason: normalizeReason(resultsSettings.reason), resultMessage: resultsMessage });
+        } catch (error) {
+          console.error("[JAIDEN COUNTDOWN] Could not save completed run history for thread " + threadId + ":", error?.message || error);
+        }
+      }
 
       // A successful results post completes this target's run. Remove local
       // tracking first so no timer can restart while persistent cleanup runs.
