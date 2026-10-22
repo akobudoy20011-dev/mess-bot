@@ -234,3 +234,30 @@ test("syncs the bot nickname to the resolved target when countdown begins", asyn
   assert.ok(nicknameSyncs[0].countdownStartedAt > 0);
   tracker.stop();
 });
+
+
+test("removes duplicate REASON label and persists completed timestamps", async () => {
+  const sends = [];
+  const savedResults = [];
+  let tracker;
+  tracker = createJaidenTargetCountdown({
+    inactivityMs: 5, countDelayMs: 0,
+    getTarget: async () => ({ target_user_id: "target-history", target_name: "Target Name" }),
+    getTargetName: async () => "Target Name",
+    getResultsSettings: async () => ({ reason: "REASON: DI TUMAGOS SA NAG IISANG HEV SA LUPA", template: "WIN: {{WIN}}\\nLOSE: {{LOSE}}\\nREASON: {{REASON}}\\nSTART: {{START}}\\nEND: {{END}}" }),
+    saveResult: async (result) => { savedResults.push(result); },
+    send: async (_api, message) => { sends.push(message); if (String(message).startsWith("WIN: HEV")) tracker.stop(); return { sent: true }; },
+  });
+  await tracker.onMessage({ api: {}, threadId: "gc-history", senderId: "target-history" });
+  await sleep(450);
+  assert.equal(sends.length, 101);
+  assert.match(sends[100], /\\nREASON: DI TUMAGOS SA NAG IISANG HEV SA LUPA\\nSTART: /);
+  assert.doesNotMatch(sends[100], /REASON: REASON:/);
+  assert.equal(savedResults.length, 1);
+  assert.equal(savedResults[0].threadId, "gc-history");
+  assert.equal(savedResults[0].targetId, "target-history");
+  assert.ok(savedResults[0].startedAt > 0);
+  assert.ok(savedResults[0].endedAt >= savedResults[0].startedAt);
+  assert.match(savedResults[0].resultMessage, /^WIN: HEV/);
+  tracker.stop();
+});
