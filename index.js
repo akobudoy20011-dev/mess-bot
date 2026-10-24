@@ -9504,7 +9504,7 @@ async function handleMessage(
         "",
         "୨୧ process",
         "    ♡ 🟢 RUNNING",
-        `    ♡ uptime: ${uptimeHours}h ${displayMinutes}m ${displaySeconds}s`,
+        `    ♡ bot uptime: ${uptimeHours}h ${displayMinutes}m ${displaySeconds}s`,
         "",
         "୨୧ Messenger",
         `    ♡ ${
