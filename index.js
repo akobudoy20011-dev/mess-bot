@@ -12787,7 +12787,17 @@ async function handleAutomaticBanatMessage({
           ? String(event?.senderName || event?.authorName || event?.userName || "")
           : "",
       });
-      const dashboardTargetName = resolvedTarget.name || "";
+      // A dashboard-entered Auto Target name intentionally overrides the
+      // resolved Facebook name for Jaiden Banat text only. Countdown results
+      // continue using the actual selected target identity.
+      let dashboardTargetName = resolvedTarget.name || "";
+      try {
+        const jaidenSettings = await db.getJaidenTargetCountdownSettings();
+        const configuredName = String(jaidenSettings?.customNickname || "").trim();
+        if (configuredName) dashboardTargetName = configuredName;
+      } catch (nameSettingsError) {
+        console.warn("[BANAT] Could not load configured Auto Target name:", nameSettingsError?.message || nameSettingsError);
+      }
 
       // Keep the selected Jaiden Target's group nickname synced with their
       // resolved name. Do this only on the existing target-reply path, and
