@@ -63,21 +63,7 @@ function parseAnswer(value) {
 }
 
 function sendMessage(api, threadID, text) {
-  return new Promise((resolve, reject) => {
-    let done = false;
-    const finish = (err, info) => {
-      if (done) return;
-      done = true;
-      if (err) reject(err);
-      else resolve(info || null);
-    };
-
-    try {
-      api.sendMessage(text, threadID, (err, info) => finish(err, info));
-    } catch (err) {
-      finish(err);
-    }
-  });
+  return require("./game-message-send").sendGameMessage(api, threadID, text);
 }
 
 function editMessage(api, text, messageID) {
