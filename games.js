@@ -359,52 +359,7 @@ const GAME_SEND_TIMEOUT_MS = Math.max(
 );
 
 function sendMessageAsync(api, threadID, text) {
-  return new Promise((resolve, reject) => {
-    let finished = false;
-
-    const finish = (error, messageInfo) => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timeout);
-
-      if (error) {
-        reject(error);
-        return;
-      }
-
-      resolve(messageInfo || null);
-    };
-
-    const timeout = setTimeout(() => {
-      finish(new Error("game message send timed out"));
-    }, GAME_SEND_TIMEOUT_MS);
-
-    try {
-      const { typeBeforeSend } = require("./typingIndicator");
-      const configuredMin = Number(process.env.ECLIPSE_GAME_HUMAN_DELAY_MIN_MS || 350);
-      const configuredMax = Number(process.env.ECLIPSE_GAME_HUMAN_DELAY_MAX_MS || 1500);
-      const minDelay = Number.isFinite(configuredMin) ? Math.max(0, Math.min(5000, configuredMin)) : 350;
-      const maxDelay = Number.isFinite(configuredMax) ? Math.max(minDelay, Math.min(7000, configuredMax)) : 1500;
-      const messageLength = String(text || "").length;
-      const delay = Math.min(maxDelay, minDelay + Math.floor(messageLength / 35) * 75);
-      typeBeforeSend(api, threadID, text, { ms: delay }, () =>
-        new Promise((resolve, reject) => {
-          api.sendMessage(text, threadID, (error, messageInfo) => {
-            if (error) {
-              reject(error);
-              return;
-            }
-            resolve(messageInfo || null);
-          });
-        })
-      ).then(
-        (messageInfo) => finish(null, messageInfo),
-        (error) => finish(error)
-      );
-    } catch (error) {
-      finish(error);
-    }
-  });
+  return require("./game-message-send").sendGameMessage(api, threadID, text);
 }
 
 async function editMessageSafe(api, newText, messageID) {
