@@ -353,11 +353,6 @@ function getPlayerName(event) {
 // MESSAGE HELPERS
 // ============================================================
 
-const GAME_SEND_TIMEOUT_MS = Math.max(
-  35_000,
-  Number(process.env.ECLIPSE_GAME_SEND_TIMEOUT_MS || 35_000)
-);
-
 function sendMessageAsync(api, threadID, text) {
   return require("./game-message-send").sendGameMessage(api, threadID, text);
 }
