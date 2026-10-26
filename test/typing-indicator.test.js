@@ -101,7 +101,7 @@ test("typing indicator is stopped when the send callback never settles", async (
   };
 
   await assert.rejects(
-    typeBeforeSend(api, "hung-send-thread", "reply", { ms: 0, sendTimeoutMs: 10 }, () =>
+    typeBeforeSend(api, "hung-send-thread", "reply", { ms: 1, sendTimeoutMs: 10 }, () =>
       new Promise(() => {})
     ),
     /message send timed out/
