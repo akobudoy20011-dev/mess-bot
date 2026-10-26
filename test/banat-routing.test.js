@@ -339,3 +339,13 @@ test("Jaiden mode queues every selected-target message instead of extending and 
   assert.match(scheduler, /jaidenMessageQueue\.enqueue\(key,/);
   assert.doesNotMatch(scheduler, /acceptBanatBurstMessage\(threadKey, \{ \.\.\.job/);
 });
+
+test("configured Auto Target name overrides the resolved name for Jaiden Banat text", () => {
+  const source = read("index.js");
+  const start = source.indexOf("async function handleAutomaticBanatMessage");
+  const end = source.indexOf("// ============================================================\\n// HUMAN / BANAT WIRING", start);
+  const body = source.slice(start, end);
+  assert.match(body, /const jaidenSettings = await db\\.getJaidenTargetCountdownSettings\\(\\)/);
+  assert.match(body, /if \\(configuredName\\) dashboardTargetName = configuredName/);
+  assert.match(body, /targetName: dashboardTargetName/);
+});
