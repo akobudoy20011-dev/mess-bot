@@ -89,3 +89,25 @@ test("public start/stop helpers send true then false to ws3-fca", () => {
     [false, "manual-thread", "function"]
   ]);
 });
+
+test("typing indicator is stopped when the send callback never settles", async () => {
+  const calls = [];
+  const api = {
+    sendTypingIndicator(active, threadID, callback) {
+      calls.push([active, threadID]);
+      if (callback) callback(null);
+      return Promise.resolve();
+    }
+  };
+
+  await assert.rejects(
+    typeBeforeSend(api, "hung-send-thread", "reply", { ms: 0, sendTimeoutMs: 10 }, () =>
+      new Promise(() => {})
+    ),
+    /message send timed out/
+  );
+  assert.deepEqual(calls, [
+    [true, "hung-send-thread"],
+    [false, "hung-send-thread"]
+  ]);
+});
