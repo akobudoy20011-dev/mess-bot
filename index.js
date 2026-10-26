@@ -5839,6 +5839,121 @@ app.post(
   }
 );
 
+// Supporter Mode configuration is deliberately separate from the existing
+// Banat reaction engine. Multi-account execution remains disabled until the
+// runtime can maintain independent Messenger sessions safely.
+const DEFAULT_SUPPORTER_MODE_CONFIG = Object.freeze({
+  enabled: false,
+  trigger: "owner_messages",
+  reaction: "😂",
+  cooldown_seconds: 30,
+  assignments: [],
+});
+
+const SUPPORTER_MODE_EMOJI_ALLOWLIST = new Set([
+  "😂", "😆", "🤣", "😭", "💀", "❤️", "🔥", "👍", "😮", "😢", "😡", "🥹", "🤡", "🫶", "✨",
+]);
+
+function normalizeSupporterModeConfig(value = {}) {
+  const assignments = Array.isArray(value.assignments)
+    ? value.assignments.slice(0, 100).map((item) => ({
+        thread_id: String(item?.thread_id || "").trim().slice(0, 160),
+        account_id: String(item?.account_id || "").trim().slice(0, 120),
+      })).filter((item) => item.thread_id && item.account_id)
+    : [];
+  const uniqueAssignments = Array.from(
+    new Map(assignments.map((item) => [item.thread_id, item])).values()
+  );
+  const requestedEmoji = String(value.reaction || DEFAULT_SUPPORTER_MODE_CONFIG.reaction).trim();
+  const requestedCooldown = Number(value.cooldown_seconds);
+  return {
+    // Saved as intent, but runtime execution is fail-closed until multi-session
+    // account isolation is implemented and verified.
+    enabled: value.enabled === true,
+    trigger: "owner_messages",
+    reaction: SUPPORTER_MODE_EMOJI_ALLOWLIST.has(requestedEmoji)
+      ? requestedEmoji
+      : DEFAULT_SUPPORTER_MODE_CONFIG.reaction,
+    cooldown_seconds: Number.isFinite(requestedCooldown)
+      ? Math.min(3600, Math.max(5, Math.floor(requestedCooldown)))
+      : DEFAULT_SUPPORTER_MODE_CONFIG.cooldown_seconds,
+    assignments: uniqueAssignments,
+  };
+}
+
+app.get(
+  "/api/dashboard/supporter-mode",
+  requireDashboardAccess,
+  async (_req, res) => {
+    try {
+      await db.query(`CREATE TABLE IF NOT EXISTS eclipse_dashboard_preferences (
+        preference_key TEXT PRIMARY KEY,
+        preference_value JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+      const { rows } = await db.query(
+        "SELECT preference_value, updated_at FROM eclipse_dashboard_preferences WHERE preference_key = $1 LIMIT 1",
+        ["supporter_mode"]
+      );
+      const config = normalizeSupporterModeConfig(rows[0]?.preference_value || DEFAULT_SUPPORTER_MODE_CONFIG);
+      return res.json({
+        ok: true,
+        config,
+        updated_at: rows[0]?.updated_at || null,
+        runtime_enabled: false,
+        account_capabilities: {
+          multi_account_supported: false,
+          current_account_connected: Boolean(activeMessengerApi && eclipseUserID),
+          current_account_label: activeMessengerApi && eclipseUserID ? "Primary Messenger session" : null,
+          message: "Independent multi-account sessions are not implemented yet. Supporter Mode will not send reactions until that capability is verified.",
+        },
+      });
+    } catch (error) {
+      console.error("[SUPPORTER MODE] Configuration read failed:", error?.message || error);
+      return res.status(503).json({ ok: false, error: "Supporter Mode settings are temporarily unavailable." });
+    }
+  }
+);
+
+app.put(
+  "/api/dashboard/supporter-mode",
+  requireDashboardAccess,
+  async (req, res) => {
+    const config = normalizeSupporterModeConfig(req.body?.config || {});
+    try {
+      await db.query(`CREATE TABLE IF NOT EXISTS eclipse_dashboard_preferences (
+        preference_key TEXT PRIMARY KEY,
+        preference_value JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+      const { rows } = await db.query(
+        `INSERT INTO eclipse_dashboard_preferences (preference_key, preference_value, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (preference_key)
+         DO UPDATE SET preference_value = EXCLUDED.preference_value, updated_at = NOW()
+         RETURNING updated_at`,
+        ["supporter_mode", JSON.stringify(config)]
+      );
+      pushDashboardEvent("supporter-mode", "Supporter Mode configuration saved; runtime remains disabled until independent account sessions are supported.");
+      return res.json({
+        ok: true,
+        config,
+        updated_at: rows[0]?.updated_at || new Date().toISOString(),
+        runtime_enabled: false,
+        account_capabilities: {
+          multi_account_supported: false,
+          current_account_connected: Boolean(activeMessengerApi && eclipseUserID),
+          current_account_label: activeMessengerApi && eclipseUserID ? "Primary Messenger session" : null,
+          message: "Settings are saved, but reactions are fail-closed until independent multi-account sessions are implemented and verified.",
+        },
+      });
+    } catch (error) {
+      console.error("[SUPPORTER MODE] Configuration save failed:", error?.message || error);
+      return res.status(503).json({ ok: false, error: "Could not save Supporter Mode settings." });
+    }
+  }
+);
+
 app.get(
   "/api/dashboard/preferences/reaction",
   requireDashboardAccess,
