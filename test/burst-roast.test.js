@@ -58,11 +58,15 @@ test("Normal Spam contains 100 supplied lines and randomly formats one with the 
   assert.equal(buildSpamMessage(normalize({ emoji: "💀" }), () => 0), NORMAL_SPAM_BANATS[0] + " 💀");
 });
 
-test("Dogmode Spam contains 200 source lines and formats a randomized name on a separate line", () => {
+test("Dogmode Spam uses NAME placeholders internally and formats a randomized name on a separate line", () => {
   assert.equal(DOGMODE_BANATS.length, 200);
+  assert.ok(DOGMODE_BANATS.some(line => /-\{\{NAME\}\}\s*$/i.test(line)), "Dogmode lines should expose the -{{NAME}} placeholder");
   const settings = normalize({ content_mode: "dogmode", emoji: "😭", suffix_names: ["rishan", "jam"] });
   let calls = 0;
   const random = () => (calls++ === 0 ? 0 : 0.99);
-  const cleanFirstLine = DOGMODE_BANATS[0].replace(/\s+😂\s+-ope\s*$/i, "").replace(/\s+-ope\s*$/i, "").trim();
+  const cleanFirstLine = DOGMODE_BANATS[0]
+    .replace(/\s+😂\s+-\{\{NAME\}\}\s*$/i, "")
+    .replace(/\s+-\{\{NAME\}\}\s*$/i, "")
+    .trim();
   assert.equal(buildSpamMessage(settings, random), cleanFirstLine + " 😭\n\n-jam");
 });
