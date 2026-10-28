@@ -4,7 +4,7 @@ const express = require("express");
 const { startTyping, stopTyping } = require("./typingIndicator");
 const DOGMODE_BANATS_SOURCE = require("./dogmodeBanats");
 const DOGMODE_BANATS = Object.freeze(DOGMODE_BANATS_SOURCE.map(line =>
-  line.replace(/\\s+-ope\\s*$/i, " -{{NAME}}")
+  line.replace(/\s+-ope\s*$/i, " -{{NAME}}")
 ));
 const NORMAL_SPAM_BANATS = require("./normalSpamBanats");
 
@@ -29,14 +29,14 @@ function normalize(value = {}) {
       : DEFAULTS.suffix_names;
   const suffix_names = [...new Set(rawNames
     .map(name => String(name || "").trim().replace(/^[-@]+/, "").slice(0, 40))
-    .filter(name => name && !/[\\r\\n]/.test(name)))].slice(0, 50);
+    .filter(name => name && !/[\r\n]/.test(name)))].slice(0, 50);
   const rawEmoji = String(value.emoji ?? DEFAULTS.emoji).trim();
   return {
     messages_per_burst: clamp(value.messages_per_burst, 1, 20, DEFAULTS.messages_per_burst),
     delay_seconds: clamp(value.delay_seconds, 1, 30, DEFAULTS.delay_seconds),
     cooldown_seconds: clamp(value.cooldown_seconds, 5, 3600, DEFAULTS.cooldown_seconds),
     content_mode: value.content_mode === "dogmode" ? "dogmode" : "normal",
-    emoji: rawEmoji && !/[\\r\\n]/.test(rawEmoji) ? rawEmoji.slice(0, 16) : DEFAULTS.emoji,
+    emoji: rawEmoji && !/[\r\n]/.test(rawEmoji) ? rawEmoji.slice(0, 16) : DEFAULTS.emoji,
     suffix_names: suffix_names.length ? suffix_names : [...DEFAULTS.suffix_names],
   };
 }
@@ -49,11 +49,11 @@ function buildSpamMessage(config, random = Math.random) {
     return line + " " + config.emoji;
   }
   const line = DOGMODE_BANATS[pickIndex(DOGMODE_BANATS.length, random)]
-    .replace(/\\s+😂\\s+-\\{\\{NAME\\}\\}\\s*$/i, "")
-    .replace(/\\s+-\\{\\{NAME\\}\\}\\s*$/i, "")
+    .replace(/\s+😂\s+-\{\{NAME\}\}\s*$/i, "")
+    .replace(/\s+-\{\{NAME\}\}\s*$/i, "")
     .trim();
   const name = config.suffix_names[pickIndex(config.suffix_names.length, random)];
-  return line + " " + config.emoji + "\\n\\n-" + name;
+  return line + " " + config.emoji + "\n\n-" + name;
 }
 function wait(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
 function sendMessage(api, text, threadID) {
@@ -156,11 +156,11 @@ function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () =
         if (!["normal", "dogmode"].includes(snapshot.content_mode)) {
           return res.status(400).json({ ok: false, error: "Invalid content_mode in Burst & Roast settings." });
         }
-        if (typeof snapshot.emoji !== "string" || !snapshot.emoji.trim() || snapshot.emoji.length > 16 || /[\\r\\n]/.test(snapshot.emoji)) {
+        if (typeof snapshot.emoji !== "string" || !snapshot.emoji.trim() || snapshot.emoji.length > 16 || /[\r\n]/.test(snapshot.emoji)) {
           return res.status(400).json({ ok: false, error: "Invalid emoji in Burst & Roast settings." });
         }
         if (!Array.isArray(snapshot.suffix_names) || snapshot.suffix_names.length > 50 ||
-            snapshot.suffix_names.some(name => typeof name !== "string" || !name.trim() || name.length > 40 || /[\\r\\n]/.test(name))) {
+            snapshot.suffix_names.some(name => typeof name !== "string" || !name.trim() || name.length > 40 || /[\r\n]/.test(name))) {
           return res.status(400).json({ ok: false, error: "Invalid suffix_names in Burst & Roast settings." });
         }
         config = normalize(snapshot);
