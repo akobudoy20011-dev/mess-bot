@@ -197,7 +197,6 @@ const {
 
 const { createAntiSpam } = require("./antiSpam");
 const { createAutoWelcome } = require("./autoWelcome");
-const { createSharedGcRegistry } = require("./sharedGcRegistry");
 
 // ============================================================
 // YOUTUBE
@@ -3735,8 +3734,6 @@ const autoWelcome = createAutoWelcome({
 });
 autoWelcome.registerRoutes(app, requireDashboardAccess);
 
-const sharedGcRegistry = createSharedGcRegistry();
-
 const antiSpam = createAntiSpam({
   db,
   getApi: () =>
@@ -7197,10 +7194,6 @@ function attemptLogin() {
               passesIncomingFilter
             }));
             if (!listenError && event) {
-            void sharedGcRegistry.syncExisting(api);
-            void sharedGcRegistry.onEvent(api, event).catch((error) => {
-              console.error("[SHARED-GC-REGISTRY] Event registration failed:", String(error?.message || error).slice(0, 160));
-            });
           }
 
           if (!passesIncomingFilter) {
