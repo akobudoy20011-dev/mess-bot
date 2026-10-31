@@ -342,14 +342,19 @@ function createJaidenTargetCountdown(options = {}) {
     }
   }
 
-  function stop() {
+  async function stop() {
+    // A process shutdown is an interruption, not a target-return loss or a win.
+    // Invalidate every active generation before removing its resumable lock so
+    // no in-flight countdown can post a result or be restored after restart.
     stopped = true;
-    for (const state of states.values()) {
+    const active = [...states.entries()];
+    for (const [, state] of active) {
       state.generation += 1;
       clearTimer(state);
       state.counting = false;
     }
     states.clear();
+    await Promise.all(active.map(([threadId, state]) => removePersisted(threadId, state.targetId)));
   }
 
   return { onMessage, cancel, restore, stop };
