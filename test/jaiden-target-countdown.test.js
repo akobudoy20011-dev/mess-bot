@@ -216,7 +216,10 @@ test("persists target lock and resumes countdown progress with original timestam
   assert.ok(checkpoint.nextNumber >= 2);
   const originalLock = checkpoint.lockedAt;
   const originalCountdownStart = checkpoint.countdownStartedAt;
-  first.stop();
+  await first.stop();
+  // Simulate an abrupt process crash: unlike graceful shutdown, a crash cannot
+  // run cleanup, so the last persisted checkpoint remains in the database.
+  saved.set("gc-persist", { ...checkpoint });
 
   const second = createJaidenTargetCountdown({
     inactivityMs: 5, countDelayMs: 100,
@@ -251,4 +254,28 @@ test("syncs the bot nickname to the resolved target when countdown begins", asyn
   assert.equal(nicknameSyncs[0].savedName, "Target Display Name");
   assert.ok(nicknameSyncs[0].countdownStartedAt > 0);
   tracker.stop();
+});
+
+
+test("forced shutdown removes persisted countdowns without recording a loss", async () => {
+  const saved = new Map();
+  const cancellations = [];
+  const persistState = async (state) => saved.set(state.threadId, { ...state });
+  const tracker = createJaidenTargetCountdown({
+    inactivityMs: 5,
+    countDelayMs: 1000,
+    getTarget: async () => ({ target_user_id: "target-shutdown", target_name: "Target" }),
+    persistState,
+    deleteState: async (threadId) => saved.delete(threadId),
+    onCancel: async (record) => { cancellations.push(record); },
+    send: async () => ({ sent: true }),
+  });
+  await tracker.onMessage({ api: {}, threadId: "gc-shutdown", senderId: "target-shutdown" });
+  await sleep(25);
+  assert.ok(saved.has("gc-shutdown"));
+
+  await tracker.stop();
+
+  assert.equal(saved.has("gc-shutdown"), false);
+  assert.deepEqual(cancellations, []);
 });
