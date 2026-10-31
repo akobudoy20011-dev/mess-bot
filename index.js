@@ -13203,6 +13203,14 @@ async function gracefulShutdown(
   stopWatchdog();
   stopTrafficGovernor();
 
+  // Shutdown interruptions are not encounters. Remove persisted countdown
+  // locks before closing the database so they cannot resume as stale runs.
+  try {
+    await jaidenTargetCountdown.stop();
+  } catch (error) {
+    console.error("[SYSTEM] Jaiden Target shutdown cleanup failed:", error);
+  }
+
   try {
     shutdownGames();
   } catch (error) {
