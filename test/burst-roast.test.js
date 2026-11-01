@@ -66,3 +66,13 @@ test("Dogmode Spam contains 200 source lines and formats a randomized name on a 
   const cleanFirstLine = DOGMODE_BANATS[0].replace(/\s+😂\s+-ope\s*$/i, "").replace(/\s+-ope\s*$/i, "").trim();
   assert.equal(buildSpamMessage(settings, random), cleanFirstLine + " 😭\n\n-jam");
 });
+
+
+test("Custom Text is preserved exactly and validated", () => {
+  const message = "moka ka aso @jah\\n-ope  "; 
+  const settings = normalize({ content_mode: "custom", custom_message: message });
+  assert.equal(settings.content_mode, "custom");
+  assert.equal(buildSpamMessage(settings), message);
+  assert.equal(normalize({ content_mode: "custom", custom_message: "" }).custom_message, DEFAULTS.custom_message);
+  assert.equal(normalize({ content_mode: "custom", custom_message: "x".repeat(2001) }).custom_message, DEFAULTS.custom_message);
+});
