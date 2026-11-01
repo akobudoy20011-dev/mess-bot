@@ -32,6 +32,7 @@ test("Burst & Roast settings are bounded and mode/name inputs are normalized", (
     delay_seconds: 1,
     cooldown_seconds: 3600,
     content_mode: "dogmode",
+    custom_message: "moka ka aso",
     emoji: "🔥",
     suffix_names: ["rishan", "jam", "aselm"],
   });
