@@ -10,6 +10,7 @@ test("Burst & Roast defaults preserve the configured pacing", () => {
   assert.equal(settings.delay_seconds, 3);
   assert.equal(settings.cooldown_seconds, 60);
   assert.equal(settings.content_mode, "normal");
+  assert.equal(settings.custom_message, "moka ka aso");
   assert.equal(settings.emoji, "😂");
   assert.deepEqual(settings.suffix_names, ["rishan", "jam", "aselm"]);
   assert.equal(DEFAULTS.messages_per_burst, 5);
@@ -23,6 +24,7 @@ test("Burst & Roast settings are bounded and mode/name inputs are normalized", (
     delay_seconds: 0,
     cooldown_seconds: 99999,
     content_mode: "dogmode",
+    custom_message: "moka ka aso",
     emoji: "🔥",
     suffix_names: ["-rishan", "jam", "jam", "aselm", "\nignore"],
   }), {
@@ -48,6 +50,7 @@ test("invalid Burst & Roast settings fall back to defaults", () => {
     delay_seconds: 3,
     cooldown_seconds: 60,
     content_mode: "normal",
+    custom_message: "moka ka aso",
     emoji: "😂",
     suffix_names: ["rishan", "jam", "aselm"],
   });
