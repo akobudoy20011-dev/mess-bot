@@ -136,7 +136,7 @@ function createDashboardAccess({ query, now = Date.now, sessionTtlMs = DEFAULT_S
     const email = "eclipse-owner-" + credentials.lookupHash.slice(0, 32) + "@local.invalid";
     const passwordHash = await hashPassword(createOpaqueToken());
     const result = await query(
-      "INSERT INTO eclipse_dashboard_accounts (email, password_hash, passkey_lookup_hash, passkey_hash, secret_code_hash, role, status) SELECT $1, $2, $3, $4, NULL, 'owner', 'active' WHERE NOT EXISTS (SELECT 1 FROM eclipse_dashboard_accounts) RETURNING id, email, role, status",
+      "INSERT INTO eclipse_dashboard_accounts (email, password_hash, passkey_lookup_hash, passkey_hash, secret_code_hash, role, status) SELECT $1, $2, $3, $4, NULL, 'owner', 'active' WHERE NOT EXISTS (SELECT 1 FROM eclipse_dashboard_accounts WHERE role = 'owner') RETURNING id, email, role, status",
       [email, passwordHash, credentials.lookupHash, credentials.passkeyHash]
     );
     if (!result.rows?.[0]) {
@@ -148,7 +148,16 @@ function createDashboardAccess({ query, now = Date.now, sessionTtlMs = DEFAULT_S
   }
 
   async function setupOwnerCredentials({ passkey } = {}) {
-    return bootstrapOwner({ passkey });
+    const credentials = await createCredentials(passkey);
+    const existing = await query("SELECT id FROM eclipse_dashboard_accounts WHERE role = 'owner' LIMIT 1");
+    if (!existing.rows?.[0]) return bootstrapOwner({ passkey });
+    const email = "eclipse-owner-" + credentials.lookupHash.slice(0, 32) + "@local.invalid";
+    const passwordHash = await hashPassword(createOpaqueToken());
+    const updated = await query(
+      "UPDATE eclipse_dashboard_accounts SET email = $2, password_hash = $3, passkey_lookup_hash = $4, passkey_hash = $5, secret_code_hash = NULL, status = 'active', updated_at = NOW() WHERE id = $1 RETURNING id, email, role, status",
+      [existing.rows[0].id, email, passwordHash, credentials.lookupHash, credentials.passkeyHash]
+    );
+    return updated.rows[0];
   }
 
   async function listAccounts(actor) {
