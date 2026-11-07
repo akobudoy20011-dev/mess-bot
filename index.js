@@ -3697,7 +3697,10 @@ function dashboardCors(req, res, next) {
   return dashboardSecurity.cors(req, res, next);
 }
 
+let dashboardSessionAuthorizer = null;
+
 function requireDashboardAccess(req, res, next) {
+  if (dashboardSessionAuthorizer) return dashboardSessionAuthorizer(req, res, next);
   return dashboardSecurity.requireAccess(req, res, next);
 }
 
@@ -3711,8 +3714,11 @@ if (/^(1|true|yes|on)$/i.test(process.env.ECLIPSE_DASHBOARD_ACCESS_ENABLED || ""
   const dashboardAccessRoutes = createDashboardAccessRoutes({
     app,
     db,
-    legacyAuth: requireDashboardAccess,
+    legacyAuth: dashboardSecurity.requireAccess.bind(dashboardSecurity),
   });
+  // Session-authenticated friends use the centralized role policy. Requests
+  // without a friend session continue through the legacy shared-key gate.
+  dashboardSessionAuthorizer = dashboardAccessRoutes.authorizeExistingRoute;
   dashboardAccessRoutes.schemaReady.then(() => {
     console.log("[DASHBOARD ACCESS] Account/session schema is ready.");
   }).catch(error => {
