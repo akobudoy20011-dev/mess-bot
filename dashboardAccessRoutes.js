@@ -164,13 +164,14 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
   }
 
   app.post("/api/access/bootstrap", rateLimit, async (req, res) => {
-    const bootstrapCode = String(process.env.ECLIPSE_OWNER_BOOTSTRAP_CODE || "").trim();
-    if (bootstrapCode.length < 16) return res.status(503).json({ ok: false, error: "Owner setup is not enabled. Configure a 16+ character ECLIPSE_OWNER_BOOTSTRAP_CODE temporarily in the backend service." });
-    if (!safeEqual(req.body?.secretCode, bootstrapCode)) {
-      return res.status(401).json({ ok: false, error: "The Secret Code does not match the temporary owner setup code." });
+    const dashboardKey = String(process.env.ECLIPSE_DASHBOARD_API_KEY || "").trim();
+    const providedKey = req.headers?.["x-eclipse-dashboard-key"];
+    if (!dashboardKey) return res.status(503).json({ ok: false, error: "Owner setup is unavailable because the Dashboard API Key is not configured on the backend." });
+    if (!safeEqual(providedKey, dashboardKey)) {
+      return res.status(401).json({ ok: false, error: "The Dashboard API Key is incorrect." });
     }
     try {
-      const owner = await access.setupOwnerCredentials({ passkey: req.body?.passkey, secretCode: req.body?.secretCode });
+      const owner = await access.bootstrapOwner({ passkey: req.body?.passkey });
       res.setHeader("Cache-Control", "no-store");
       return res.status(201).json({ ok: true, account: owner });
     } catch (error) { return sendError(res, error); }
@@ -178,7 +179,7 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
 
   app.post("/api/access/login", rateLimit, async (req, res) => {
     try {
-      const result = await access.login({ passkey: req.body?.passkey, secretCode: req.body?.secretCode });
+      const result = await access.login({ passkey: req.body?.passkey });
       const csrfToken = crypto.randomBytes(32).toString("base64url");
       setSessionCookies(res, result.token, csrfToken, result.expiresAt);
       res.setHeader("Cache-Control", "no-store");
