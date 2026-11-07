@@ -84,6 +84,8 @@ function createDashboardAccess({ query, now = Date.now, sessionTtlMs = DEFAULT_S
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      CREATE UNIQUE INDEX IF NOT EXISTS eclipse_dashboard_single_owner_idx
+        ON eclipse_dashboard_accounts ((role)) WHERE role = 'owner';
       CREATE INDEX IF NOT EXISTS eclipse_dashboard_sessions_account_idx
         ON eclipse_dashboard_sessions(account_id, expires_at);
       CREATE TABLE IF NOT EXISTS eclipse_dashboard_access_audit (
