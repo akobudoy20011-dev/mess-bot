@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parseCookies, safeEqual } = require("../dashboardAccessRoutes");
+const { parseCookies, safeEqual, createDashboardAccessRoutes } = require("../dashboardAccessRoutes");
 const { createDashboardAccess } = require("../dashboardAccess");
 
 test("cookie parser handles encoded values and malformed cookies safely", () => {
@@ -53,4 +53,89 @@ test("only owners can list or update friend accounts; owner role cannot be assig
   const changed = await access.updateAccount({ id: 1, role: "owner", status: "active" }, 2, { status: "disabled" });
   assert.equal(changed.status, "active");
   assert.match(calls[0].sql, /UPDATE eclipse_dashboard_accounts/);
+});
+
+
+function fakeResponse() {
+  return {
+    statusCode: 200,
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; },
+  };
+}
+
+function fakeApp() {
+  return { use() {}, post() {}, get() {}, patch() {} };
+}
+
+test("friend route policy allows Viewer reads but denies mutations", async () => {
+  const previousOrigin = process.env.ECLIPSE_DASHBOARD_ORIGIN;
+  process.env.ECLIPSE_DASHBOARD_ORIGIN = "https://dashboard.example";
+  try {
+    const db = {
+      query: async sql => {
+        if (/SELECT a\.id, a\.email, a\.role, a\.status, s\.id AS session_id/.test(sql)) {
+          return { rows: [{ id: 7, email: "viewer@example.com", role: "viewer", status: "active", session_id: 9 }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 1 };
+      },
+    };
+    const routes = createDashboardAccessRoutes({ app: fakeApp(), db, legacyAuth: (_req, res) => res.status(401).json({ ok: false }) });
+    const req = { method: "GET", path: "/api/dashboard/status", headers: { cookie: "eclipse_dashboard_session=" + "a".repeat(43) } };
+    const res = fakeResponse();
+    let continued = false;
+    await routes.authorizeExistingRoute(req, res, () => { continued = true; });
+    assert.equal(continued, true);
+    assert.equal(req.dashboardAccount.role, "viewer");
+
+    const mutationReq = { method: "POST", path: "/api/dashboard/bot/stop", headers: { cookie: "eclipse_dashboard_session=" + "a".repeat(43) } };
+    const mutationRes = fakeResponse();
+    let mutationContinued = false;
+    await routes.authorizeExistingRoute(mutationReq, mutationRes, () => { mutationContinued = true; });
+    assert.equal(mutationContinued, false);
+    assert.equal(mutationRes.statusCode, 403);
+  } finally {
+    if (previousOrigin === undefined) delete process.env.ECLIPSE_DASHBOARD_ORIGIN;
+    else process.env.ECLIPSE_DASHBOARD_ORIGIN = previousOrigin;
+  }
+});
+
+test("Operator mutations require an allowed Origin and matching CSRF token", async () => {
+  const previousOrigin = process.env.ECLIPSE_DASHBOARD_ORIGIN;
+  process.env.ECLIPSE_DASHBOARD_ORIGIN = "https://dashboard.example";
+  try {
+    const db = {
+      query: async sql => {
+        if (/SELECT a\.id, a\.email, a\.role, a\.status, s\.id AS session_id/.test(sql)) {
+          return { rows: [{ id: 8, email: "operator@example.com", role: "operator", status: "active", session_id: 10 }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 1 };
+      },
+    };
+    const routes = createDashboardAccessRoutes({ app: fakeApp(), db, legacyAuth: (_req, res) => res.status(401).json({ ok: false }) });
+    const token = "c".repeat(43);
+    const req = {
+      method: "POST",
+      path: "/api/dashboard/bot/stop",
+      headers: {
+        origin: "https://dashboard.example",
+        cookie: "eclipse_dashboard_session=" + "b".repeat(43) + "; eclipse_dashboard_csrf=" + token,
+        "x-eclipse-csrf-token": token,
+      },
+    };
+    const res = fakeResponse();
+    let continued = false;
+    await routes.authorizeExistingRoute(req, res, () => { continued = true; });
+    assert.equal(continued, true);
+
+    const badOriginReq = { ...req, headers: { ...req.headers, origin: "https://evil.example" } };
+    const badOriginRes = fakeResponse();
+    await routes.authorizeExistingRoute(badOriginReq, badOriginRes, () => {});
+    assert.equal(badOriginRes.statusCode, 403);
+  } finally {
+    if (previousOrigin === undefined) delete process.env.ECLIPSE_DASHBOARD_ORIGIN;
+    else process.env.ECLIPSE_DASHBOARD_ORIGIN = previousOrigin;
+  }
 });
