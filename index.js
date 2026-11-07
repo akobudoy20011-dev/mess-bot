@@ -3713,7 +3713,7 @@ if (/^(1|true|yes|on)$/i.test(process.env.ECLIPSE_DASHBOARD_ACCESS_ENABLED || ""
     db,
     legacyAuth: requireDashboardAccess,
   });
-  dashboardAccessRoutes.access.ensureSchema().then(() => {
+  dashboardAccessRoutes.schemaReady.then(() => {
     console.log("[DASHBOARD ACCESS] Account/session schema is ready.");
   }).catch(error => {
     console.error("[DASHBOARD ACCESS] Schema initialization failed:", String(error?.code || error?.name || "ACCESS_SCHEMA_FAILED"));
