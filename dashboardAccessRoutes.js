@@ -87,6 +87,10 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
 
   function requireCsrf(req, res, next) {
     if (!isAllowedOrigin(req)) return res.status(403).json({ ok: false, error: "Request origin is not allowed." });
+    // A validated Bearer session is sent explicitly by same-origin dashboard
+    // JavaScript, so it cannot be attached by a cross-site HTML form.
+    const authorization = String(req.headers?.authorization || "");
+    if (/^Bearer\\s+.+$/i.test(authorization) && req.dashboardAccount) return next();
     const cookies = parseCookies(req.headers?.cookie);
     const cookieToken = cookies[CSRF_COOKIE];
     const headerToken = req.headers?.["x-eclipse-csrf-token"];
