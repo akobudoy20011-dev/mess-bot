@@ -81,6 +81,7 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
   }
 
   function requireCsrf(req, res, next) {
+    if (!isAllowedOrigin(req)) return res.status(403).json({ ok: false, error: "Request origin is not allowed." });
     const cookies = parseCookies(req.headers?.cookie);
     const cookieToken = cookies[CSRF_COOKIE];
     const headerToken = req.headers?.["x-eclipse-csrf-token"];
@@ -124,7 +125,10 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
       req.dashboardAccount = account;
       const method = String(req.method || "GET").toUpperCase();
       const path = String(req.path || req.originalUrl || "").split("?")[0];
-      if (account.role === "owner") return next();
+      if (account.role === "owner") {
+        if (["GET", "HEAD", "OPTIONS"].includes(method)) return next();
+        return requireCsrf(req, res, next);
+      }
 
       const isSafeRead = method === "GET" &&
         !/(?:\/debug|\/deployment|\/location|\/user(?:\/|$)|\/temporary-admin|\/moderation|\/database-ai|\/ai-center)/i.test(path) &&
@@ -137,7 +141,6 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
       const isOperatorMutation = account.role === "operator" &&
         operatorMutationPatterns.some(([allowedMethod, pattern]) => method === allowedMethod && pattern.test(path));
       if (!isOperatorMutation) return res.status(403).json({ ok: false, error: "Your dashboard role cannot perform this action." });
-      if (!isAllowedOrigin(req)) return res.status(403).json({ ok: false, error: "Request origin is not allowed." });
       return requireCsrf(req, res, next);
     } catch {
       return res.status(503).json({ ok: false, error: "Dashboard access service is unavailable." });
