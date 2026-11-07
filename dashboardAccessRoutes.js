@@ -31,6 +31,28 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
   if (!app || !db || typeof db.query !== "function") throw new TypeError("Express app and database are required.");
   const { createDashboardAccess } = require("./dashboardAccess");
   const access = createDashboardAccess({ query: db.query, sessionTtlMs });
+  const schemaReady = access.ensureSchema();
+  const attempts = new Map();
+
+  function rateLimit(req, res, next) {
+    const now = Date.now();
+    const ip = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
+    for (const [key, item] of attempts) if (now - item.startedAt > 15 * 60 * 1000) attempts.delete(key);
+    const item = attempts.get(ip) || { startedAt: now, count: 0 };
+    if (item.count >= 10) {
+      res.setHeader("Retry-After", String(Math.max(1, Math.ceil((15 * 60 * 1000 - (now - item.startedAt)) / 1000))));
+      return res.status(429).json({ ok: false, error: "Too many access attempts. Try again later." });
+    }
+    item.count += 1;
+    attempts.set(ip, item);
+    if (attempts.size > 5000) attempts.delete(attempts.keys().next().value);
+    return next();
+  }
+
+  app.use("/api/access", async (_req, res, next) => {
+    try { await schemaReady; return next(); }
+    catch { return res.status(503).json({ ok: false, error: "Dashboard access service is unavailable." }); }
+  });
 
   function sendError(res, error, fallback = "Dashboard access request failed.") {
     const code = error?.code;
@@ -83,14 +105,14 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
     ]);
   }
 
-  app.post("/api/access/bootstrap", legacyAuth, async (req, res) => {
+  app.post("/api/access/bootstrap", rateLimit, legacyAuth, async (req, res) => {
     try {
       const owner = await access.bootstrapOwner({ email: req.body?.email, password: req.body?.password });
       return res.status(201).json({ ok: true, account: owner });
     } catch (error) { return sendError(res, error); }
   });
 
-  app.post("/api/access/login", async (req, res) => {
+  app.post("/api/access/login", rateLimit, async (req, res) => {
     try {
       const result = await access.login({ email: req.body?.email, password: req.body?.password });
       const csrfToken = crypto.randomBytes(32).toString("base64url");
@@ -100,7 +122,7 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
     } catch (error) { return sendError(res, error); }
   });
 
-  app.post("/api/access/invitations/redeem", async (req, res) => {
+  app.post("/api/access/invitations/redeem", rateLimit, async (req, res) => {
     try {
       const account = await access.redeemInvitation({ token: req.body?.token, email: req.body?.email, password: req.body?.password });
       res.setHeader("Cache-Control", "no-store");
@@ -152,7 +174,7 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
     } catch (error) { return sendError(res, error); }
   });
 
-  return { access, requireSession, requireCsrf };
+  return { access, requireSession, requireCsrf, schemaReady };
 }
 
 module.exports = { createDashboardAccessRoutes, parseCookies, safeEqual };
