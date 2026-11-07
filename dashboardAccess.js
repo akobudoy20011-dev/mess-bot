@@ -107,6 +107,39 @@ function createDashboardAccess({ query, now = Date.now, sessionTtlMs = DEFAULT_S
     }
   }
 
+  async function bootstrapOwner({ email, password } = {}) {
+    const normalizedEmail = normalizeEmail(email);
+    const passwordHash = await hashPassword(password);
+    const result = await query(
+      "INSERT INTO eclipse_dashboard_accounts (email, password_hash, role, status) SELECT $1, $2, 'owner', 'active' WHERE NOT EXISTS (SELECT 1 FROM eclipse_dashboard_accounts) RETURNING id, email, role, status",
+      [normalizedEmail, passwordHash]
+    );
+    if (!result.rows?.[0]) {
+      const error = new Error("Owner account has already been initialized.");
+      error.code = "OWNER_ALREADY_INITIALIZED";
+      throw error;
+    }
+    return result.rows[0];
+  }
+
+  async function listAccounts(actor) {
+    requireOwner(actor);
+    const result = await query("SELECT id, email, role, status, created_at, updated_at FROM eclipse_dashboard_accounts ORDER BY created_at ASC");
+    return result.rows || [];
+  }
+
+  async function updateAccount(actor, accountId, { role, status } = {}) {
+    requireOwner(actor);
+    const id = Number(accountId);
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error("A valid account ID is required.");
+    if (role !== undefined && !["operator", "viewer"].includes(role)) throw new Error("Role must be operator or viewer; owner cannot be assigned here.");
+    if (status !== undefined && !["active", "disabled"].includes(status)) throw new Error("Status must be active or disabled.");
+    if (role === undefined && status === undefined) throw new Error("No account changes were provided.");
+    const result = await query("UPDATE eclipse_dashboard_accounts SET role = COALESCE($2, role), status = COALESCE($3, status), updated_at = NOW() WHERE id = $1 AND role <> 'owner' RETURNING id, email, role, status, created_at, updated_at", [id, role ?? null, status ?? null]);
+    if (!result.rows?.[0]) throw new Error("Account not found or owner account cannot be modified here.");
+    if (status === "disabled") await revokeAllSessions(id);
+    return result.rows[0];
+  }
   async function createInvitation({ actor, role = "viewer", ttlMs = 24 * 60 * 60 * 1000 } = {}) {
     requireOwner(actor);
     if (!["operator", "viewer"].includes(role)) throw new Error("Invitation role must be operator or viewer.");
@@ -204,7 +237,7 @@ function createDashboardAccess({ query, now = Date.now, sessionTtlMs = DEFAULT_S
     return Number(result.rowCount || 0);
   }
 
-  return { ensureSchema, createInvitation, redeemInvitation, login, authenticate, revokeSession, revokeAllSessions };
+  return { ensureSchema, bootstrapOwner, listAccounts, updateAccount, createInvitation, redeemInvitation, login, authenticate, revokeSession, revokeAllSessions };
 }
 
 module.exports = {
