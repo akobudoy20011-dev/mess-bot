@@ -75,6 +75,7 @@ function createDashboardAccess({ query, now = Date.now, sessionTtlMs = DEFAULT_S
         redeemed_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE eclipse_dashboard_invitations ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
       CREATE TABLE IF NOT EXISTS eclipse_dashboard_sessions (
         id BIGSERIAL PRIMARY KEY,
         session_hash TEXT NOT NULL UNIQUE,
@@ -155,6 +156,40 @@ function createDashboardAccess({ query, now = Date.now, sessionTtlMs = DEFAULT_S
     return { token, role, expiresAt: expiresAt.toISOString() };
   }
 
+  async function listInvitations(actor) {
+    requireOwner(actor);
+    const result = await query(`
+      SELECT id, role, created_by, expires_at, redeemed_at, revoked_at, created_at,
+        CASE
+          WHEN redeemed_at IS NOT NULL THEN 'redeemed'
+          WHEN revoked_at IS NOT NULL THEN 'revoked'
+          WHEN expires_at <= to_timestamp($1 / 1000.0) THEN 'expired'
+          ELSE 'pending'
+        END AS status
+      FROM eclipse_dashboard_invitations
+      ORDER BY created_at DESC
+    `, [now()]);
+    return result.rows || [];
+  }
+
+  async function revokeInvitation(actor, invitationId) {
+    requireOwner(actor);
+    const id = Number(invitationId);
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error("A valid invitation ID is required.");
+    const result = await query(`
+      UPDATE eclipse_dashboard_invitations
+      SET revoked_at = to_timestamp($2 / 1000.0)
+      WHERE id = $1 AND redeemed_at IS NULL AND revoked_at IS NULL
+      RETURNING id, role, expires_at, redeemed_at, revoked_at, created_at
+    `, [id, now()]);
+    if (!result.rows?.[0]) {
+      const error = new Error("Invitation not found or it has already been redeemed or revoked.");
+      error.code = "INVITATION_NOT_FOUND";
+      throw error;
+    }
+    return { ...result.rows[0], status: "revoked" };
+  }
+
   async function redeemInvitation({ token, email, password } = {}) {
     const rawToken = String(token || "").trim();
     if (rawToken.length < 40 || rawToken.length > 100) throw new Error("Invitation is invalid or expired.");
@@ -164,7 +199,7 @@ function createDashboardAccess({ query, now = Date.now, sessionTtlMs = DEFAULT_S
       WITH redeemed AS (
         UPDATE eclipse_dashboard_invitations
         SET redeemed_at = to_timestamp($4 / 1000.0)
-        WHERE token_hash = $1 AND redeemed_at IS NULL AND expires_at > to_timestamp($4 / 1000.0)
+        WHERE token_hash = $1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > to_timestamp($4 / 1000.0)
         RETURNING role
       )
       INSERT INTO eclipse_dashboard_accounts (email, password_hash, role)
@@ -239,7 +274,7 @@ function createDashboardAccess({ query, now = Date.now, sessionTtlMs = DEFAULT_S
     return Number(result.rowCount || 0);
   }
 
-  return { ensureSchema, bootstrapOwner, listAccounts, updateAccount, createInvitation, redeemInvitation, login, authenticate, revokeSession, revokeAllSessions };
+  return { ensureSchema, bootstrapOwner, listAccounts, updateAccount, createInvitation, listInvitations, revokeInvitation, redeemInvitation, login, authenticate, revokeSession, revokeAllSessions };
 }
 
 module.exports = {
