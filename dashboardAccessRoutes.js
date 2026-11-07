@@ -1,0 +1,158 @@
+"use strict";
+
+const crypto = require("node:crypto");
+
+const SESSION_COOKIE = "eclipse_dashboard_session";
+const CSRF_COOKIE = "eclipse_dashboard_csrf";
+
+function parseCookies(header = "") {
+  const result = Object.create(null);
+  for (const part of String(header).split(";")) {
+    const index = part.indexOf("=");
+    if (index <= 0) continue;
+    const key = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    try { result[key] = decodeURIComponent(value); } catch { /* ignore malformed cookie */ }
+  }
+  return result;
+}
+
+function safeEqual(left, right) {
+  const a = Buffer.from(String(left || ""), "utf8");
+  const b = Buffer.from(String(right || ""), "utf8");
+  return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+}
+
+function cookieOptions(maxAge) {
+  return ["Path=/", "HttpOnly", "Secure", "SameSite=None", "Max-Age=" + maxAge];
+}
+
+function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 24 * 60 * 60 * 1000 } = {}) {
+  if (!app || !db || typeof db.query !== "function") throw new TypeError("Express app and database are required.");
+  const { createDashboardAccess } = require("./dashboardAccess");
+  const access = createDashboardAccess({ query: db.query, sessionTtlMs });
+
+  function sendError(res, error, fallback = "Dashboard access request failed.") {
+    const code = error?.code;
+    if (code === "AUTH_INVALID" || code === "INVITATION_INVALID") return res.status(401).json({ ok: false, error: error.message });
+    if (code === "OWNER_REQUIRED") return res.status(403).json({ ok: false, error: error.message });
+    if (code === "OWNER_ALREADY_INITIALIZED") return res.status(409).json({ ok: false, error: error.message });
+    return res.status(400).json({ ok: false, error: error?.message || fallback });
+  }
+
+  function readSession(req) {
+    return parseCookies(req.headers?.cookie)[SESSION_COOKIE] || "";
+  }
+
+  async function requireSession(req, res, next) {
+    try {
+      const account = await access.authenticate(readSession(req));
+      if (!account) return res.status(401).json({ ok: false, error: "Dashboard login required." });
+      req.dashboardAccount = account;
+      return next();
+    } catch {
+      return res.status(503).json({ ok: false, error: "Dashboard access service is unavailable." });
+    }
+  }
+
+  function requireCsrf(req, res, next) {
+    const cookies = parseCookies(req.headers?.cookie);
+    const cookieToken = cookies[CSRF_COOKIE];
+    const headerToken = req.headers?.["x-eclipse-csrf-token"];
+    if (!safeEqual(cookieToken, headerToken)) return res.status(403).json({ ok: false, error: "CSRF validation failed." });
+    return next();
+  }
+
+  function requireOwner(req, res, next) {
+    if (req.dashboardAccount?.role !== "owner") return res.status(403).json({ ok: false, error: "Owner access is required." });
+    return next();
+  }
+
+  function setSessionCookies(res, token, csrfToken, expiresAt) {
+    const maxAge = Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
+    res.setHeader("Set-Cookie", [
+      SESSION_COOKIE + "=" + encodeURIComponent(token) + "; " + cookieOptions(maxAge).join("; "),
+      CSRF_COOKIE + "=" + encodeURIComponent(csrfToken) + "; " + cookieOptions(maxAge).filter(part => part !== "HttpOnly").join("; "),
+    ]);
+  }
+
+  function clearSessionCookies(res) {
+    res.setHeader("Set-Cookie", [
+      SESSION_COOKIE + "=; " + cookieOptions(0).join("; "),
+      CSRF_COOKIE + "=; " + cookieOptions(0).filter(part => part !== "HttpOnly").join("; "),
+    ]);
+  }
+
+  app.post("/api/access/bootstrap", legacyAuth, async (req, res) => {
+    try {
+      const owner = await access.bootstrapOwner({ email: req.body?.email, password: req.body?.password });
+      return res.status(201).json({ ok: true, account: owner });
+    } catch (error) { return sendError(res, error); }
+  });
+
+  app.post("/api/access/login", async (req, res) => {
+    try {
+      const result = await access.login({ email: req.body?.email, password: req.body?.password });
+      const csrfToken = crypto.randomBytes(32).toString("base64url");
+      setSessionCookies(res, result.token, csrfToken, result.expiresAt);
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ ok: true, account: result.account, expiresAt: result.expiresAt, csrfToken });
+    } catch (error) { return sendError(res, error); }
+  });
+
+  app.post("/api/access/invitations/redeem", async (req, res) => {
+    try {
+      const account = await access.redeemInvitation({ token: req.body?.token, email: req.body?.email, password: req.body?.password });
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(201).json({ ok: true, account });
+    } catch (error) { return sendError(res, error); }
+  });
+
+  app.get("/api/access/me", requireSession, (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({ ok: true, account: req.dashboardAccount });
+  });
+
+  app.post("/api/access/logout", requireSession, requireCsrf, async (req, res) => {
+    try {
+      await access.revokeSession(readSession(req));
+      clearSessionCookies(res);
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ ok: true });
+    } catch (error) { return sendError(res, error); }
+  });
+
+  app.post("/api/access/invitations", requireSession, requireCsrf, requireOwner, async (req, res) => {
+    try {
+      const invitation = await access.createInvitation({
+        actor: req.dashboardAccount,
+        role: req.body?.role,
+        ttlMs: req.body?.ttlMs,
+      });
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(201).json({ ok: true, invitation });
+    } catch (error) { return sendError(res, error); }
+  });
+
+  app.get("/api/access/accounts", requireSession, requireOwner, async (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ ok: true, accounts: await access.listAccounts(req.dashboardAccount) });
+    } catch (error) { return sendError(res, error); }
+  });
+
+  app.patch("/api/access/accounts/:id", requireSession, requireCsrf, requireOwner, async (req, res) => {
+    try {
+      const account = await access.updateAccount(req.dashboardAccount, req.params.id, {
+        role: req.body?.role,
+        status: req.body?.status,
+      });
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ ok: true, account });
+    } catch (error) { return sendError(res, error); }
+  });
+
+  return { access, requireSession, requireCsrf };
+}
+
+module.exports = { createDashboardAccessRoutes, parseCookies, safeEqual };
