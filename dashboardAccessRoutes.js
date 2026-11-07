@@ -59,6 +59,7 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
     if (code === "AUTH_INVALID" || code === "INVITATION_INVALID") return res.status(401).json({ ok: false, error: error.message });
     if (code === "OWNER_REQUIRED") return res.status(403).json({ ok: false, error: error.message });
     if (code === "OWNER_ALREADY_INITIALIZED") return res.status(409).json({ ok: false, error: error.message });
+    if (code === "INVITATION_NOT_FOUND") return res.status(404).json({ ok: false, error: error.message });
     if (typeof code === "string" && /^(?:23|42|08)/.test(code)) {
       return res.status(500).json({ ok: false, error: fallback });
     }
@@ -211,6 +212,21 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
       });
       res.setHeader("Cache-Control", "no-store");
       return res.status(201).json({ ok: true, invitation });
+    } catch (error) { return sendError(res, error); }
+  });
+
+  app.get("/api/access/invitations", requireSession, requireOwner, async (req, res) => {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ ok: true, invitations: await access.listInvitations(req.dashboardAccount) });
+    } catch (error) { return sendError(res, error); }
+  });
+
+  app.delete("/api/access/invitations/:id", requireSession, requireCsrf, requireOwner, async (req, res) => {
+    try {
+      const invitation = await access.revokeInvitation(req.dashboardAccount, req.params.id);
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ ok: true, invitation });
     } catch (error) { return sendError(res, error); }
   });
 
