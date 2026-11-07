@@ -34,10 +34,10 @@ test("owner bootstrap creates the first owner with a hashed Passkey only", async
   assert.equal(owner.secretCode, undefined);
   assert.equal(calls.length, 1);
   assert.match(calls[0].sql, /WHERE NOT EXISTS/);
-  assert.match(calls[0].sql, /secret_code_hash, role, status\\) SELECT \\$1, \\$2, \\$3, \\$4, NULL/);
+  assert.match(calls[0].sql, /secret_code_hash, role, status\) SELECT \$1, \$2, \$3, \$4, NULL/);
   assert.equal(calls[0].params.length, 4);
-  assert.match(calls[0].params[1], /^scrypt\\$16384\\$8\\$1\\$/);
-  assert.match(calls[0].params[3], /^scrypt\\$16384\\$8\\$1\\$/);
+  assert.match(calls[0].params[1], /^scrypt\$16384\$8\$1\$/);
+  assert.match(calls[0].params[3], /^scrypt\$16384\$8\$1\$/);
 });
 
 test("owner setup resets the existing owner's Passkey and clears legacy Secret Code data", async () => {
