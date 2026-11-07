@@ -126,7 +126,7 @@ function createDashboardAccess({ query, now = Date.now, sessionTtlMs = DEFAULT_S
 
   function normalizeSecretCode(value) {
     const secretCode = String(value || "").trim();
-    if (secretCode.length < 12 || secretCode.length > 256) throw new Error("Secret Code must be 12 to 256 characters.");
+    if (secretCode.length < 16 || secretCode.length > 256) throw new Error("Secret Code must be 16 to 256 characters.");
     return secretCode;
   }
 
