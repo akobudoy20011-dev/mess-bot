@@ -59,6 +59,9 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
     if (code === "AUTH_INVALID" || code === "INVITATION_INVALID") return res.status(401).json({ ok: false, error: error.message });
     if (code === "OWNER_REQUIRED") return res.status(403).json({ ok: false, error: error.message });
     if (code === "OWNER_ALREADY_INITIALIZED") return res.status(409).json({ ok: false, error: error.message });
+    if (typeof code === "string" && /^(?:23|42|08)/.test(code)) {
+      return res.status(500).json({ ok: false, error: fallback });
+    }
     return res.status(400).json({ ok: false, error: error?.message || fallback });
   }
 
@@ -159,6 +162,7 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
   app.post("/api/access/bootstrap", rateLimit, legacyAuth, async (req, res) => {
     try {
       const owner = await access.bootstrapOwner({ email: req.body?.email, password: req.body?.password });
+      res.setHeader("Cache-Control", "no-store");
       return res.status(201).json({ ok: true, account: owner });
     } catch (error) { return sendError(res, error); }
   });
