@@ -90,6 +90,57 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
     return next();
   }
 
+  const safeReadPatterns = [
+    /^\/api\/dashboard\/(?:status|snapshot|health|delivery-analytics|events(?:\/stream)?|analytics|groups(?:\/[^/]+\/members)?|jaiden-target-countdown\/settings|setnn\/(?:status|completion-message)|removenn\/status|preferences\/(?:reaction|appearance))$/,
+  ];
+  const operatorMutationPatterns = [
+    ["POST", /^\/api\/dashboard\/bot\/(?:start|stop)$/],
+    ["POST", /^\/api\/dashboard\/music\/(?:pause|resume)$/],
+    ["POST", /^\/api\/dashboard\/setnn\/(?:start|stop)$/],
+    ["POST", /^\/api\/dashboard\/removenn\/start$/],
+    ["PUT", /^\/api\/dashboard\/groups\/[^/]+\/(?:settings|target)$/],
+    ["DELETE", /^\/api\/dashboard\/groups\/[^/]+\/target$/],
+    ["PUT", /^\/api\/dashboard\/jaiden-target-countdown\/settings$/],
+    ["PUT", /^\/api\/dashboard\/setnn\/completion-message$/],
+  ];
+
+  function isAllowedOrigin(req) {
+    const origin = String(req.headers?.origin || "").trim();
+    if (!origin) return false;
+    const allowed = String(process.env.ECLIPSE_DASHBOARD_ORIGIN || "")
+      .split(",").map(value => value.trim()).filter(Boolean);
+    return allowed.includes(origin);
+  }
+
+  async function authorizeExistingRoute(req, res, next) {
+    const token = readSession(req);
+    if (!token) return legacyAuth ? legacyAuth(req, res, next) : res.status(401).json({ ok: false, error: "Dashboard login required." });
+    try {
+      const account = await access.authenticate(token);
+      if (!account) return res.status(401).json({ ok: false, error: "Dashboard login required." });
+      req.dashboardAccount = account;
+      const method = String(req.method || "GET").toUpperCase();
+      const path = String(req.path || req.originalUrl || "").split("?")[0];
+      if (account.role === "owner") return next();
+
+      const isSafeRead = method === "GET" &&
+        !/(?:\/debug|\/deployment|\/location|\/user(?:\/|$)|\/temporary-admin|\/moderation|\/database-ai|\/ai-center)/i.test(path) &&
+        safeReadPatterns.some(pattern => pattern.test(path));
+      if (isSafeRead) {
+        res.setHeader("Cache-Control", "no-store");
+        return next();
+      }
+
+      const isOperatorMutation = account.role === "operator" &&
+        operatorMutationPatterns.some(([allowedMethod, pattern]) => method === allowedMethod && pattern.test(path));
+      if (!isOperatorMutation) return res.status(403).json({ ok: false, error: "Your dashboard role cannot perform this action." });
+      if (!isAllowedOrigin(req)) return res.status(403).json({ ok: false, error: "Request origin is not allowed." });
+      return requireCsrf(req, res, next);
+    } catch {
+      return res.status(503).json({ ok: false, error: "Dashboard access service is unavailable." });
+    }
+  }
+
   function setSessionCookies(res, token, csrfToken, expiresAt) {
     const maxAge = Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
     res.setHeader("Set-Cookie", [
@@ -174,7 +225,7 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
     } catch (error) { return sendError(res, error); }
   });
 
-  return { access, requireSession, requireCsrf, schemaReady };
+  return { access, requireSession, requireCsrf, authorizeExistingRoute, schemaReady };
 }
 
 module.exports = { createDashboardAccessRoutes, parseCookies, safeEqual };
