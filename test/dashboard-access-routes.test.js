@@ -67,7 +67,7 @@ function fakeResponse() {
 }
 
 function fakeApp() {
-  return { use() {}, post() {}, get() {}, patch() {} };
+  return { use() {}, post() {}, get() {}, patch() {}, delete() {} };
 }
 
 test("friend route policy allows Viewer reads but denies mutations", async () => {
@@ -138,4 +138,62 @@ test("Operator mutations require an allowed Origin and matching CSRF token", asy
     if (previousOrigin === undefined) delete process.env.ECLIPSE_DASHBOARD_ORIGIN;
     else process.env.ECLIPSE_DASHBOARD_ORIGIN = previousOrigin;
   }
+});
+
+
+test("only owners can list invitations and invitation listings never expose token hashes", async () => {
+  const calls = [];
+  const access = createDashboardAccess({
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      return { rows: [{ id: 4, role: "viewer", status: "pending", expires_at: "2026-11-08T12:00:00Z" }], rowCount: 1 };
+    },
+    now: () => Date.parse("2026-11-07T12:00:00Z"),
+  });
+  await assert.rejects(
+    () => access.listInvitations({ id: 2, role: "operator", status: "active" }),
+    error => error.code === "OWNER_REQUIRED"
+  );
+  const invitations = await access.listInvitations({ id: 1, role: "owner", status: "active" });
+  assert.equal(invitations[0].status, "pending");
+  assert.doesNotMatch(calls[0].sql, /token_hash/i);
+  assert.equal(calls[0].params[0], Date.parse("2026-11-07T12:00:00Z"));
+});
+
+test("invitation revocation is owner-only and only revokes unused invitations", async () => {
+  const calls = [];
+  const access = createDashboardAccess({
+    query: async (sql, params) => {
+      calls.push({ sql, params });
+      return { rows: [{ id: 5, role: "operator", revoked_at: "2026-11-07T12:00:00Z" }], rowCount: 1 };
+    },
+    now: () => Date.parse("2026-11-07T12:00:00Z"),
+  });
+  await assert.rejects(
+    () => access.revokeInvitation({ id: 2, role: "viewer", status: "active" }, 5),
+    error => error.code === "OWNER_REQUIRED"
+  );
+  const revoked = await access.revokeInvitation({ id: 1, role: "owner", status: "active" }, "5");
+  assert.equal(revoked.status, "revoked");
+  assert.match(calls[0].sql, /redeemed_at IS NULL AND revoked_at IS NULL/);
+  assert.deepEqual(calls[0].params, [5, Date.parse("2026-11-07T12:00:00Z")]);
+});
+
+test("revoked invitations cannot be redeemed", async () => {
+  let redemptionSql = "";
+  const access = createDashboardAccess({
+    query: async sql => {
+      redemptionSql = sql;
+      return { rows: [], rowCount: 0 };
+    },
+  });
+  await assert.rejects(
+    () => access.redeemInvitation({
+      token: "x".repeat(48),
+      email: "friend@example.com",
+      password: "a sufficiently long passphrase",
+    }),
+    error => error.code === "INVITATION_INVALID"
+  );
+  assert.match(redemptionSql, /revoked_at IS NULL/);
 });
