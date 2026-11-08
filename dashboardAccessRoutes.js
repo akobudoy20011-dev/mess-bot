@@ -122,7 +122,9 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
     const origin = String(req.headers?.origin || "").trim();
     if (!origin) return false;
     const allowed = String(process.env.ECLIPSE_DASHBOARD_ORIGIN || "https://messenger-bot-admin-6wlf.onrender.com")
-      .split(",").map(value => value.trim().replace(/\/$/, "")).filter(Boolean);
+      .split(",").map(value => {
+        try { return new URL(value.trim()).origin; } catch { return ""; }
+      }).filter(Boolean);
     return allowed.includes(origin);
   }
 
