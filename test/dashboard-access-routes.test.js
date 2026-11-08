@@ -209,6 +209,39 @@ test("Operator mutations require an allowed Origin and matching CSRF token", asy
 });
 
 
+test("Bearer mutations still require an allowlisted Origin", async () => {
+  const previousOrigin = process.env.ECLIPSE_DASHBOARD_ORIGIN;
+  process.env.ECLIPSE_DASHBOARD_ORIGIN = "https://dashboard.example/";
+  try {
+    const routes = createDashboardAccessRoutes({
+      app: fakeApp(),
+      db: {
+        query: async sql => {
+          if (/SELECT a\.id, a\.email, a\.role, a\.status, s\.id AS session_id/.test(sql)) {
+            return { rows: [{ id: 12, email: "operator@example.com", role: "operator", status: "active", session_id: 23 }], rowCount: 1 };
+          }
+          return { rows: [], rowCount: 1 };
+        },
+      },
+    });
+    await routes.schemaReady;
+    const headers = { authorization: "Bearer " + "q".repeat(43), origin: "https://dashboard.example" };
+    const allowedReq = { method: "POST", path: "/api/dashboard/bot/stop", headers };
+    const allowedRes = fakeResponse();
+    let continued = false;
+    await routes.authorizeExistingRoute(allowedReq, allowedRes, () => { continued = true; });
+    assert.equal(continued, true);
+
+    const deniedReq = { ...allowedReq, headers: { ...headers, origin: "https://attacker.example" } };
+    const deniedRes = fakeResponse();
+    await routes.authorizeExistingRoute(deniedReq, deniedRes, () => {});
+    assert.equal(deniedRes.statusCode, 403);
+  } finally {
+    if (previousOrigin === undefined) delete process.env.ECLIPSE_DASHBOARD_ORIGIN;
+    else process.env.ECLIPSE_DASHBOARD_ORIGIN = previousOrigin;
+  }
+});
+
 test("only owners can list invitations and invitation listings never expose token hashes", async () => {
   const calls = [];
   const access = createDashboardAccess({
