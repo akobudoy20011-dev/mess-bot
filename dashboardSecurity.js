@@ -9,7 +9,10 @@ function parseOrigins(value) {
   return new Set(String(value || "").split(",").map(origin => {
     const trimmed = origin.trim().replace(/\/$/, "");
     if (!trimmed || trimmed === "*") return "";
-    try { return new URL(trimmed).origin; } catch { return ""; }
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.origin === "null" ? parsed.protocol + "//" + parsed.host : parsed.origin;
+    } catch { return ""; }
   }).filter(Boolean));
 }
 
