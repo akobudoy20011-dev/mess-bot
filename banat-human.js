@@ -20,7 +20,9 @@ const {
 const { typeBeforeSend, startTyping } = require("./typingIndicator");
 
 function readBoundedEnvNumber(name, fallback, min, max) {
-  const parsed = Number(process.env[name]);
+  const raw = process.env[name];
+  if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
+  const parsed = Number(raw);
   const value = Number.isFinite(parsed) ? parsed : fallback;
   return Math.min(max, Math.max(min, value));
 }
