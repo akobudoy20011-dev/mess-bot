@@ -5,11 +5,26 @@ const STOP_RE = /^(?:stop|stop bot|tama na|tigil|ayoko na|wag na|huwag na|leave 
 const MAX_TURNS = 20;
 const IDLE_TIMEOUT_MS = 30 * 60_000;
 const MIN_REPLY_GAP_MS = 8_000;
+const MIN_COGNITIVE_DELAY_MS = 300;
+const MAX_COGNITIVE_DELAY_MS = 1_800;
 const ALLOWED_REACTIONS = new Set(["😂", "😆", "🤣", "😭", "💀", "❤️", "🔥", "👍"]);
+
+function calculateCognitiveDelayMs(text) {
+  const value = String(text || "").trim();
+  const words = value ? value.split(/\\s+/).length : 0;
+  const lines = value ? value.split(/\\n+/).length : 0;
+  const clauses = (value.match(/[,.!?;:]/g) || []).length;
+  const estimated = 220 + Math.min(value.length, 1_200) * 0.75 +
+    Math.min(words, 100) * 5 + Math.min(Math.max(0, lines - 1), 4) * 90 +
+    Math.min(clauses, 12) * 18;
+  return Math.max(MIN_COGNITIVE_DELAY_MS, Math.min(MAX_COGNITIVE_DELAY_MS, Math.round(estimated)));
+}
 
 function createPmBattles({
   getApi, isKnownGroup, resolveMembers, send, getHybridReply, db,
   now = Date.now, random = Math.random, setTimer = setTimeout,
+  delay = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  startTyping = () => false, stopTyping = () => false,
 } = {}) {
   if (typeof getApi !== "function" || typeof isKnownGroup !== "function" ||
       typeof resolveMembers !== "function" || typeof send !== "function" ||
@@ -25,6 +40,8 @@ function createPmBattles({
     listener: "unknown", last_event_at: null, last_sender_id: null,
     last_stage: "waiting", last_error: null, last_error_at: null,
     last_message_id: null, last_reaction_at: null,
+    last_processing_delay_ms: null, last_typing_started_at: null,
+    last_typing_stopped_at: null,
   };
 
   function mark(stage, details = {}) {
@@ -35,6 +52,7 @@ function createPmBattles({
     const message = String(error?.message || error || "Unknown error").slice(0, 180);
     Object.assign(diagnostics, {
       last_stage: stage, last_error: message,
+      last_error_code: String(error?.code || error?.errorCode || error?.cause?.code || "PM_SEND_FAILED").slice(0, 80),
       last_error_at: new Date(now()).toISOString(),
     });
     console.warn("[PM-BATTLES] " + stage + ":", message);
@@ -196,7 +214,11 @@ function createPmBattles({
         return res.status(201).json({ ok: true, session: publicSession(session) });
       } catch (error) {
         markError("BATTLE_START_FAILED", error);
-        return res.status(502).json({ ok: false, error: "Messenger could not confirm the opening message. Check the conversation before retrying." });
+        return res.status(502).json({
+          ok: false,
+          error: "Messenger could not confirm the opening message. Check PM diagnostics before retrying.",
+          diagnostic_code: diagnostics.last_error_code,
+        });
       }
     });
 
@@ -253,8 +275,25 @@ function createPmBattles({
 
     processing.add(userId);
     session.lastActivityAt = stamp;
+    let typingStarted = false;
     try {
-      mark("REPLY_GENERATION_STARTED", { recipient_id: userId, turn: session.turns + 1 });
+      const cognitiveDelayMs = calculateCognitiveDelayMs(body);
+      diagnostics.last_processing_delay_ms = cognitiveDelayMs;
+      mark("MESSAGE_PROCESSING_DELAY", {
+        recipient_id: userId, delay_ms: cognitiveDelayMs, message_length: body.length,
+      });
+      await delay(cognitiveDelayMs);
+      if (session.status !== "active") {
+        mark("REPLY_CANCELLED_SESSION_STOPPED", { recipient_id: userId, stage: "before-generation" });
+        return true;
+      }
+
+      // Show typing only while a reply is actually being composed/sent.
+      typingStarted = Boolean(startTyping(api, threadId));
+      if (typingStarted) diagnostics.last_typing_started_at = new Date(now()).toISOString();
+      mark("REPLY_GENERATION_STARTED", {
+        recipient_id: userId, turn: session.turns + 1, typing_indicator: typingStarted,
+      });
       const reply = await getHybridReply({
         api, event, text: body, senderId: userId, threadId,
         turn: session.turns + 1, recipientName: session.name,
@@ -270,7 +309,14 @@ function createPmBattles({
       if (session.turns >= MAX_TURNS) stopSession(userId, "turn-limit");
     } catch (error) {
       markError("REPLY_FAILED", error);
-    } finally { processing.delete(userId); }
+    } finally {
+      if (typingStarted) {
+        try { stopTyping(api, threadId); }
+        catch (error) { markError("TYPING_INDICATOR_STOP_FAILED", error); }
+        diagnostics.last_typing_stopped_at = new Date(now()).toISOString();
+      }
+      processing.delete(userId);
+    }
     return true;
   }
 
@@ -281,4 +327,7 @@ function createPmBattles({
   };
 }
 
-module.exports = { createPmBattles, STOP_RE, MAX_TURNS, IDLE_TIMEOUT_MS, ALLOWED_REACTIONS };
+module.exports = {
+  createPmBattles, calculateCognitiveDelayMs, STOP_RE, MAX_TURNS,
+  IDLE_TIMEOUT_MS, ALLOWED_REACTIONS, MIN_COGNITIVE_DELAY_MS, MAX_COGNITIVE_DELAY_MS,
+};
