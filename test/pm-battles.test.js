@@ -18,6 +18,9 @@ function harness() {
     resolveMembers: async () => ({ members: [{ user_id: "1111111111111111", name: "Member One" }, { user_id: "2222222222222222", name: "Member Two" }] }),
     send: async (_api, message, userId) => { sent.push({ message, userId }); return { messageID: "sent-1" }; },
     getHybridReply: async ({ text }) => "comeback: " + text,
+    delay: async () => {},
+    startTyping: () => true,
+    stopTyping: () => true,
     now: () => clock,
   });
   const app = {
@@ -50,6 +53,9 @@ test("PM Battle responds only to the selected recipient's private reply", async 
   assert.equal(handled, true);
   assert.equal(h.sent.length, 2);
   assert.equal(h.sent[1].message, "comeback: you bot");
+  assert.ok(h.battles.getDiagnostics().last_processing_delay_ms >= 300);
+  assert.ok(h.battles.getDiagnostics().last_typing_started_at);
+  assert.ok(h.battles.getDiagnostics().last_typing_stopped_at);
 });
 
 test("PM Battle stops when the recipient asks it to stop and blocks a restart", async () => {
@@ -167,4 +173,46 @@ test("PM Battle exposes a safe diagnostic code when the opening send fails", asy
   routes.get("GET /api/dashboard/pm/diagnostics")({}, diagnostics);
   assert.equal(diagnostics.payload.diagnostics.last_error_code, "ECLIPSE_TEST_SEND_REJECTED");
   assert.equal(diagnostics.payload.diagnostics.last_stage, "BATTLE_START_FAILED");
+});
+
+
+test("PM cognitive delay scales with message complexity and stays bounded", () => {
+  const { calculateCognitiveDelayMs, MIN_COGNITIVE_DELAY_MS, MAX_COGNITIVE_DELAY_MS } = require("../pmBattles");
+  const short = calculateCognitiveDelayMs("ok");
+  const detailed = calculateCognitiveDelayMs("Can you explain this? I have a few questions, and there are several details.\nFirst point.\nSecond point.");
+  const veryLong = calculateCognitiveDelayMs("word ".repeat(500));
+  assert.ok(short >= MIN_COGNITIVE_DELAY_MS);
+  assert.ok(detailed > short);
+  assert.equal(veryLong, MAX_COGNITIVE_DELAY_MS);
+});
+
+test("PM typing indicator is stopped when reply generation fails", async () => {
+  let started = 0;
+  let stopped = 0;
+  const routes = new Map();
+  const api = { getCurrentUserID: () => "9999999999999999" };
+  const battles = createPmBattles({
+    getApi: () => api,
+    isKnownGroup: id => id === "1234567890123456",
+    resolveMembers: async () => ({ members: [{ user_id: "1111111111111111", name: "Member One" }] }),
+    send: async () => ({ messageID: "opening" }),
+    getHybridReply: async () => { throw new Error("reply provider unavailable"); },
+    delay: async () => {},
+    startTyping: () => { started += 1; return true; },
+    stopTyping: () => { stopped += 1; return true; },
+    now: () => 1_700_000_000_000,
+  });
+  const app = {
+    post(path, auth, handler) { routes.set("POST " + path, handler); },
+    get(path, auth, handler) { routes.set("GET " + path, handler); },
+  };
+  battles.registerRoutes(app, (_req, _res, next) => next());
+  await routes.get("POST /api/dashboard/pm/battles/start")({
+    body: { confirmed: true, thread_id: "1234567890123456", user_id: "1111111111111111", opening_message: "hello" },
+  }, response());
+  await battles.handleIncoming(api, {
+    type: "message", threadID: "1111111111111111", senderID: "1111111111111111", body: "why?",
+  });
+  assert.equal(started, 1);
+  assert.equal(stopped, 1);
 });
