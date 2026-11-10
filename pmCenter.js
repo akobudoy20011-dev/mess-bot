@@ -24,8 +24,16 @@ function createPmCenter({ getApi, isKnownGroup, resolveMembers, send, now = Date
     }
   }
 
+  function ownerOnly(req, res, next) {
+    if (req.dashboardAccount && req.dashboardAccount.role !== "owner") {
+      return res.status(403).json({ ok: false, error: "Owner access is required for private messaging." });
+    }
+    return next();
+  }
+
   function registerRoutes(app, auth) {
-    app.get("/api/dashboard/pm/:threadId/members", auth, async (req, res) => {
+    const ownerAuth = (req, res, next) => auth(req, res, () => ownerOnly(req, res, next));
+    app.get("/api/dashboard/pm/:threadId/members", ownerAuth, async (req, res) => {
       const threadId = String(req.params.threadId || "").trim();
       if (!THREAD_ID_RE.test(threadId) || !isKnownGroup(threadId)) {
         return res.status(400).json({ ok: false, error: "Choose a group from the refreshed group list." });
@@ -50,7 +58,7 @@ function createPmCenter({ getApi, isKnownGroup, resolveMembers, send, now = Date
       }
     });
 
-    app.post("/api/dashboard/pm/send", auth, async (req, res) => {
+    app.post("/api/dashboard/pm/send", ownerAuth, async (req, res) => {
       const threadId = String(req.body?.thread_id || "").trim();
       const userId = String(req.body?.user_id || "").trim();
       const message = String(req.body?.message || "").trim();
@@ -80,7 +88,7 @@ function createPmCenter({ getApi, isKnownGroup, resolveMembers, send, now = Date
         }
 
         prune();
-        const recipientKey = threadId + ":" + userId;
+        const recipientKey = userId;
         const lastSent = recipientLastSent.get(recipientKey) || 0;
         if (now() - lastSent < RECIPIENT_COOLDOWN_MS) {
           return res.status(429).json({ ok: false, error: "Please wait before sending another PM to this member." });
