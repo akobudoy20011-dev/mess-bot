@@ -82,6 +82,7 @@ const { registerTemporaryAdminRoutes } = require("./temporaryGroupAdmins");
 const { registerDatabaseAiCenterRoutes } = require("./dashboardDatabaseAiCenter");
 const { createBurstRoastSettings } = require("./burstRoastSettings");
 const { createPmCenter } = require("./pmCenter");
+const { createPmBattles } = require("./pmBattles");
 
 const {
   ensureNicknameGuardTable,
@@ -3751,6 +3752,19 @@ const pmCenter = createPmCenter({
 });
 pmCenter.registerRoutes(app, requireDashboardAccess);
 
+const pmBattles = createPmBattles({
+  getApi: () => activeMessengerApi && activeListenerGeneration > 0 ? activeMessengerApi : null,
+  isKnownGroup: threadId => dashboardKnownGroups.has(String(threadId)),
+  resolveMembers: (api, threadId) => resolveGroupMembers(api, threadId),
+  send: (api, message, recipientId) => sendMessengerMessage(api, message, recipientId),
+  getHybridReply: async ({ api, event, text, senderId, threadId }) => {
+    const triggerReply = await getTriggerReply(text, senderId, threadId, api, event);
+    if (triggerReply) return triggerReply;
+    return getBanatConversationReply(text, senderId, threadId, api, event);
+  },
+});
+pmBattles.registerRoutes(app, requireDashboardAccess);
+
 // Group profile uploads use a route-scoped JSON parser with a larger bounded limit.
 registerGroupProfileRoutes(app, {
   auth: requireDashboardAccess,
@@ -7347,12 +7361,12 @@ function attemptLogin() {
               }
             );
 
-            void handleMessage(
-              api,
-              event
-            ).catch((error) => {
+            void pmBattles.handleIncoming(api, event).then((handled) => {
+              if (handled) return;
+              return handleMessage(api, event);
+            }).catch((error) => {
               console.error(
-                "[MESSAGE ROUTER] Unhandled command/message handler failure:",
+                "[MESSAGE ROUTER] Unhandled PM Battle/message handler failure:",
                 error?.stack || error?.message || error
               );
             });
