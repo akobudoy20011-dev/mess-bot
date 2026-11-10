@@ -72,3 +72,14 @@ test("PM Battle ignores unrelated private conversations", async () => {
   assert.equal(handled, false);
   assert.equal(h.sent.length, 0);
 });
+
+test("only one PM Battle can be active at a time", async () => {
+  const h = harness();
+  const start = h.routes.get("POST /api/dashboard/pm/battles/start");
+  const first = response();
+  await start({ body: { confirmed: true, thread_id: "1234567890123456", user_id: "1111111111111111", opening_message: "yo" } }, first);
+  assert.equal(first.statusCode, 201);
+  const second = response();
+  await start({ body: { confirmed: true, thread_id: "1234567890123456", user_id: "2222222222222222", opening_message: "yo" } }, second);
+  assert.equal(second.statusCode, 409);
+});
