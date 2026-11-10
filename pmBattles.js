@@ -23,7 +23,7 @@ function createPmBattles({
   const settings = { self_laugh_enabled: true, self_laugh_reaction: "😂" };
   const diagnostics = {
     listener: "unknown", last_event_at: null, last_sender_id: null,
-    last_stage: "waiting", last_error: null, last_error_at: null,
+    last_stage: "waiting", last_error: null, last_error_code: null, last_error_at: null,
     last_message_id: null, last_reaction_at: null,
   };
 
@@ -35,6 +35,7 @@ function createPmBattles({
     const message = String(error?.message || error || "Unknown error").slice(0, 180);
     Object.assign(diagnostics, {
       last_stage: stage, last_error: message,
+      last_error_code: String(error?.code || error?.errorCode || error?.cause?.code || "PM_SEND_FAILED").slice(0, 80),
       last_error_at: new Date(now()).toISOString(),
     });
     console.warn("[PM-BATTLES] " + stage + ":", message);
@@ -196,7 +197,7 @@ function createPmBattles({
         return res.status(201).json({ ok: true, session: publicSession(session) });
       } catch (error) {
         markError("BATTLE_START_FAILED", error);
-        return res.status(502).json({ ok: false, error: "Messenger could not confirm the opening message. Check the conversation before retrying." });
+        return res.status(502).json({ ok: false, error: "Messenger could not confirm the opening message. Check PM diagnostics for the failure stage and code before retrying.", diagnostic_code: diagnostics.last_error_code });
       }
     });
 
