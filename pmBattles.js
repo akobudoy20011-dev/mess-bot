@@ -91,6 +91,10 @@ function createPmBattles({
 
     for (const nestedKey of ["error", "cause", "response", "data"]) {
       const nested = readSafe(error, nestedKey);
+      if (nestedKey === "error") {
+        const scalar = safeValue(nested);
+        if (scalar) safe.nested_error = scalar;
+      }
       if (!nested || typeof nested !== "object" || Array.isArray(nested)) continue;
       for (const key of allowed) {
         const value = safeValue(readSafe(nested, key));
