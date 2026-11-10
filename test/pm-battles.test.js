@@ -83,3 +83,56 @@ test("only one PM Battle can be active at a time", async () => {
   await start({ body: { confirmed: true, thread_id: "1234567890123456", user_id: "2222222222222222", opening_message: "yo" } }, second);
   assert.equal(second.statusCode, 409);
 });
+
+
+test("PM Battle self-laugh reacts to the exact sent message ID after a randomized delay", async () => {
+  const routes = new Map();
+  const timers = [];
+  const reactions = [];
+  const api = {
+    getCurrentUserID: () => "9999999999999999",
+    setMessageReactionMqtt: (reaction, messageId, threadId, callback) => {
+      reactions.push({ reaction, messageId, threadId });
+      callback(null);
+    },
+  };
+  const battles = createPmBattles({
+    getApi: () => api,
+    isKnownGroup: id => id === "1234567890123456",
+    resolveMembers: async () => ({ members: [{ user_id: "1111111111111111", name: "Member One" }] }),
+    send: async () => ({ messageID: "exact-outgoing-id" }),
+    getHybridReply: async () => "comeback",
+    now: () => 1_700_000_000_000,
+    random: () => 0.5,
+    setTimer: (fn, delay) => timers.push({ fn, delay }),
+  });
+  const app = {
+    post(path, auth, handler) { routes.set("POST " + path, handler); },
+    get(path, auth, handler) { routes.set("GET " + path, handler); },
+  };
+  battles.registerRoutes(app, (_req, _res, next) => next());
+  const started = response();
+  await routes.get("POST /api/dashboard/pm/battles/start")({
+    body: { confirmed: true, thread_id: "1234567890123456", user_id: "1111111111111111", opening_message: "hello" },
+  }, started);
+  assert.equal(started.statusCode, 201);
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].delay, 2000);
+  timers[0].fn();
+  assert.deepEqual(reactions, [{ reaction: "😂", messageId: "exact-outgoing-id", threadId: "1111111111111111" }]);
+});
+
+test("PM Battle diagnostics report listener and the last incoming event stage", async () => {
+  const h = harness();
+  const diagnostics = h.routes.get("GET /api/dashboard/pm/diagnostics");
+  const initial = response();
+  diagnostics({}, initial);
+  assert.equal(initial.payload.diagnostics.listener, "connected");
+  await h.battles.handleIncoming({}, {
+    type: "message", threadID: "2222222222222222", senderID: "2222222222222222", body: "hello",
+  });
+  const after = response();
+  diagnostics({}, after);
+  assert.equal(after.payload.diagnostics.last_stage, "EVENT_IGNORED_NO_MATCHING_SESSION");
+  assert.equal(after.payload.diagnostics.last_sender_id, "2222222222222222");
+});
