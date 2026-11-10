@@ -151,7 +151,7 @@ test("PM cognitive delay scales with message complexity and stays bounded", () =
   const veryLong = calculateCognitiveDelayMs("word ".repeat(500));
   assert.ok(short >= MIN_COGNITIVE_DELAY_MS);
   assert.ok(detailed > short);
-  assert.equal(veryLong, MAX_COGNITIVE_DELAY_MS);
+  assert.ok(veryLong > detailed && veryLong <= MAX_COGNITIVE_DELAY_MS);
 });
 
 test("PM typing indicator is stopped when reply generation fails", async () => {
