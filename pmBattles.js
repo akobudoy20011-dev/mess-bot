@@ -1,6 +1,6 @@
 "use strict";
 
-const MEMBER_ID_RE = /^\\d{6,32}$/;
+const MEMBER_ID_RE = /^\d{6,32}$/;
 const STOP_RE = /^(?:stop|stop bot|tama na|tigil|ayoko na|wag na|huwag na|leave me alone|don't message me|do not message me|please stop|enough)$/i;
 const MAX_TURNS = 20;
 const IDLE_TIMEOUT_MS = 30 * 60_000;
@@ -65,7 +65,7 @@ function createPmBattles({
       if (req.body?.confirmed !== true) {
         return res.status(400).json({ ok: false, error: "Confirm the selected recipient and opening message before starting." });
       }
-      if (!/^\\d{6,32}$/.test(threadId) || !isKnownGroup(threadId)) {
+      if (!/^\d{6,32}$/.test(threadId) || !isKnownGroup(threadId)) {
         return res.status(400).json({ ok: false, error: "Choose a group from the refreshed group list." });
       }
       if (!MEMBER_ID_RE.test(userId) || !opening || opening.length > 1200) {
