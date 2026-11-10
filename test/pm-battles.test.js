@@ -184,3 +184,14 @@ test("PM typing indicator is stopped when reply generation fails", async () => {
   assert.equal(started, 1);
   assert.equal(stopped, 1);
 });
+
+
+test("PM cognitive delay honors owner-configured bounds", () => {
+  const { calculateCognitiveDelayMs } = require("../pmBattles");
+  const short = calculateCognitiveDelayMs("ok", { min_ms: 650, max_ms: 2_600 });
+  const detailed = calculateCognitiveDelayMs("Explain this? There are several points, and each one needs a careful response.", { min_ms: 650, max_ms: 2_600 });
+  const veryLong = calculateCognitiveDelayMs("word ".repeat(500), { min_ms: 650, max_ms: 2_600 });
+  assert.equal(short, 650);
+  assert.ok(detailed > short && detailed < veryLong);
+  assert.equal(veryLong, 2_600);
+});
