@@ -9,8 +9,8 @@ const simulationGateway = require("../simulation");
 const ExistingRuntimeAdapters = {
   processMessageEventShadow(event) {
     try {
-      if (!event || !event.threadID) return false;
-      const body = typeof event.body === "string" ? event.body : "";
+      if (!event || !event.threadID || typeof event.body !== "string" || !event.body.trim()) return false;
+      const body = event.body;
       const metadata = Object.freeze({
         threadID: String(event.threadID),
         wordCount: body.trim() ? body.trim().split(/\s+/).length : 0,
