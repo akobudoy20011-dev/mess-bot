@@ -81,6 +81,7 @@ const { registerModerationRoutes } = require("./dashboardModeration");
 const { registerTemporaryAdminRoutes } = require("./temporaryGroupAdmins");
 const { registerDatabaseAiCenterRoutes } = require("./dashboardDatabaseAiCenter");
 const { createBurstRoastSettings } = require("./burstRoastSettings");
+const { createPmCenter } = require("./pmCenter");
 
 const {
   ensureNicknameGuardTable,
@@ -3740,6 +3741,15 @@ const liveChat = createLiveChat({
   log: console.log,
 });
 liveChat.registerRoutes(app, requireDashboardAccess);
+
+// Manual, single-recipient private messaging from the owner dashboard.
+const pmCenter = createPmCenter({
+  getApi: () => activeMessengerApi && activeListenerGeneration > 0 ? activeMessengerApi : null,
+  isKnownGroup: threadId => dashboardKnownGroups.has(String(threadId)),
+  resolveMembers: (api, threadId) => resolveGroupMembers(api, threadId),
+  send: (api, message, recipientId) => sendMessengerMessage(api, message, recipientId),
+});
+pmCenter.registerRoutes(app, requireDashboardAccess);
 
 // Group profile uploads use a route-scoped JSON parser with a larger bounded limit.
 registerGroupProfileRoutes(app, {
