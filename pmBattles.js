@@ -1,7 +1,7 @@
 "use strict";
 
 const MEMBER_ID_RE = /^\d{6,32}$/;
-const STOP_RE = /^(?:stop|stop bot|tama na|tigil|ayoko na|wag na|huwag na|leave me alone|don't message me|do not message me|please stop|enough)$/i;
+const STOP_RE = /^(?:stop|stop bot|tama na|tigil|ayoko na|wag na|huwag na|leave me alone|don't message me|do not message me|stop messaging me|dont pm me|don't pm me|please stop|enough)$/i;
 const MAX_TURNS = 20;
 const IDLE_TIMEOUT_MS = 30 * 60_000;
 const MIN_REPLY_GAP_MS = 8_000;
@@ -37,6 +37,15 @@ function createPmBattles({
       stopped_at: session.stoppedAt ? new Date(session.stoppedAt).toISOString() : null,
       stop_reason: session.stopReason || null,
     };
+  }
+
+  function expireIdleSessions() {
+    const stamp = now();
+    for (const [userId, session] of sessions) {
+      if (session.status === "active" && stamp - session.lastActivityAt > IDLE_TIMEOUT_MS) {
+        stopSession(userId, "idle-timeout");
+      }
+    }
   }
 
   function stopSession(userId, reason) {
@@ -76,9 +85,13 @@ function createPmBattles({
       }
       const api = getApi();
       if (!api) return res.status(409).json({ ok: false, error: "Messenger is not connected." });
+      expireIdleSessions();
       const existing = sessions.get(userId);
       if (existing?.status === "active") {
         return res.status(409).json({ ok: false, error: "This member already has an active PM Battle." });
+      }
+      if ([...sessions.values()].some(row => row.status === "active")) {
+        return res.status(409).json({ ok: false, error: "Only one PM Battle can run at a time." });
       }
 
       try {
@@ -122,6 +135,7 @@ function createPmBattles({
     });
 
     app.get("/api/dashboard/pm/battles", ownerAuth, (_req, res) => {
+      expireIdleSessions();
       return res.json({
         ok: true,
         sessions: [...sessions.values()].map(publicSession).sort((a, b) => b.started_at.localeCompare(a.started_at)),
