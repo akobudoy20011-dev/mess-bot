@@ -163,6 +163,7 @@ function waitWithSignal(ms, signal) {
     };
     const timer = setTimeout(() => finish(resolve), ms);
     signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) onAbort();
   });
 }
 
