@@ -1,5 +1,7 @@
 "use strict";
 
+const { invokeMessengerSend } = require("./messengerSendRouting");
+
 // "/" is an admin-only Banat toggle. Keep unauthorized-attempt state at
 // module scope so it survives individual message-handler invocations.
 const unauthorizedSlashAttempts = new Map();
@@ -1864,41 +1866,7 @@ async function trafficProcessQueue() {
               finish(error, messageInfo);
             };
 
-            if (job.replyToMessageID) {
-              if (typeof job.isGroup === "boolean") {
-                job.api.sendMessage(
-                  job.message,
-                  job.threadID,
-                  sendCallback,
-                  job.replyToMessageID,
-                  job.isGroup
-                );
-              } else {
-                job.api.sendMessage(
-                  job.message,
-                  job.threadID,
-                  sendCallback,
-                  job.replyToMessageID
-                );
-              }
-            } else if (typeof job.isGroup === "boolean") {
-              // ws3-fca signature: sendMessage(message, threadID, callback,
-              // replyToMessage, isGroup). Passing null for replyToMessage
-              // preserves the fifth-argument routing override.
-              job.api.sendMessage(
-                job.message,
-                job.threadID,
-                sendCallback,
-                null,
-                job.isGroup
-              );
-            } else {
-              job.api.sendMessage(
-                job.message,
-                job.threadID,
-                sendCallback
-              );
-            }
+            invokeMessengerSend(job.api, job, sendCallback);
           } catch (error) {
             clearTimeout(timeout);
             finish(error);
