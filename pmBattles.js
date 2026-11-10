@@ -8,7 +8,7 @@ const MIN_REPLY_GAP_MS = 8_000;
 const ALLOWED_REACTIONS = new Set(["😂", "😆", "🤣", "😭", "💀", "❤️", "🔥", "👍"]);
 
 function createPmBattles({
-  getApi, isKnownGroup, resolveMembers, send, getHybridReply,
+  getApi, isKnownGroup, resolveMembers, send, getHybridReply, db,
   now = Date.now, random = Math.random, setTimer = setTimeout,
 } = {}) {
   if (typeof getApi !== "function" || typeof isKnownGroup !== "function" ||
@@ -104,6 +104,40 @@ function createPmBattles({
     return info;
   }
 
+  async function loadSettings() {
+    if (!db?.connect || !db?.query) return;
+    try {
+      await db.connect();
+      const result = await db.query(
+        "SELECT preference_value FROM eclipse_dashboard_preferences WHERE preference_key = $1 LIMIT 1",
+        ["pm_battle_settings"]
+      );
+      const saved = result?.rows?.[0]?.preference_value || {};
+      settings.self_laugh_enabled = saved.self_laugh_enabled !== false;
+      if (ALLOWED_REACTIONS.has(String(saved.self_laugh_reaction || ""))) {
+        settings.self_laugh_reaction = String(saved.self_laugh_reaction);
+      }
+      mark("SETTINGS_LOADED", { ...settings });
+    } catch (error) {
+      markError("SETTINGS_LOAD_FAILED", error);
+    }
+  }
+
+  async function persistSettings() {
+    if (!db?.connect || !db?.query) return false;
+    await db.connect();
+    await db.query(
+      `INSERT INTO eclipse_dashboard_preferences (preference_key, preference_value, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (preference_key) DO UPDATE
+       SET preference_value = EXCLUDED.preference_value, updated_at = NOW()`,
+      ["pm_battle_settings", JSON.stringify(settings)]
+    );
+    return true;
+  }
+
+  void loadSettings();
+
   function registerRoutes(app, auth) {
     const ownerAuth = (req, res, next) => auth(req, res, () => {
       if (req.dashboardAccount && req.dashboardAccount.role !== "owner") {
@@ -113,15 +147,22 @@ function createPmBattles({
     });
 
     app.get("/api/dashboard/pm/battles/settings", ownerAuth, (_req, res) => res.json({ ok: true, settings: { ...settings } }));
-    app.post("/api/dashboard/pm/battles/settings", ownerAuth, (req, res) => {
+    app.post("/api/dashboard/pm/battles/settings", ownerAuth, async (req, res) => {
+      const nextReaction = req.body?.self_laugh_reaction === undefined
+        ? settings.self_laugh_reaction : String(req.body.self_laugh_reaction || "");
+      if (!ALLOWED_REACTIONS.has(nextReaction)) return res.status(400).json({ ok: false, error: "Choose a supported reaction." });
+      const previous = { ...settings };
       if (req.body?.self_laugh_enabled !== undefined) settings.self_laugh_enabled = req.body.self_laugh_enabled === true;
-      if (req.body?.self_laugh_reaction !== undefined) {
-        const reaction = String(req.body.self_laugh_reaction || "");
-        if (!ALLOWED_REACTIONS.has(reaction)) return res.status(400).json({ ok: false, error: "Choose a supported reaction." });
-        settings.self_laugh_reaction = reaction;
+      settings.self_laugh_reaction = nextReaction;
+      try {
+        await persistSettings();
+        mark("SETTINGS_UPDATED", { ...settings });
+        return res.json({ ok: true, settings: { ...settings } });
+      } catch (error) {
+        Object.assign(settings, previous);
+        markError("SETTINGS_SAVE_FAILED", error);
+        return res.status(502).json({ ok: false, error: "Could not save PM Battle settings. Previous settings were kept." });
       }
-      mark("SETTINGS_UPDATED", { ...settings });
-      return res.json({ ok: true, settings: { ...settings } });
     });
 
     app.post("/api/dashboard/pm/battles/start", ownerAuth, async (req, res) => {
