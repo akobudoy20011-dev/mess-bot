@@ -11,8 +11,8 @@ const ALLOWED_REACTIONS = new Set(["😂", "😆", "🤣", "😭", "💀", "❤�
 
 function calculateCognitiveDelayMs(text) {
   const value = String(text || "").trim();
-  const words = value ? value.split(/\\s+/).length : 0;
-  const lines = value ? value.split(/\\n+/).length : 0;
+  const words = value ? value.split(/\s+/).length : 0;
+  const lines = value ? value.split(/\n+/).length : 0;
   const clauses = (value.match(/[,.!?;:]/g) || []).length;
   const estimated = 220 + Math.min(value.length, 1_200) * 0.75 +
     Math.min(words, 100) * 5 + Math.min(Math.max(0, lines - 1), 4) * 90 +
