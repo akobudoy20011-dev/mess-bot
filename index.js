@@ -65,6 +65,8 @@ const { createDashboardAccessRoutes } = require("./dashboardAccessRoutes");
 const { login } = require("ws3-fca");
 
 const db = require("./db");
+const simulationGateway = require("./core/simulation");
+const existingRuntimeAdapters = require("./core/existing/existing-runtime-adapters");
 const trafficDeliveryStore = require("./trafficDeliveryHistory");
 const { resolveTargetName, clearTargetNameCache } = require("./targetName");
 const { createJaidenMessageQueue } = require("./jaiden-message-queue");
@@ -7362,9 +7364,12 @@ function attemptLogin() {
               }
             );
 
-            void pmBattles.handleIncoming(api, event).then((handled) => {
+            void pmBattles.handleIncoming(api, event).then(async (handled) => {
               if (handled) return;
-              return handleMessage(api, event);
+              await handleMessage(api, event);
+              // Shadow telemetry runs only after the main router completes.
+              // The adapter copies scalar metadata and never receives the API object.
+              existingRuntimeAdapters.processMessageEventShadow(event);
             }).catch((error) => {
               console.error(
                 "[MESSAGE ROUTER] Unhandled PM Battle/message handler failure:",
@@ -13361,6 +13366,14 @@ async function gracefulShutdown(
 
   stopWatchdog();
   stopTrafficGovernor();
+
+  // Synchronous, observer-only shutdown: reject queued work and clear metrics
+  // before the existing process-exit path continues.
+  try {
+    simulationGateway.shutdown();
+  } catch (error) {
+    console.warn("[SYSTEM] Simulation shutdown failed safely:", error?.message || error);
+  }
 
   try {
     shutdownGames();
