@@ -1770,6 +1770,7 @@ async function trafficProcessQueue() {
                 ["errorDescription", safeErrorObject(readSafeErrorField(error, "errorDescription"))],
                 ["errorSummary", readSafeErrorField(error, "errorSummary")],
                 ["error", safeErrorObject(readSafeErrorField(error, "error"))],
+                ["nestedError", readSafeErrorField(error, "error")],
                 ["errorValue", typeof error === "string" || typeof error === "number" ? error : null],
                 ["statusCode", readSafeErrorField(error, "statusCode") ?? readSafeErrorField(error, "status")],
                 ["causeCode", readSafeErrorField(readSafeErrorField(error, "cause"), "code")],
