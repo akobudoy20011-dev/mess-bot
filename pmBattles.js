@@ -9,7 +9,7 @@ const MIN_COGNITIVE_DELAY_MS = 300;
 const MAX_COGNITIVE_DELAY_MS = 1_800;
 const ALLOWED_REACTIONS = new Set(["😂", "😆", "🤣", "😭", "💀", "❤️", "🔥", "👍"]);
 
-function calculateCognitiveDelayMs(text) {
+function calculateCognitiveDelayMs(text, options = {}) {
   const value = String(text || "").trim();
   const words = value ? value.split(/\s+/).length : 0;
   const lines = value ? value.split(/\n+/).length : 0;
@@ -17,7 +17,12 @@ function calculateCognitiveDelayMs(text) {
   const estimated = 220 + Math.min(value.length, 1_200) * 0.75 +
     Math.min(words, 100) * 5 + Math.min(Math.max(0, lines - 1), 4) * 90 +
     Math.min(clauses, 12) * 18;
-  return Math.max(MIN_COGNITIVE_DELAY_MS, Math.min(MAX_COGNITIVE_DELAY_MS, Math.round(estimated)));
+  const minMs = Number.isFinite(Number(options.min_ms)) ? Number(options.min_ms) : MIN_COGNITIVE_DELAY_MS;
+  const maxMs = Number.isFinite(Number(options.max_ms)) ? Number(options.max_ms) : MAX_COGNITIVE_DELAY_MS;
+  const boundedMin = Math.max(100, Math.min(2_000, Math.round(minMs)));
+  const boundedMax = Math.max(boundedMin, Math.min(5_000, Math.round(maxMs)));
+  const progress = Math.max(0, Math.min(1, (estimated - 220) / (1_800 - 220)));
+  return Math.round(boundedMin + progress * (boundedMax - boundedMin));
 }
 
 function createPmBattles({
@@ -35,7 +40,11 @@ function createPmBattles({
   const sessions = new Map();
   const optedOut = new Set();
   const processing = new Set();
-  const settings = { self_laugh_enabled: true, self_laugh_reaction: "😂" };
+  const settings = {
+    self_laugh_enabled: true, self_laugh_reaction: "😂",
+    cognitive_delay_min_ms: MIN_COGNITIVE_DELAY_MS,
+    cognitive_delay_max_ms: MAX_COGNITIVE_DELAY_MS,
+  };
   const diagnostics = {
     listener: "unknown", last_event_at: null, last_sender_id: null,
     last_stage: "waiting", last_error: null, last_error_at: null,
@@ -135,6 +144,10 @@ function createPmBattles({
       if (ALLOWED_REACTIONS.has(String(saved.self_laugh_reaction || ""))) {
         settings.self_laugh_reaction = String(saved.self_laugh_reaction);
       }
+      const savedMin = Number(saved.cognitive_delay_min_ms);
+      const savedMax = Number(saved.cognitive_delay_max_ms);
+      if (Number.isFinite(savedMin)) settings.cognitive_delay_min_ms = Math.max(100, Math.min(2_000, Math.round(savedMin)));
+      if (Number.isFinite(savedMax)) settings.cognitive_delay_max_ms = Math.max(settings.cognitive_delay_min_ms, Math.min(5_000, Math.round(savedMax)));
       mark("SETTINGS_LOADED", { ...settings });
     } catch (error) {
       markError("SETTINGS_LOAD_FAILED", error);
@@ -169,9 +182,19 @@ function createPmBattles({
       const nextReaction = req.body?.self_laugh_reaction === undefined
         ? settings.self_laugh_reaction : String(req.body.self_laugh_reaction || "");
       if (!ALLOWED_REACTIONS.has(nextReaction)) return res.status(400).json({ ok: false, error: "Choose a supported reaction." });
+      const nextMin = req.body?.cognitive_delay_min_ms === undefined
+        ? settings.cognitive_delay_min_ms : Number(req.body.cognitive_delay_min_ms);
+      const nextMax = req.body?.cognitive_delay_max_ms === undefined
+        ? settings.cognitive_delay_max_ms : Number(req.body.cognitive_delay_max_ms);
+      if (!Number.isInteger(nextMin) || nextMin < 100 || nextMin > 2_000 ||
+          !Number.isInteger(nextMax) || nextMax < 300 || nextMax > 5_000 || nextMax < nextMin) {
+        return res.status(400).json({ ok: false, error: "Cognitive delay must be between 100–2,000 ms minimum and 300–5,000 ms maximum, with maximum at least the minimum." });
+      }
       const previous = { ...settings };
       if (req.body?.self_laugh_enabled !== undefined) settings.self_laugh_enabled = req.body.self_laugh_enabled === true;
       settings.self_laugh_reaction = nextReaction;
+      settings.cognitive_delay_min_ms = nextMin;
+      settings.cognitive_delay_max_ms = nextMax;
       try {
         await persistSettings();
         mark("SETTINGS_UPDATED", { ...settings });
@@ -277,7 +300,10 @@ function createPmBattles({
     session.lastActivityAt = stamp;
     let typingStarted = false;
     try {
-      const cognitiveDelayMs = calculateCognitiveDelayMs(body);
+      const cognitiveDelayMs = calculateCognitiveDelayMs(body, {
+        min_ms: settings.cognitive_delay_min_ms,
+        max_ms: settings.cognitive_delay_max_ms,
+      });
       diagnostics.last_processing_delay_ms = cognitiveDelayMs;
       mark("MESSAGE_PROCESSING_DELAY", {
         recipient_id: userId, delay_ms: cognitiveDelayMs, message_length: body.length,
