@@ -20,6 +20,14 @@ async function boot() {
     return;
   }
 
+  // Optional observer-only subsystem. A simulation failure must never block
+  // the primary Messenger runtime from starting.
+  try {
+    require("./core/simulation").initialize();
+  } catch (error) {
+    console.error("[BOOT] Simulation subsystem soft-failed:", String(error?.code || error?.name || "SIMULATION_INIT_FAILED"));
+  }
+
   try {
     require("./index");
   } catch (error) {
