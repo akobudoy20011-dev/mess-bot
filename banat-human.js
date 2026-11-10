@@ -19,50 +19,33 @@ const {
 } = require("./human-mimic/index");
 const { typeBeforeSend, startTyping } = require("./typingIndicator");
 
-const BANAT_REPLY_DELAY_MS = Math.max(
-  0,
-  Number(process.env.ECLIPSE_BANAT_REPLY_DELAY_MS || 2000)
+function readBoundedEnvNumber(name, fallback, min, max) {
+  const parsed = Number(process.env[name]);
+  const value = Number.isFinite(parsed) ? parsed : fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+const BANAT_REPLY_DELAY_MS = readBoundedEnvNumber(
+  "ECLIPSE_BANAT_REPLY_DELAY_MS", 2000, 0, 60_000
 );
-const BANAT_MAX_HUMAN_DELAY_MS = Math.max(
-  2500,
-  Number(process.env.ECLIPSE_BANAT_MAX_HUMAN_DELAY_MS || 6500)
+const BANAT_MAX_HUMAN_DELAY_MS = readBoundedEnvNumber(
+  "ECLIPSE_BANAT_MAX_HUMAN_DELAY_MS", 6500, 2500, 30_000
 );
 
-const BANAT_TYPO_RATE = Math.min(
-  0.18,
-  Math.max(0, Number(process.env.ECLIPSE_BANAT_TYPO_RATE || 0.085))
-);
-const BANAT_SHORTHAND_RATE = Math.min(
-  0.22,
-  Math.max(0, Number(process.env.ECLIPSE_BANAT_SHORTHAND_RATE || 0.035))
-);
-const BANAT_CASE_VARIATION_RATE = Math.min(
-  0.18,
-  Math.max(0, Number(process.env.ECLIPSE_BANAT_CASE_VARIATION_RATE || 0.035))
-);
-const BANAT_SPACE_SLIP_RATE = Math.min(
-  0.08,
-  Math.max(0, Number(process.env.ECLIPSE_BANAT_SPACE_SLIP_RATE || 0.018))
-);
-const BANAT_HESITATION_RATE = Math.min(
-  0.35,
-  Math.max(0, Number(process.env.ECLIPSE_BANAT_HESITATION_RATE || 0.11))
-);
-const BANAT_FULL_REPLY_RATE = Math.min(
-  1,
-  Math.max(0.80, Number(process.env.ECLIPSE_BANAT_FULL_REPLY_RATE || 0.96))
-);
+const BANAT_TYPO_RATE = readBoundedEnvNumber("ECLIPSE_BANAT_TYPO_RATE", 0.085, 0, 0.18);
+const BANAT_SHORTHAND_RATE = readBoundedEnvNumber("ECLIPSE_BANAT_SHORTHAND_RATE", 0.035, 0, 0.22);
+const BANAT_CASE_VARIATION_RATE = readBoundedEnvNumber("ECLIPSE_BANAT_CASE_VARIATION_RATE", 0.035, 0, 0.18);
+const BANAT_SPACE_SLIP_RATE = readBoundedEnvNumber("ECLIPSE_BANAT_SPACE_SLIP_RATE", 0.018, 0, 0.08);
+const BANAT_HESITATION_RATE = readBoundedEnvNumber("ECLIPSE_BANAT_HESITATION_RATE", 0.11, 0, 0.35);
+const BANAT_FULL_REPLY_RATE = readBoundedEnvNumber("ECLIPSE_BANAT_FULL_REPLY_RATE", 0.96, 0.80, 1);
 
-// Human behavior should be sparse and contextual, not applied at full strength
-// to every message. These rates are deliberately capped so the mimic layer
-// never turns normal Banat lines into visibly corrupted text.
-const BANAT_REPEATED_LETTER_RATE = Math.min(
-  0.045,
-  Math.max(0, Number(process.env.ECLIPSE_BANAT_REPEATED_LETTER_RATE || 0.012))
+// Keep optional style variation bounded and fail-safe when an environment
+// value is malformed; a bad deployment setting must not propagate NaN.
+const BANAT_REPEATED_LETTER_RATE = readBoundedEnvNumber(
+  "ECLIPSE_BANAT_REPEATED_LETTER_RATE", 0.012, 0, 0.045
 );
-const BANAT_REACTION_STYLE_RATE = Math.min(
-  0.12,
-  Math.max(0, Number(process.env.ECLIPSE_BANAT_REACTION_STYLE_RATE || 0.02))
+const BANAT_REACTION_STYLE_RATE = readBoundedEnvNumber(
+  "ECLIPSE_BANAT_REACTION_STYLE_RATE", 0.02, 0, 0.12
 );
 
 function countReplyWords(text) {
