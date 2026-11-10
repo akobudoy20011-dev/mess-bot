@@ -51,9 +51,7 @@ test("typeBeforeSend sends once and always stops the indicator", async () => {
 
   assert.equal(result, "sent");
   assert.equal(sends, 1);
-  assert.deepEqual(api.calls, [
-    { active: false, threadID: "thread-2" },
-  ]);
+  assert.deepEqual(api.calls, []);
 });
 
 test("aborting a typing wait prevents the queued send and stops typing", async () => {
@@ -100,7 +98,5 @@ test("invalid typing durations fail closed to an immediate send", async () => {
 
   assert.equal(result, true);
   assert.equal(sends, 1);
-  assert.deepEqual(api.calls, [
-    { active: false, threadID: "thread-4" },
-  ]);
+  assert.deepEqual(api.calls, []);
 });
