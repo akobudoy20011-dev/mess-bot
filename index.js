@@ -3753,6 +3753,7 @@ const pmCenter = createPmCenter({
 pmCenter.registerRoutes(app, requireDashboardAccess);
 
 const pmBattles = createPmBattles({
+  db,
   getApi: () => activeMessengerApi && activeListenerGeneration > 0 ? activeMessengerApi : null,
   isKnownGroup: threadId => dashboardKnownGroups.has(String(threadId)),
   resolveMembers: (api, threadId) => resolveGroupMembers(api, threadId),
