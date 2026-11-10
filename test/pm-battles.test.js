@@ -136,3 +136,35 @@ test("PM Battle diagnostics report listener and the last incoming event stage", 
   assert.equal(after.payload.diagnostics.last_stage, "EVENT_IGNORED_NO_MATCHING_SESSION");
   assert.equal(after.payload.diagnostics.last_sender_id, "2222222222222222");
 });
+
+
+test("PM Battle exposes a safe diagnostic code when the opening send fails", async () => {
+  const routes = new Map();
+  const battles = createPmBattles({
+    getApi: () => ({ getCurrentUserID: () => "9999999999999999" }),
+    isKnownGroup: id => id === "1234567890123456",
+    resolveMembers: async () => ({ members: [{ user_id: "1111111111111111", name: "Member One" }] }),
+    send: async () => {
+      const error = new Error("Messenger rejected the private send.");
+      error.code = "ECLIPSE_TEST_SEND_REJECTED";
+      throw error;
+    },
+    getHybridReply: async () => "unused",
+    now: () => 1_700_000_000_000,
+  });
+  const app = {
+    post(path, auth, handler) { routes.set("POST " + path, handler); },
+    get(path, auth, handler) { routes.set("GET " + path, handler); },
+  };
+  battles.registerRoutes(app, (_req, _res, next) => next());
+  const failed = response();
+  await routes.get("POST /api/dashboard/pm/battles/start")({
+    body: { confirmed: true, thread_id: "1234567890123456", user_id: "1111111111111111", opening_message: "hello" },
+  }, failed);
+  assert.equal(failed.statusCode, 502);
+  assert.equal(failed.payload.diagnostic_code, "ECLIPSE_TEST_SEND_REJECTED");
+  const diagnostics = response();
+  routes.get("GET /api/dashboard/pm/diagnostics")({}, diagnostics);
+  assert.equal(diagnostics.payload.diagnostics.last_error_code, "ECLIPSE_TEST_SEND_REJECTED");
+  assert.equal(diagnostics.payload.diagnostics.last_stage, "BATTLE_START_FAILED");
+});
