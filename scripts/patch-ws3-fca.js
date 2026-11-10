@@ -21,15 +21,15 @@ function patchDirectory(directory) {
 
       // Retain the legacy guard at this entry point for older ws3-fca layouts.
       // The shared patchSource helper normally applies it first.
-      const sendResponsePattern = /(^[ \\t]*)(?:const|let|var)\\s+messageInfo\\s*=\\s*resData\\.payload\\.actions\\.reduce\\s*\\(/m;
-      if (/resData\\.payload\\.actions\\.reduce\\s*\\(/.test(updated) &&
+      const sendResponsePattern = /(^[ \t]*)(?:const|let|var)\s+messageInfo\s*=\s*resData\.payload\.actions\.reduce\s*\(/m;
+      if (/resData\.payload\.actions\.reduce\s*\(/.test(updated) &&
           !updated.includes("Messenger send response missing payload.actions") &&
           sendResponsePattern.test(updated)) {
         updated = updated.replace(sendResponsePattern, (_match, indent) =>
           indent +
-          'if (!resData || !resData.payload || !Array.isArray(resData.payload.actions)) {\\n' +
-          indent + '  throw new Error("Messenger send response missing payload.actions (possible session, permission, or rate-limit response).");\\n' +
-          indent + '}\\n' +
+          'if (!resData || !resData.payload || !Array.isArray(resData.payload.actions)) {\n' +
+          indent + '  throw new Error("Messenger send response missing payload.actions (possible session, permission, or rate-limit response).");\n' +
+          indent + '}\n' +
           indent + 'const messageInfo = resData.payload.actions.reduce('
         );
       }
