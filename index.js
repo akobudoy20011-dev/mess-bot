@@ -953,6 +953,14 @@ function stopWatchdog() {
 // It is NOT an anti-detection or enforcement-evasion system.
 // ============================================================
 
+function readTrafficBoundedNumber(name, fallback, min, max) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
+  const parsed = Number(raw);
+  const value = Number.isFinite(parsed) ? parsed : fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
 const TRAFFIC_GOVERNOR = Object.freeze({
   globalPerMinute: Math.max(
     20,
@@ -977,6 +985,15 @@ const TRAFFIC_GOVERNOR = Object.freeze({
   queueMax: Math.max(
     50,
     Number(process.env.ECLIPSE_TRAFFIC_QUEUE_MAX || 300)
+  ),
+
+  // Old queued messages should not be delivered long after their context
+  // has passed. Expired jobs fail explicitly instead of creating a stale burst.
+  queueMaxAgeMs: readTrafficBoundedNumber(
+    "ECLIPSE_TRAFFIC_QUEUE_MAX_AGE_MS",
+    120_000,
+    5_000,
+    15 * 60_000
   ),
 
   baseGapMs: Math.max(
@@ -1495,6 +1512,7 @@ function trafficSafetyStatus() {
     mode: trafficMode(),
     queue: trafficSendQueue.length,
     queueMax: TRAFFIC_GOVERNOR.queueMax,
+    queueMaxAgeMs: TRAFFIC_GOVERNOR.queueMaxAgeMs,
     queuePercent: Math.round(
       (trafficSendQueue.length /
         TRAFFIC_GOVERNOR.queueMax) *
@@ -1640,6 +1658,35 @@ async function trafficProcessQueue() {
     while (trafficSendQueue.length) {
       const job =
         trafficSendQueue[0];
+
+      const enqueuedAt = Number(job.enqueuedAt);
+      const queueAgeMs = Number.isFinite(enqueuedAt) && enqueuedAt > 0
+        ? Math.max(0, trafficNow() - enqueuedAt)
+        : 0;
+
+      if (queueAgeMs > TRAFFIC_GOVERNOR.queueMaxAgeMs) {
+        trafficSendQueue.shift();
+        trafficTotalRejected++;
+        const expiredError = new Error(
+          "Queued Messenger send expired before delivery."
+        );
+        expiredError.code = "ECLIPSE_TRAFFIC_QUEUE_EXPIRED";
+        if (typeof job.callback === "function") {
+          try {
+            job.callback(expiredError);
+          } catch (callbackError) {
+            console.error(
+              "[TRAFFIC] Expired-send callback failed:",
+              callbackError?.message || callbackError
+            );
+          }
+        }
+        console.warn(
+          "[TRAFFIC] Dropped expired queued send in thread " +
+          String(job.threadID) + " after " + queueAgeMs + "ms."
+        );
+        continue;
+      }
 
       if (job.shouldSend && !job.shouldSend()) {
         trafficSendQueue.shift();
