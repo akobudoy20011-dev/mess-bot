@@ -15,7 +15,7 @@ function harness() {
   const battles = createPmBattles({
     getApi: () => ({ getCurrentUserID: () => "9999999999999999" }),
     isKnownGroup: id => id === "1234567890123456",
-    resolveMembers: async () => ({ members: [{ user_id: "1111111111111111", name: "Member One" }] }),
+    resolveMembers: async () => ({ members: [{ user_id: "1111111111111111", name: "Member One" }, { user_id: "2222222222222222", name: "Member Two" }] }),
     send: async (_api, message, userId) => { sent.push({ message, userId }); return { messageID: "sent-1" }; },
     getHybridReply: async ({ text }) => "comeback: " + text,
     now: () => clock,
