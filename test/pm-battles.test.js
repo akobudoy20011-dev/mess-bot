@@ -147,7 +147,7 @@ test("PM Battle diagnostics report listener and the last incoming event stage", 
 test("PM cognitive delay scales with message complexity and stays bounded", () => {
   const { calculateCognitiveDelayMs, MIN_COGNITIVE_DELAY_MS, MAX_COGNITIVE_DELAY_MS } = require("../pmBattles");
   const short = calculateCognitiveDelayMs("ok");
-  const detailed = calculateCognitiveDelayMs("Can you explain this? I have a few questions, and there are several details.\\nFirst point.\\nSecond point.");
+  const detailed = calculateCognitiveDelayMs("Can you explain this? I have a few questions, and there are several details.\nFirst point.\nSecond point.");
   const veryLong = calculateCognitiveDelayMs("word ".repeat(500));
   assert.ok(short >= MIN_COGNITIVE_DELAY_MS);
   assert.ok(detailed > short);
