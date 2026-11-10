@@ -17,6 +17,11 @@ function patchSource(source) {
       "    const summary = {",
       "      statusCode: Number(data && data.statusCode) || null,",
       "      bodyLength: typeof data?.body === \"string\" ? data.body.length : null,",
+      "      bodyFormat: typeof data?.body !== \"string\" ? (data?.body && typeof data.body === \"object\" ? \"object\" : \"unknown\") : (/^\\s*</.test(data.body) ? \"html\" : /^\\s*[\\[{]/.test(data.body) ? \"json-or-structured\" : \"text\"),",
+      "      requestMethod: typeof data?.request?.method === \"string\" ? data.request.method.slice(0, 12) : null,",
+      "      requestHost: typeof data?.request?.uri?.hostname === \"string\" ? data.request.uri.hostname.slice(0, 100) : null,",
+      "      requestPath: typeof data?.request?.uri?.pathname === \"string\" ? data.request.uri.pathname.replace(/[^A-Za-z0-9_./-]/g, \"\").slice(0, 160) : null,",
+      "      responseContentType: typeof data?.headers?.[\"content-type\"] === \"string\" ? data.headers[\"content-type\"].split(\";\")[0].slice(0, 80) : null,"
       "    };",
       "    if (typeof data?.body === \"string\") {",
       "      try {",
