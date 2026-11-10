@@ -21,7 +21,7 @@ function patchSource(source) {
       "      requestMethod: typeof data?.request?.method === \"string\" ? data.request.method.slice(0, 12) : null,",
       "      requestHost: typeof data?.request?.uri?.hostname === \"string\" ? data.request.uri.hostname.slice(0, 100) : null,",
       "      requestPath: typeof data?.request?.uri?.pathname === \"string\" ? data.request.uri.pathname.replace(/[^A-Za-z0-9_./-]/g, \"\").slice(0, 160) : null,",
-      "      responseContentType: typeof data?.headers?.[\"content-type\"] === \"string\" ? data.headers[\"content-type\"].split(\";\")[0].slice(0, 80) : null,"
+      "      responseContentType: typeof data?.headers?.[\"content-type\"] === \"string\" ? data.headers[\"content-type\"].split(\";\")[0].slice(0, 80) : null,",
       "    };",
       "    if (typeof data?.body === \"string\") {",
       "      try {",
