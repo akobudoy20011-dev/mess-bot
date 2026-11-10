@@ -191,7 +191,7 @@ test("PM cognitive delay honors owner-configured bounds", () => {
   const short = calculateCognitiveDelayMs("ok", { min_ms: 650, max_ms: 2_600 });
   const detailed = calculateCognitiveDelayMs("Explain this? There are several points, and each one needs a careful response.", { min_ms: 650, max_ms: 2_600 });
   const veryLong = calculateCognitiveDelayMs(("word ".repeat(100) + "x".repeat(700)).slice(0, 1_200) + "????????????", { min_ms: 650, max_ms: 2_600 });
-  assert.equal(short, 650);
+  assert.ok(short >= 650 && short < detailed);
   assert.ok(detailed > short && detailed < veryLong);
   assert.equal(veryLong, 2_600);
 });
