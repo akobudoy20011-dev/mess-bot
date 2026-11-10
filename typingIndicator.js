@@ -118,6 +118,23 @@ async function typeBeforeSend(api, threadID, message, opts = {}, send) {
     if (!opts.skip && duration > 0) {
       await new Promise((resolve) => setTimeout(resolve, duration));
     }
+    const sendTimeoutMs = Number(opts.sendTimeoutMs);
+    if (Number.isFinite(sendTimeoutMs) && sendTimeoutMs > 0) {
+      let timeout;
+      try {
+        return await Promise.race([
+          Promise.resolve().then(send),
+          new Promise((_, reject) => {
+            timeout = setTimeout(
+              () => reject(new Error("message send timed out")),
+              sendTimeoutMs
+            );
+          })
+        ]);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
     return await send();
   } finally {
     stopTyping(api, threadID);
