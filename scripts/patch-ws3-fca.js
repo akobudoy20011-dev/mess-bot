@@ -19,6 +19,21 @@ function patchDirectory(directory) {
       const source = fs.readFileSync(file, "utf8");
       let updated = patchSource(source);
 
+      // Retain the legacy guard at this entry point for older ws3-fca layouts.
+      // The shared patchSource helper normally applies it first.
+      const sendResponsePattern = /(^[ \\t]*)(?:const|let|var)\\s+messageInfo\\s*=\\s*resData\\.payload\\.actions\\.reduce\\s*\\(/m;
+      if (/resData\\.payload\\.actions\\.reduce\\s*\\(/.test(updated) &&
+          !updated.includes("Messenger send response missing payload.actions") &&
+          sendResponsePattern.test(updated)) {
+        updated = updated.replace(sendResponsePattern, (_match, indent) =>
+          indent +
+          'if (!resData || !resData.payload || !Array.isArray(resData.payload.actions)) {\\n' +
+          indent + '  throw new Error("Messenger send response missing payload.actions (possible session, permission, or rate-limit response).");\\n' +
+          indent + '}\\n' +
+          indent + 'const messageInfo = resData.payload.actions.reduce('
+        );
+      }
+
       // A 1-second MQTT reconnect loop can amplify Messenger 1675004 rate
       // limits into a reconnect storm. Back off reconnects to 30 seconds.
       if (entry.name === "listenMqtt.js") {
