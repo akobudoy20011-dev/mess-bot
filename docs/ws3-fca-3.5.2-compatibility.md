@@ -25,6 +25,12 @@ The following call paths already handle Promise-returning methods as well as cal
 
 The former 2.0.1 source-rewriting helper and its package-parser fixture tests are removed from this migration branch. The postinstall now only validates the installed 3.5.2 package and does not modify dependency source files.
 
+## Shared feature compatibility layer
+
+Added `messengerApiCompat.js` as a single boundary for feature modules. It sends raw ws3-fca 3.5.2 group messages using the Promise signature `sendMessage(message, threadID, replyToMessageID, false)`, while preserving the Traffic Governor proxy callback contract when the guarded API is supplied. The same helper handles Promise/callback edit and reaction paths with single-settlement timeouts.
+
+Migrated feature call sites include Burst & Roast, Games, Exams, Auto Welcome, Live Chat, Slots, Investigations, moderation, AntiSpam, picture delivery, and the shared reply utility. Attachment sends receive a longer timeout so the helper does not abandon a queued upload before the Traffic Governor's delivery window.
+
 ## Safety and verification boundaries
 
 - The bot continues to use a personal account session; this change does not enable Page mode.
