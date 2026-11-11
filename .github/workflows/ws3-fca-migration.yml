@@ -1,0 +1,44 @@
+name: ws3-fca 3.5.2 migration validation
+
+on:
+  push:
+    branches:
+      - upgrade/ws3-fca-3.5.2-compatibility
+
+permissions:
+  contents: write
+
+jobs:
+  compatibility:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out migration branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Regenerate npm lockfile for the pinned dependency
+        run: npm install --package-lock-only --ignore-scripts
+
+      - name: Commit generated lockfile when it changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: regenerate lockfile for ws3-fca 3.5.2"
+            git push
+          fi
+
+      - name: Install exact locked dependencies
+        run: npm ci
+
+      - name: Run repository verification
+        run: npm run verify
