@@ -530,9 +530,9 @@ function registerGroupProfileRoutes(app, { auth, getApi, isKnownGroup, db, audit
     if (!threadId) return;
     const enabled = req.body?.enabled;
     const targetUserId = String(req.body?.target_user_id || "").trim();
-    const targetName = String(req.body?.target_name || "").replace(/\\s+/g, " ").trim().slice(0, 100);
+    const targetName = String(req.body?.target_name || "").replace(/\s+/g, " ").trim().slice(0, 100);
     if (typeof enabled !== "boolean") return res.status(400).json({ ok: false, error: "Choose whether targeted laugh is enabled." });
-    if (enabled && !/^\\d{6,32}$/.test(targetUserId)) return res.status(400).json({ ok: false, error: "Choose a valid member from this group's member list." });
+    if (enabled && !/^\d{6,32}$/.test(targetUserId)) return res.status(400).json({ ok: false, error: "Choose a valid member from this group's member list." });
     try {
       await targetedLaughSchemaReady;
       const result = await db.query(
