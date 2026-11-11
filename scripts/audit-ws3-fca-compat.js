@@ -25,6 +25,7 @@ const checks = [
   ["moderation thread-info/list lookups accept Promise results", /api\.getThreadInfo\(threadID,[\s\S]*result\.then\(/.test(read("moderation.js")) && /api\.getThreadList\(1000, null, \[\], finish\)[\s\S]*result\.then\(/.test(read("moderation.js"))],
   ["group membership fallback wrapper accepts Promise results", /function callbackCall\([\s\S]*result\.then\(data => finish\(null, data\)/.test(read("antiSpam.js"))],
   ["no active runtime comments still describe 2.0.1 reaction signatures", !/ws3-fca@2\.0\.1|ws3-fca 2\.0\.1/.test(read("banat-human.js") + read("messengerSendRouting.js") + read("index.js"))],
+  ["obsolete 2.0.1 source patch helper and fixture are removed", !fs.existsSync(path.join(root, "scripts/ws3-fca-error-patch.js")) && !fs.existsSync(path.join(root, "test/ws3-fca-error-patch.test.js")) && !read("package.json").includes("ws3-fca-error-patch.js")],
 ];
 
 let failed = 0;
