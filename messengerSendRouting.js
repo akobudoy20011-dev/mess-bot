@@ -47,9 +47,13 @@ function invokeMessengerSend(api, job, callback) {
         job.replyToMessageID || undefined
       );
     } else {
-      // Keep group sends on the standard sendMessage path. The fourth
-      // argument explicitly selects single-user routing when requested.
-      const isSingleUser = job.isGroup === false;
+      // Keep group sends on the standard sendMessage path. Preserve the
+      // legacy <=15-digit private-thread fallback only when callers supplied
+      // no explicit classification; known groups and explicit intent win.
+      const threadKey = String(job.threadID == null ? "" : job.threadID);
+      const legacyPrivateFallback =
+        job.isGroup == null && /^\\d{6,15}$/.test(threadKey);
+      const isSingleUser = job.isGroup === false || legacyPrivateFallback;
       result = api.sendMessage(
         job.message,
         job.threadID,
