@@ -158,8 +158,18 @@ function correctTypos(text, options = {}) {
     if (!replacement || replacement === lower) continue;
 
     const corrected = preserveCase(original, replacement);
-    output = output.slice(0, start) + corrected + output.slice(start + original.length);
     corrections.push({ original, corrected, index: start });
+  }
+
+  if (corrections.length) {
+    const parts = [];
+    let cursor = 0;
+    for (const correction of corrections) {
+      parts.push(source.slice(cursor, correction.index), correction.corrected);
+      cursor = correction.index + correction.original.length;
+    }
+    parts.push(source.slice(cursor));
+    output = parts.join("");
   }
 
   return {
