@@ -60,15 +60,13 @@ function createMessageDebouncer(options = {}) {
       };
       buffers.set(normalizedKey, buffer);
       buffer.maxTimer = setTimeout(() => flush(normalizedKey), maxWaitMs);
-      buffer.maxTimer.unref?.();
-    }
+      }
 
     const messageID = String(item.messageID || item.event?.messageID || "").trim();
     if (messageID && buffer.messages.some(existing => existing.messageID === messageID)) {
       clearTimeout(buffer.timer);
       buffer.timer = setTimeout(() => flush(normalizedKey), delayMs);
-      buffer.timer.unref?.();
-      return true;
+        return true;
     }
 
     const originalText = String(item.originalText ?? item.text ?? "").trim();
@@ -93,7 +91,6 @@ function createMessageDebouncer(options = {}) {
 
     clearTimeout(buffer.timer);
     buffer.timer = setTimeout(() => flush(normalizedKey), delayMs);
-    buffer.timer.unref?.();
     return true;
   }
 
