@@ -103,7 +103,7 @@ function correctTypos(text, options = {}) {
 
   const corrections = [];
   let output = source;
-  const wordPattern = /[A-Za-z]{4,18}/g;
+  const wordPattern = /[A-Za-z]{3,18}/g;
   const matches = [...source.matchAll(wordPattern)];
 
   for (const match of matches) {
