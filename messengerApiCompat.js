@@ -1,6 +1,7 @@
 "use strict";
 
 const DEFAULT_TIMEOUT_MS = 15000;
+const DEFAULT_SEND_TIMEOUT_MS = 70000;
 
 function createCall(api, method, buildArgs, timeoutMs = DEFAULT_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
@@ -45,7 +46,7 @@ function createCall(api, method, buildArgs, timeoutMs = DEFAULT_TIMEOUT_MS) {
  */
 function sendGroupMessage(api, message, threadID, options = {}) {
   const replyToMessageID = options.replyToMessageID || undefined;
-  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : DEFAULT_SEND_TIMEOUT_MS;
   return createCall(api, "sendMessage", (finish, isTrafficProxy) => (
     isTrafficProxy
       ? [message, String(threadID), finish, replyToMessageID, true]
