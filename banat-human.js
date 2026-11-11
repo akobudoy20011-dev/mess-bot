@@ -337,7 +337,7 @@ function sendBanatReplyWithTyping(
                   null;
 
               if (sentMessageID) {
-                const typoCorrection = correctTypos(prepared.text, { maxCorrections: 1 });
+                const typoCorrection = correctTypos(prepared.text, { maxCorrections: 3 });
                 if (typoCorrection.changed) {
                   const editTimer = setTimeout(() => {
                     editMessage(api, typoCorrection.text, String(sentMessageID), { timeoutMs: 12000 })
