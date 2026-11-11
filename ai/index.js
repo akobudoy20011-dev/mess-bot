@@ -10,6 +10,13 @@ const {
 
 const { buildMessages } = require("./prompt");
 const { generateReply } = require("./provider");
+const { createMessageDebouncer } = require("./message-debounce");
+const { correctTypos } = require("./typo-correction");
+const { editMessage } = require("../messengerApiCompat");
+
+const aiMessageDebouncer = createMessageDebouncer({
+  onError: (error, key) => console.error("[AI DEBOUNCE] Failed for conversation " + key + ":", error?.message || error),
+});
 
 const {
   getRelevantMemories,
@@ -34,15 +41,46 @@ const CHARACTER_ID = "lucien";
 
 function send(api, message, threadID) {
   return new Promise((resolve, reject) => {
-    api.sendMessage(
-      message,
-      threadID,
-      (error) => {
-        if (error) reject(error);
-        else resolve();
+    let settled = false;
+    const finish = (error, messageInfo) => {
+      if (settled) return;
+      settled = true;
+      if (error) reject(error);
+      else resolve(messageInfo || null);
+    };
+
+    try {
+      const result = api.sendMessage(message, threadID, finish);
+      if (result && typeof result.then === "function") {
+        result.then(value => finish(null, value), finish);
       }
-    );
+    } catch (error) {
+      finish(error);
+    }
   });
+}
+
+function extractMessageID(messageInfo) {
+  if (typeof messageInfo === "string" || typeof messageInfo === "number") {
+    return String(messageInfo).trim();
+  }
+  return String(
+    messageInfo?.messageID ||
+    messageInfo?.messageId ||
+    messageInfo?.message_id ||
+    messageInfo?.mid ||
+    messageInfo?.id ||
+    ""
+  ).trim();
+}
+
+function scheduleMessageEdit(api, messageID, correctedText) {
+  const timer = setTimeout(() => {
+    editMessage(api, correctedText, messageID, { timeoutMs: 12000 })
+      .then(() => console.log("[AI TYPO] Corrected a detected typo in sent message " + messageID + "."))
+      .catch(error => console.warn("[AI TYPO] Could not edit message " + messageID + ":", error?.message || error));
+  }, 850);
+  timer.unref?.();
 }
 
 
@@ -67,7 +105,8 @@ async function handleAiMessage(
   api,
   event,
   text,
-  originalText
+  originalText,
+  options = {}
 ) {
   const normalized = String(
     text || ""
@@ -343,6 +382,33 @@ async function handleAiMessage(
     return false;
   }
 
+  // Coalesce rapid consecutive messages from this sender in this thread.
+  // Commands are handled above and never wait in this conversational buffer.
+  if (options.bypassDebounce !== true) {
+    const debounceKey = threadID + ":" + userID;
+    aiMessageDebouncer.enqueue(
+      debounceKey,
+      {
+        event,
+        text: original,
+        originalText: original,
+        messageID: event.messageID,
+      },
+      (batch) => handleAiMessage(
+        api,
+        {
+          ...batch.event,
+          body: batch.originalText,
+          messageID: batch.event?.messageID || batch.messageIDs?.[batch.messageIDs.length - 1],
+        },
+        batch.text,
+        batch.originalText,
+        { bypassDebounce: true }
+      )
+    );
+    return true;
+  }
+
 
   try {
     /*
@@ -464,10 +530,13 @@ async function handleAiMessage(
       original
     );
 
+    const typoCorrection = correctTypos(result.reply, { maxCorrections: 1 });
+    const finalReply = typoCorrection.text;
+
     await saveMessage(
       session.conversation_id,
       "assistant",
-      result.reply
+      finalReply
     );
 
 
@@ -506,11 +575,20 @@ async function handleAiMessage(
     /*
      * Send final response.
      */
-    await send(
+    const sentMessageInfo = await send(
       api,
       result.reply,
       threadID
     );
+
+    if (typoCorrection.changed) {
+      const sentMessageID = extractMessageID(sentMessageInfo);
+      if (sentMessageID) {
+        scheduleMessageEdit(api, sentMessageID, finalReply);
+      } else {
+        console.warn("[AI TYPO] A likely typo was detected, but Messenger returned no message ID; edit skipped.");
+      }
+    }
 
   } catch (error) {
     console.error(
