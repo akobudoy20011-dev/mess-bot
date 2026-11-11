@@ -52,7 +52,7 @@ function invokeMessengerSend(api, job, callback) {
       // no explicit classification; known groups and explicit intent win.
       const threadKey = String(job.threadID == null ? "" : job.threadID);
       const legacyPrivateFallback =
-        job.isGroup == null && /^\\d{6,15}$/.test(threadKey);
+        job.isGroup == null && /^\d{6,15}$/.test(threadKey);
       const isSingleUser = job.isGroup === false || legacyPrivateFallback;
       result = api.sendMessage(
         job.message,
