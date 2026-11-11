@@ -21,6 +21,10 @@ The following call paths already handle Promise-returning methods as well as cal
 - Membership operations: `antiSpam.js` and `moderation.js`.
 - Message editing: `index.js`, `exam-manager.js`, `games.js`, and `investigations/index.js`.
 
+## Legacy patch removal
+
+The former 2.0.1 source-rewriting helper and its package-parser fixture tests are removed from this migration branch. The postinstall now only validates the installed 3.5.2 package and does not modify dependency source files.
+
 ## Safety and verification boundaries
 
 - The bot continues to use a personal account session; this change does not enable Page mode.
