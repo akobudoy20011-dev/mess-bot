@@ -491,15 +491,11 @@ function registerGroupProfileRoutes(app, { auth, getApi, isKnownGroup, db, audit
     try {
       let expectedTitle = "";
       if (enabled && mode === "normal") {
-        const saved = await db.query("SELECT expected_title FROM group_photo_guard WHERE thread_id = $1", [threadId]);
-        expectedTitle = String(saved.rows[0]?.expected_title || "").trim();
-        if (!expectedTitle) {
-          const api = getApi();
-          if (!api) return res.status(503).json({ ok: false, error: "The bot is not connected to Messenger right now." });
-          const info = await withTimeout(getThreadInfoWithFallback(api, threadId, { promise: null }), 10_000);
-          expectedTitle = getGroupTitle(info) || "";
-          if (!expectedTitle) return res.status(409).json({ ok: false, error: "Could not read this group's current name. Refresh the group list and try again." });
-        }
+        const api = getApi();
+        if (!api) return res.status(503).json({ ok: false, error: "The bot is not connected to Messenger right now." });
+        const info = await withTimeout(getThreadInfoWithFallback(api, threadId, { promise: null }), 10_000);
+        expectedTitle = getGroupTitle(info) || "";
+        if (!expectedTitle) return res.status(409).json({ ok: false, error: "Could not read this group's current name. Refresh the group list and try again." });
       }
       const result = await db.query(
         "INSERT INTO group_photo_guard(thread_id, name_lock_enabled, name_lock_mode, name_cycle_names, name_cycle_index, expected_title, updated_at) " +
