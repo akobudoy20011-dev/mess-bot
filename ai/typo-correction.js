@@ -14,7 +14,7 @@ const KEYBOARD_NEIGHBORS = Object.freeze({
 const PROTECTED_WORDS = new Set([
   "bro", "bruh", "gonna", "wanna", "gotta", "lemme", "imma", "tryna",
   "nah", "yep", "yeah", "tho", "lol", "lmao", "lmfao", "idk", "imo",
-  "tbh", " rn", "pls", "plz", "u", "ur", "bc", "cuz", "coz", "gurl",
+  "tbh", "rn", "pls", "plz", "u", "ur", "bc", "cuz", "coz", "gurl",
   "sis", "fam", "gc", "pm", "op", "fr", "nvm", "omg", "wtf", "asap",
 ]);
 
