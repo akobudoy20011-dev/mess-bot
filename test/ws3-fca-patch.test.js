@@ -41,7 +41,7 @@ test("ws3-fca patch emits privacy-safe PM request shape diagnostics", () => {
     '  defaultFuncs',
     '    .post("https://www.facebook.com/messaging/send/", ctx.jar, form)',
     '}'
-  ].join("\\n");
+  ].join("\n");
   const patched = patchSource(source);
   assert.match(patched, /ECLIPSE_PM_SEND_SHAPE_V1_LOG/);
   assert.match(patched, /hasOtherUserFbid/);
