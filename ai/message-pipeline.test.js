@@ -55,7 +55,30 @@ test("typo correction handles common swaps and nearby keyboard errors", () => {
   assert.equal(findSingleEditCorrection("goimg"), "going");
 });
 
-test("typo correction does not invent a distant-key correction", () => {
+test("typo correction handles short common mistakes and does not invent distant-key corrections", () => {
+  assert.equal(correctTypos("teh").text, "the");
   assert.equal(correctTypos("ea").text, "ea");
   assert.equal(correctTypos("https://example.com/becuase").text, "https://example.com/becuase");
+});
+
+test("debouncer serializes successive turns for the same conversation", async () => {
+  const debouncer = createMessageDebouncer({ delayMs: 10, maxWaitMs: 100 });
+  let releaseFirst;
+  const firstStarted = new Promise(resolve => {
+    debouncer.enqueue("thread:user", { text: "first", event: {}, messageID: "a" }, async () => {
+      resolve();
+      await new Promise(done => { releaseFirst = done; });
+    });
+  });
+  await firstStarted;
+
+  let secondFlushed = false;
+  debouncer.enqueue("thread:user", { text: "second", event: {}, messageID: "b" }, () => {
+    secondFlushed = true;
+  });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(secondFlushed, false);
+  releaseFirst();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(secondFlushed, true);
 });
