@@ -1,8 +1,8 @@
 "use strict";
 
 /**
- * Resolve explicit thread intent before sending. Unknown IDs retain the
- * conservative group default; private dashboard workflows pass isGroup:false.
+ * Resolve explicit thread intent before sending. Known groups and explicit
+ * caller intent win; unknown short numeric IDs retain the legacy private fallback.
  */
 function resolveMessengerIsGroup(threadID, requestedIsGroup, knownGroupIds) {
   if (typeof requestedIsGroup === "boolean") return requestedIsGroup;
