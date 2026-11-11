@@ -644,4 +644,5 @@ module.exports = {
   normalizePhotoUrl,
   getImageUrl,
   runGuardCheck,
+  runNameCycleTick,
 };
