@@ -62,7 +62,7 @@ test("typo correction handles short common mistakes and does not invent distant-
 });
 
 test("typo correction fixes several clear mistakes in one message", () => {
-  const result = correctTypos("becasue i remeber somthing from tommorow");
+  const result = correctTypos("becasue i remeber somthing from tommorow", { maxCorrections: 3 });
   assert.equal(result.text, "because i remember something from tomorrow");
   assert.equal(result.corrections.length, 3);
 });
