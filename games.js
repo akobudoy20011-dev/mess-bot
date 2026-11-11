@@ -4090,9 +4090,20 @@ async function chamberResolveName(api, event, threadID, userID) {
     if (api && typeof api.getUserInfo === "function") {
       const info = await chamberWithTimeout(
         new Promise((resolve, reject) => {
-          api.getUserInfo(userID, (error, data) =>
-            error ? reject(error) : resolve(data)
-          );
+          let settled = false;
+          const finish = (error, data) => {
+            if (settled) return;
+            settled = true;
+            error ? reject(error) : resolve(data);
+          };
+          try {
+            const result = api.getUserInfo(userID, finish);
+            if (result && typeof result.then === "function") {
+              result.then(data => finish(null, data), error => finish(error));
+            }
+          } catch (error) {
+            finish(error);
+          }
         }),
         4000,
         "getUserInfo"
