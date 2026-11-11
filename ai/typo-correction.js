@@ -11,8 +11,46 @@ const KEYBOARD_NEIGHBORS = Object.freeze({
   b: "vghn", n: "bhjm", m: "njk",
 });
 
+const PROTECTED_WORDS = new Set([
+  "bro", "bruh", "gonna", "wanna", "gotta", "lemme", "imma", "tryna",
+  "nah", "yep", "yeah", "tho", "lol", "lmao", "lmfao", "idk", "imo",
+  "tbh", " rn", "pls", "plz", "u", "ur", "bc", "cuz", "coz", "gurl",
+  "sis", "fam", "gc", "pm", "op", "fr", "nvm", "omg", "wtf", "asap",
+]);
+
 const COMMON_CORRECTIONS = Object.freeze({
   becuase: "because",
+  becasue: "because",
+  whcih: "which",
+  wich: "which",
+  tommorow: "tomorrow",
+  remeber: "remember",
+  agian: "again",
+  somthing: "something",
+  throught: "through",
+  seperately: "separately",
+  embarassed: "embarrassed",
+  untill: "until",
+  occurrance: "occurrence",
+  goverment: "government",
+  responsibile: "responsible",
+  begining: "beginning",
+  knowlege: "knowledge",
+  priviledge: "privilege",
+  acheive: "achieve",
+  arguement: "argument",
+  calender: "calendar",
+  concious: "conscious",
+  independant: "independent",
+  liason: "liaison",
+  maintenence: "maintenance",
+  neccessary: "necessary",
+  occassionally: "occasionally",
+  prefered: "preferred",
+  questionaire: "questionnaire",
+  sucessful: "successful",
+  truely: "truly",
+  wich: "which",
   teh: "the",
   thier: "their",
   recieve: "receive",
@@ -115,6 +153,7 @@ function correctTypos(text, options = {}) {
     if (original === original.toUpperCase() && original.length <= 6) continue;
 
     const lower = original.toLowerCase();
+    if (PROTECTED_WORDS.has(lower)) continue;
     const replacement = COMMON_CORRECTIONS[lower] || findSingleEditCorrection(lower);
     if (!replacement || replacement === lower) continue;
 
@@ -133,6 +172,7 @@ function correctTypos(text, options = {}) {
 module.exports = {
   KEYBOARD_NEIGHBORS,
   COMMON_CORRECTIONS,
+  PROTECTED_WORDS,
   findSingleEditCorrection,
   correctTypos,
 };
