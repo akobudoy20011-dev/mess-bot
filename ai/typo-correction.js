@@ -16,6 +16,7 @@ const COMMON_CORRECTIONS = Object.freeze({
   teh: "the",
   thier: "their",
   recieve: "receive",
+  recieved: "received",
   recieveing: "receiving",
   seperate: "separate",
   definately: "definitely",
