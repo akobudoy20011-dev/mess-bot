@@ -61,6 +61,17 @@ test("typo correction handles short common mistakes and does not invent distant-
   assert.equal(correctTypos("https://example.com/becuase").text, "https://example.com/becuase");
 });
 
+test("typo correction fixes several clear mistakes in one message", () => {
+  const result = correctTypos("becasue i remeber somthing from tommorow");
+  assert.equal(result.text, "because i remember something from tomorrow");
+  assert.equal(result.corrections.length, 3);
+});
+
+test("typo correction preserves common Taglish, slang, and chat shorthand", () => {
+  const source = "bro, wala na, sana ok ka tho gonna be there";
+  assert.equal(correctTypos(source).text, source);
+});
+
 test("debouncer serializes successive turns for the same conversation", async () => {
   const debouncer = createMessageDebouncer({ delayMs: 10, maxWaitMs: 100 });
   let releaseFirst;
