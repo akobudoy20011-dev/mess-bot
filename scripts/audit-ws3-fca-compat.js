@@ -26,6 +26,14 @@ const checks = [
   ["group membership fallback wrapper accepts Promise results", /function callbackCall\([\s\S]*result\.then\(data => finish\(null, data\)/.test(read("antiSpam.js"))],
   ["no active runtime comments still describe 2.0.1 reaction signatures", !/ws3-fca@2\.0\.1|ws3-fca 2\.0\.1/.test(read("banat-human.js") + read("messengerSendRouting.js") + read("index.js"))],
   ["obsolete 2.0.1 source patch helper and fixture are removed", !fs.existsSync(path.join(root, "scripts/ws3-fca-error-patch.js")) && !fs.existsSync(path.join(root, "test/ws3-fca-error-patch.test.js")) && !read("package.json").includes("ws3-fca-error-patch.js")],
+  ["shared compatibility helper exists and exports send/edit/reaction adapters", /function sendGroupMessage/.test(read("messengerApiCompat.js")) && /function editMessage/.test(read("messengerApiCompat.js")) && /function setMessageReactionMqtt/.test(read("messengerApiCompat.js"))],
+  ["raw 3.5.2 group send uses the standard Promise argument order", /\[message, String\(threadID\), replyToMessageID, false\]/.test(read("messengerApiCompat.js"))],
+  ["Traffic Governor sends preserve its callback bridge", /\[message, String\(threadID\), finish, replyToMessageID, true\]/.test(read("messengerApiCompat.js"))],
+  ["Burst and Roast uses shared send and reaction adapters", /sendGroupMessage\(api, text, threadID\)/.test(read("burstRoastSettings.js")) && /setMessageReaction\(api,/.test(read("burstRoastSettings.js"))],
+  ["Games uses shared send, edit, and reaction adapters", /sendGroupMessage\(api, text, threadID/.test(read("games.js")) && /editMessengerMessage\(/.test(read("games.js")) && /setMessageReaction\(api,/.test(read("games.js"))],
+  ["Auto Welcome and Live Chat use the shared send adapter", /sendGroupMessage\(api, payload, threadID\)/.test(read("autoWelcome.js")) && /sendGroupMessage\(api, text, id\)/.test(read("liveChat.js"))],
+  ["Exams, slots, and investigations use the shared send adapter", /sendGroupMessage\(api, text, threadID\)/.test(read("exam-manager.js")) && /sendGroupMessage\(api, text, threadID\)/.test(read("slots.js")) && /sendGroupMessage\(api, text, String\(threadID\)/.test(read("investigations/index.js"))],
+  ["Moderation, AntiSpam, and picture delivery use the shared send adapter", /sendGroupMessage\(api, message, threadID\)/.test(read("moderation.js")) && /sendGroupMessage\(api, text, threadID/.test(read("antiSpam.js")) && /sendGroupMessage\(api, outgoingMessage, threadID/.test(read("pictures.js"))],
 ];
 
 let failed = 0;
