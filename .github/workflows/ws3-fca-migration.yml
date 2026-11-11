@@ -37,8 +37,11 @@ jobs:
             git push
           fi
 
-      - name: Install exact locked dependencies
-        run: npm ci
+      - name: Install exact locked dependencies without third-party binary downloads
+        run: npm ci --ignore-scripts
+
+      - name: Validate the pinned ws3-fca package
+        run: node scripts/patch-ws3-fca.js
 
       - name: Run repository verification
         run: npm run verify
