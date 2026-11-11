@@ -64,6 +64,23 @@ test("reply sends retain the reply ID in the 3.5.2 MQTT signature", async () => 
   assert.deepEqual(received, ["reply", "123456789012345678", "mid.123"]);
 });
 
+test("unknown short numeric thread IDs retain legacy private routing", async () => {
+  let received;
+  const api = {
+    sendMessage(...args) {
+      received = args;
+      return Promise.resolve({ messageID: "legacy-private-1" });
+    },
+  };
+  await invokeMessengerSend(api, {
+    message: "private reply",
+    threadID: "61595042368860",
+    replyToMessageID: null,
+    isGroup: null,
+  }, () => {});
+  assert.deepEqual(received, ["private reply", "61595042368860", undefined, true]);
+});
+
 test("ordinary group sends stay on standard 3.5.2 sendMessage", async () => {
   let received;
   const api = {
