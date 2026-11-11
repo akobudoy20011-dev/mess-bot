@@ -16,6 +16,7 @@ function createMessageDebouncer(options = {}) {
   const maxMessages = boundedNumber(options.maxMessages, DEFAULT_MAX_MESSAGES, 2, 30);
   const maxChars = boundedNumber(options.maxChars, DEFAULT_MAX_CHARS, 256, 12000);
   const buffers = new Map();
+  const inFlight = new Set();
 
   function flush(key) {
     const buffer = buffers.get(key);
@@ -60,7 +61,10 @@ function createMessageDebouncer(options = {}) {
       };
       buffers.set(normalizedKey, buffer);
       buffer.maxTimer = setTimeout(() => flush(normalizedKey), maxWaitMs);
-      }
+    } else {
+      // Use the most recently active API/handler after a reconnect.
+      buffer.onFlush = onFlush;
+    }
 
     const messageID = String(item.messageID || item.event?.messageID || "").trim();
     if (messageID && buffer.messages.some(existing => existing.messageID === messageID)) {
