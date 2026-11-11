@@ -18,6 +18,8 @@ const {
   humanizationProfile,
 } = require("./human-mimic/index");
 const { typeBeforeSend, startTyping } = require("./typingIndicator");
+const { correctTypos } = require("./ai/typo-correction");
+const { editMessage } = require("./messengerApiCompat");
 
 const BANAT_REPLY_DELAY_MS = Math.max(
   0,
@@ -335,6 +337,16 @@ function sendBanatReplyWithTyping(
                   null;
 
               if (sentMessageID) {
+                const typoCorrection = correctTypos(prepared.text, { maxCorrections: 1 });
+                if (typoCorrection.changed) {
+                  const editTimer = setTimeout(() => {
+                    editMessage(api, typoCorrection.text, String(sentMessageID), { timeoutMs: 12000 })
+                      .then(() => console.log("[BANAT TYPO] Corrected a detected typo in sent message " + String(sentMessageID) + "."))
+                      .catch(error => console.warn("[BANAT TYPO] Could not edit message " + String(sentMessageID) + ":", error?.message || error));
+                  }, 850);
+                  editTimer.unref?.();
+                }
+
                 const reactionDelayMs = Math.max(
                   350,
                   Math.min(
