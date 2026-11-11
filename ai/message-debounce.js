@@ -84,13 +84,11 @@ function createMessageDebouncer(options = {}) {
 
     while (buffer.messages.length > maxMessages) buffer.messages.shift();
 
-    const totalChars = buffer.messages.reduce((sum, message) => sum + message.originalText.length, 0);
+    let totalChars = buffer.messages.reduce((sum, message) => sum + message.originalText.length, 0);
     while (buffer.messages.length > 1 && totalChars > maxChars) {
       const removed = buffer.messages.shift();
-      // Recompute below; bounded to at most maxMessages entries.
       if (!removed) break;
-      const remainingChars = buffer.messages.reduce((sum, message) => sum + message.originalText.length, 0);
-      if (remainingChars <= maxChars) break;
+      totalChars -= removed.originalText.length;
     }
 
     clearTimeout(buffer.timer);
