@@ -30,7 +30,7 @@ function createJaidenTargetCountdown(options = {}) {
       await persistState({
         threadId, targetId: state.targetId, targetName: state.targetName || "",
         lockedAt: state.lockedAt, lastActivityAt: state.lastActivityAt,
-        countdownStartedAt: state.countdownStartedAt || null, nextNumber: state.nextNumber || 1, status: state.retryBlocked ? "send_failed" : state.forceMode ? "force_counting" : state.counting ? "counting" : "waiting",
+        countdownStartedAt: state.countdownStartedAt || null, nextNumber: state.nextNumber || 1, status: state.forceMode ? (state.retryBlocked ? "force_send_failed" : "force_counting") : state.retryBlocked ? "send_failed" : state.counting ? "counting" : "waiting",
       });
     } catch (error) {
       console.error("[JAIDEN COUNTDOWN] Could not persist state for thread " + threadId + ":", error?.message || error);
@@ -387,7 +387,7 @@ function createJaidenTargetCountdown(options = {}) {
         if (saved && String(saved.targetId) === targetId) {
           state = { targetId, targetName: String(saved.targetName || target?.target_name || ''),
             lockedAt: Number(saved.lockedAt) || Date.now(), lastActivityAt: Number(saved.lastActivityAt) || Date.now(),
-            countdownStartedAt: Number(saved.countdownStartedAt) || null, nextNumber: Math.max(1, Number(saved.nextNumber) || 1), retryNotBeforeAt: 0, retryBlocked: saved.status === "send_failed", timer: null, generation: 0,
+            countdownStartedAt: Number(saved.countdownStartedAt) || null, nextNumber: Math.max(1, Number(saved.nextNumber) || 1), retryNotBeforeAt: 0, retryBlocked: saved.status === "send_failed" || saved.status === "force_send_failed", timer: null, generation: 0,
             counting: false, forceMode: saved.status === "force_counting", api, };
           states.set(threadKey, state);
         }
@@ -434,9 +434,9 @@ function createJaidenTargetCountdown(options = {}) {
       }
       const state = { targetId, targetName: String(saved.targetName || currentTarget?.target_name || ''),
         lockedAt: Number(saved.lockedAt) || Date.now(), lastActivityAt: Number(saved.lastActivityAt) || Date.now(),
-        countdownStartedAt: Number(saved.countdownStartedAt) || null, nextNumber: Math.max(1, Number(saved.nextNumber) || 1), retryNotBeforeAt: 0, retryBlocked: saved.status === "send_failed", timer: null, generation: 0, counting: false, forceMode: saved.status === "force_counting", api };
+        countdownStartedAt: Number(saved.countdownStartedAt) || null, nextNumber: Math.max(1, Number(saved.nextNumber) || 1), retryNotBeforeAt: 0, retryBlocked: saved.status === "send_failed" || saved.status === "force_send_failed", timer: null, generation: 0, counting: false, forceMode: saved.status === "force_counting", api };
       states.set(threadId, state);
-      if (!state.retryBlocked) scheduleInactivity(threadId, state, state.generation);
+      if (!state.retryBlocked) {\n        if (state.forceMode && state.countdownStartedAt) void runCountdown(threadId, state, state.generation);\n        else scheduleInactivity(threadId, state, state.generation);\n      }
       console.log('[JAIDEN COUNTDOWN] Restored saved target lock for thread ' + threadId + ' at ' + new Date(state.lockedAt).toISOString());
     }
   }
