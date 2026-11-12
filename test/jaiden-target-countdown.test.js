@@ -368,3 +368,36 @@ test("force receipt can publish a previously interrupted countdown", async () =>
   assert.match(sends.at(-1), /COUNT: 1\/100/);
   tracker.stop();
 });
+
+test("dashboard force start runs immediately and ignores target activity until 100", async () => {
+  const sends = [];
+  const tracker = createJaidenTargetCountdown({
+    inactivityMs: 60000,
+    countDelayMs: 3,
+    getTarget: async () => ({ target_user_id: "target-online", target_name: "Online Target" }),
+    send: async (_api, message) => { sends.push(message); return { sent: true }; },
+  });
+  const started = await tracker.forceStart("gc-forced", {});
+  assert.equal(started.started, true);
+  assert.equal(started.status.forced, true);
+  assert.equal(tracker.getStatus("gc-forced").active, true);
+  await tracker.onMessage({ api: {}, threadId: "gc-forced", senderId: "target-online", messageBody: "I'm here" });
+  await sleep(420);
+  assert.equal(sends.filter(message => /^\\d+$/.test(message)).length, 100);
+  assert.match(sends.at(-1), /STATUS: FORCED COMPLETED/);
+  assert.equal(tracker.getStatus("gc-forced").active, false);
+  tracker.stop();
+});
+
+test("dashboard force start rejects missing targets and duplicate active runs", async () => {
+  let hasTarget = false;
+  const tracker = createJaidenTargetCountdown({
+    getTarget: async () => hasTarget ? ({ target_user_id: "target-1", target_name: "Target" }) : null,
+    send: async () => ({ sent: true }),
+  });
+  assert.equal((await tracker.forceStart("gc-empty", {})).reason, "NO_TARGET");
+  hasTarget = true;
+  assert.equal((await tracker.forceStart("gc-empty", {})).started, true);
+  assert.equal((await tracker.forceStart("gc-empty", {})).reason, "ALREADY_RUNNING");
+  tracker.stop();
+});
