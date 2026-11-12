@@ -484,7 +484,7 @@ function createJaidenTargetCountdown(options = {}) {
     const state = states.get(String(threadId || "").trim());
     if (!state) return { active: false };
     return {
-      active: Boolean(state.counting || state.timer || state.countdownStartedAt),
+      active: Boolean(state.counting || state.countdownStartedAt),
       counting: Boolean(state.counting),
       forced: Boolean(state.forceMode),
       targetId: state.targetId,
