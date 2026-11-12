@@ -342,7 +342,7 @@ test("admin force receipt posts truthful partial progress and stops the active c
   assert.match(sends[1], /TARGET: Force Target/);
   assert.match(sends[1], /COUNT: 1\/100/);
   assert.match(sends[1], /STATUS: FORCED/);
-  assert.match(sends[1], /START: .*\\d{4}/);
+  assert.match(sends[1], /START: .*\d{4}/);
   assert.match(sends[1], /END: /);
   assert.equal(cancelled.length, 1);
   assert.equal(cancelled[0].reason, "FORCED_RECEIPT");
