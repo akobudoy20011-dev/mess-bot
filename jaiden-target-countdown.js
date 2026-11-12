@@ -67,6 +67,40 @@ function createJaidenTargetCountdown(options = {}) {
     hour12: true,
   }).format(new Date(timestamp));
 
+  const formatDateTime = (timestamp) => new Intl.DateTimeFormat("en-PH", {
+    timeZone,
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  }).format(new Date(timestamp));
+
+  const formatDuration = (startedAt, endedAt) => {
+    const totalSeconds = Math.max(0, Math.floor((Number(endedAt) - Number(startedAt)) / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    return hours + "h " + String(minutes).padStart(2, "0") + "m " + String(seconds).padStart(2, "0") + "s";
+  };
+
+  const buildReceiptMessage = ({ threadId, targetName, startedAt, endedAt, completedCount, status, reason }) => {
+    const safeCount = Math.max(0, Math.min(100, Number(completedCount) || 0));
+    return [
+      "🧾 JAIDEN COUNTDOWN RESIBO",
+      "GROUP: " + String(threadId || "UNKNOWN GROUP"),
+      "TARGET: " + (String(targetName || "").trim() || "UNKNOWN TARGET"),
+      "START: " + formatDateTime(startedAt),
+      "END: " + formatDateTime(endedAt),
+      "COUNT: " + safeCount + "/100",
+      "DURATION: " + formatDuration(startedAt, endedAt),
+      "STATUS: " + String(status || "INTERRUPTED").toUpperCase(),
+      "DETAILS: " + String(reason || (status === "COMPLETED" ? "Countdown reached 100." : "Countdown was stopped before completion.")),
+    ].join("\n");
+  };
+
   const buildResultsMessage = (targetName, startedAt, endedAt, settings = {}) => {
     const values = {
       WIN: "HEV",
@@ -249,7 +283,10 @@ function createJaidenTargetCountdown(options = {}) {
         }
       }
       if (stopped || state.generation !== generation || states.get(threadId) !== state) return;
-      const resultsMessage = buildResultsMessage(targetName, startedAt, endedAt, resultsSettings);
+      const resultsMessage = buildResultsMessage(targetName, startedAt, endedAt, resultsSettings) + "\n\n" + buildReceiptMessage({
+        threadId, targetName, startedAt, endedAt, completedCount: 100,
+        status: "COMPLETED", reason: resultsSettings.reason || DEFAULT_RESULT_REASON,
+      });
       const result = await send(state.api, resultsMessage, threadId, () => !stopped && state.generation === generation && states.get(threadId) === state);
       if (result === false || (result && result.sent === false)) {
         console.warn("[JAIDEN COUNTDOWN] Results message send failed for thread " + threadId + ".");
@@ -303,6 +340,14 @@ function createJaidenTargetCountdown(options = {}) {
       currentState.generation += 1;
       clearTimer(currentState);
       currentState.counting = false;
+      if (Number(currentState.countdownStartedAt) > 0 && !currentState.pendingReceipt) {
+        currentState.pendingReceipt = {
+          threadId: threadKey, targetId: currentState.targetId, targetName: currentState.targetName,
+          startedAt: Number(currentState.countdownStartedAt), endedAt: Date.now(),
+          completedCount: Math.max(0, Math.min(100, (Number(currentState.nextNumber) || 1) - 1)),
+          status: "INTERRUPTED", reason: "The selected target returned before the countdown reached 100.",
+        };
+      }
       if (!currentState.cancelRecorded && typeof options.onCancel === "function") {
         currentState.cancelRecorded = true;
         try { await options.onCancel({ threadId: threadKey, targetId: currentState.targetId, targetName: currentState.targetName, startedAt: Number(currentState.countdownStartedAt) || Number(currentState.lastActivityAt) || Date.now(), endedAt: Date.now(), result: "LOSE", reason: "TARGET_RETURNED" }); }
@@ -405,7 +450,59 @@ function createJaidenTargetCountdown(options = {}) {
     states.clear();
   }
 
-  return { onMessage, cancel, restore, stop };
+  async function forceReceipt(threadId) {
+    const threadKey = String(threadId || "").trim();
+    const state = states.get(threadKey);
+    if (!state || !state.api) return { sent: false, reason: "NO_ACTIVE_COUNTDOWN" };
+
+    let receipt = state.pendingReceipt || null;
+    const isCurrentRun = !receipt && Number(state.countdownStartedAt) > 0;
+    if (!receipt && !isCurrentRun) return { sent: false, reason: "NO_COUNTDOWN_TO_REPORT" };
+
+    if (isCurrentRun) {
+      state.generation += 1;
+      clearTimer(state);
+      state.counting = false;
+      receipt = {
+        threadId: threadKey, targetId: state.targetId, targetName: state.targetName,
+        startedAt: Number(state.countdownStartedAt), endedAt: Date.now(),
+        completedCount: Math.max(0, Math.min(100, (Number(state.nextNumber) || 1) - 1)),
+        status: "FORCED", reason: "An admin forced the resibo before the countdown completed.",
+      };
+    }
+
+    const message = buildReceiptMessage(receipt);
+    const result = await send(state.api, message, threadKey, () => true);
+    if (result === false || (result && result.sent === false)) {
+      if (isCurrentRun) {
+        state.retryBlocked = true;
+        state.lastActivityAt = Date.now();
+        await persist(threadKey, state);
+      }
+      return { sent: false, reason: "SEND_FAILED", receipt };
+    }
+
+    if (state.pendingReceipt === receipt) state.pendingReceipt = null;
+    if (isCurrentRun) {
+      state.retryBlocked = true;
+      state.lastActivityAt = Date.now();
+      await persist(threadKey, state);
+      if (typeof options.onCancel === "function") {
+        try {
+          await options.onCancel({
+            threadId: threadKey, targetId: receipt.targetId, targetName: receipt.targetName,
+            startedAt: receipt.startedAt, endedAt: receipt.endedAt,
+            result: "LOSE", reason: "FORCED_RECEIPT",
+          });
+        } catch (error) {
+          console.warn("[JAIDEN COUNTDOWN] Could not record forced receipt:", error?.message || error);
+        }
+      }
+    }
+    return { sent: true, receipt };
+  }
+
+  return { onMessage, cancel, forceReceipt, restore, stop };
 }
 
 module.exports = {
