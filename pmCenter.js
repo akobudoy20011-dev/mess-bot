@@ -8,14 +8,32 @@ const GLOBAL_WINDOW_MS = 60 * 60_000;
 const GLOBAL_MAX_SENDS = 10;
 
 function safePmSendDiagnostic(error) {
+  const read = (target, key) => {
+    let current = target;
+    for (let depth = 0; current && depth < 4; depth++) {
+      let descriptor;
+      try { descriptor = Object.getOwnPropertyDescriptor(current, key); } catch { return undefined; }
+      if (descriptor) return Object.prototype.hasOwnProperty.call(descriptor, 'value') ? descriptor.value : undefined;
+      try { current = Object.getPrototypeOf(current); } catch { return undefined; }
+    }
+    return undefined;
+  };
   const scalar = value => (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') ? String(value).trim().slice(0, 180) : '';
   const fields = {};
-  for (const key of ['message','name','code','errorCode','status','statusCode','errorDescription','error_description','errorSummary','responseSummary']) {
-    let value;
-    try { value = scalar(error && error[key]); } catch { value = ''; }
+  const keys = ['message','name','code','errorCode','errorSubcode','error_subcode','status','statusCode','errorDescription','error_description','errorSummary','error_user_title','error_user_msg','responseSummary'];
+  for (const key of keys) {
+    const value = scalar(read(error, key));
     if (value) fields[key] = value;
   }
-  const code = fields.code || fields.errorCode || fields.name || 'PM_SEND_FAILED';
+  for (const parent of ['error','cause','response','data']) {
+    const nested = read(error, parent);
+    if (!nested || typeof nested !== 'object' || Array.isArray(nested)) continue;
+    for (const key of keys) {
+      const value = scalar(read(nested, key));
+      if (value) fields['nested_' + parent + '_' + key] = value;
+    }
+  }
+  const code = fields.code || fields.errorCode || fields.nested_error_code || fields.nested_cause_code || fields.name || 'PM_SEND_FAILED';
   const detail = fields.message || fields.errorDescription || fields.error_description || fields.errorSummary || fields.responseSummary || JSON.stringify(fields) || 'Structured Messenger error';
   return { code: String(code).slice(0, 80), detail: String(detail).slice(0, 400), fields };
 }
