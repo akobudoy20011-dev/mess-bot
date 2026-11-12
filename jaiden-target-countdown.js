@@ -484,6 +484,10 @@ function createJaidenTargetCountdown(options = {}) {
 
     if (state.pendingReceipt === receipt) state.pendingReceipt = null;
     if (isCurrentRun) {
+      // Mark this run as reported in persisted state so a repeated command or
+      // process restart cannot publish the same receipt twice.
+      state.countdownStartedAt = null;
+      state.nextNumber = 1;
       state.retryBlocked = true;
       state.lastActivityAt = Date.now();
       await persist(threadKey, state);
