@@ -3996,6 +3996,53 @@ app.put(
 );
 
 app.get(
+  "/api/dashboard/jaiden-target-countdown/live",
+  requireDashboardAccess,
+  (req, res) => {
+    const threadId = String(req.query?.thread_id || "").trim();
+    if (!threadId) return res.status(400).json({ ok: false, error: "Choose a group first." });
+    return res.json({ ok: true, status: jaidenTargetCountdown.getStatus(threadId) });
+  }
+);
+
+app.post(
+  "/api/dashboard/jaiden-target-countdown/force-start",
+  requireDashboardAccess,
+  async (req, res) => {
+    const threadId = String(req.body?.thread_id || "").trim();
+    if (!threadId) return res.status(400).json({ ok: false, error: "Choose a group first." });
+    if (!activeMessengerApi) return res.status(503).json({ ok: false, error: "The Messenger bot is not connected." });
+    const result = await jaidenTargetCountdown.forceStart(threadId, activeMessengerApi);
+    if (!result.started) {
+      const messages = {
+        NO_TARGET: "Set a Jaiden target for this group before starting the countdown.",
+        BOT_OFFLINE: "The Messenger bot is not connected.",
+        ALREADY_RUNNING: "A countdown is already running in this group.",
+        TARGET_LOOKUP_FAILED: "Could not verify the selected target. Try again.",
+      };
+      return res.status(result.reason === "ALREADY_RUNNING" ? 409 : 400).json({
+        ok: false, error: messages[result.reason] || "Could not start the forced countdown.", status: result.status || null,
+      });
+    }
+    pushDashboardEvent("jaiden-countdown", "Admin started a forced Jaiden countdown in group " + threadId + ".");
+    return res.json({ ok: true, status: result.status });
+  }
+);
+
+app.post(
+  "/api/dashboard/jaiden-target-countdown/force-stop",
+  requireDashboardAccess,
+  async (req, res) => {
+    const threadId = String(req.body?.thread_id || "").trim();
+    if (!threadId) return res.status(400).json({ ok: false, error: "Choose a group first." });
+    const result = await jaidenTargetCountdown.forceReceipt(threadId);
+    if (!result.sent) return res.status(409).json({ ok: false, error: "No active countdown is available to stop and report." });
+    pushDashboardEvent("jaiden-countdown", "Admin stopped a Jaiden countdown and posted its partial receipt in group " + threadId + ".");
+    return res.json({ ok: true, receipt: result.receipt, message: "Countdown stopped and partial resibo posted." });
+  }
+);
+
+app.get(
   "/api/dashboard/status",
   requireDashboardAccess,
   async (_req, res) => {
