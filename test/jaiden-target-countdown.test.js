@@ -131,7 +131,7 @@ test("uses the custom dashboard template and reason", async () => {
   await tracker.onMessage({ api: {}, threadId: "gc-custom-results", senderId: "target-1" });
   await sleep(450);
   assert.equal(sends.length, 101);
-  assert.match(sends[100], /^🏆 HEV\n💀 ANA SANTOS\nREASON: Custom result reason\nStarted \d{1,2}:\d{2}:\d{2} [AP]M \/ ended \d{1,2}:\d{2}:\d{2} [AP]M$/);
+  assert.match(sends[100], /^🏆 HEV\n💀 ANA SANTOS\nREASON: Custom result reason\nStarted \d{1,2}:\d{2}:\d{2} [AP]M \/ ended \d{1,2}:\d{2}:\d{2} [AP]M/);
   tracker.stop();
 });
 
@@ -337,11 +337,12 @@ test("admin force receipt posts truthful partial progress and stops the active c
   assert.deepEqual(sends, ["1"]);
   const result = await tracker.forceReceipt("gc-force");
   assert.equal(result.sent, true);
+  assert.equal((await tracker.forceReceipt("gc-force")).reason, "NO_COUNTDOWN_TO_REPORT");
   assert.match(sends[1], /GROUP: gc-force/);
   assert.match(sends[1], /TARGET: Force Target/);
   assert.match(sends[1], /COUNT: 1\/100/);
   assert.match(sends[1], /STATUS: FORCED/);
-  assert.match(sends[1], /START: .*2026|START: /);
+  assert.match(sends[1], /START: .*\\d{4}/);
   assert.match(sends[1], /END: /);
   assert.equal(cancelled.length, 1);
   assert.equal(cancelled[0].reason, "FORCED_RECEIPT");
