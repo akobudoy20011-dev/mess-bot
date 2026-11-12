@@ -14,6 +14,7 @@ test("listener staleness recovery remains opt-in to avoid restarting quiet healt
 });
 
 test("array-wrapped ws3-fca listener errors are normalized before classification", () => {
+  assert.match(index, /depth > 5/);
   assert.match(index, /Array\.isArray\(value\)/);
   assert.match(index, /visit\(item, depth \+ 1\)/);
   assert.match(index, /normalizedListenerError = getFacebookLoginErrorMessage\(listenError\)/);
