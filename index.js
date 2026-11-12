@@ -6586,7 +6586,7 @@ function getFacebookLoginErrorMessage(error) {
     if (
       value === null ||
       value === undefined ||
-      depth > 2
+      depth > 5
     ) {
       return;
     }
