@@ -7241,7 +7241,7 @@ function attemptLogin() {
             listenFailureCount++;
 
             const normalizedListenerError = getFacebookLoginErrorMessage(listenError);
-            const nestedRateLimitCode = /(?:^|\\D)(1675004)(?:\\D|$)/.exec(normalizedListenerError)?.[1] || null;
+            const nestedRateLimitCode = normalizedListenerError.includes("1675004") ? "1675004" : null;
             const listenErrorSummary = {
               type: Array.isArray(listenError) ? "array" : typeof listenError,
               name: typeof listenError?.name === "string" ? listenError.name : null,
