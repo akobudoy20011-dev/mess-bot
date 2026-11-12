@@ -436,7 +436,10 @@ function createJaidenTargetCountdown(options = {}) {
         lockedAt: Number(saved.lockedAt) || Date.now(), lastActivityAt: Number(saved.lastActivityAt) || Date.now(),
         countdownStartedAt: Number(saved.countdownStartedAt) || null, nextNumber: Math.max(1, Number(saved.nextNumber) || 1), retryNotBeforeAt: 0, retryBlocked: saved.status === "send_failed" || saved.status === "force_send_failed", timer: null, generation: 0, counting: false, forceMode: saved.status === "force_counting", api };
       states.set(threadId, state);
-      if (!state.retryBlocked) {\n        if (state.forceMode && state.countdownStartedAt) void runCountdown(threadId, state, state.generation);\n        else scheduleInactivity(threadId, state, state.generation);\n      }
+      if (!state.retryBlocked) {
+        if (state.forceMode && state.countdownStartedAt) void runCountdown(threadId, state, state.generation);
+        else scheduleInactivity(threadId, state, state.generation);
+      }
       console.log('[JAIDEN COUNTDOWN] Restored saved target lock for thread ' + threadId + ' at ' + new Date(state.lockedAt).toISOString());
     }
   }
