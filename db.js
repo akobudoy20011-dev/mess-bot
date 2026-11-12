@@ -91,6 +91,28 @@ async function connect() {
     );
   `);
 
+  // Durable dashboard GC cache. Neon is the read source for dashboard loads;
+  // Messenger is contacted only by the controlled refresh path.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS eclipse_messenger_group_cache (
+      cache_scope TEXT NOT NULL,
+      thread_id TEXT NOT NULL,
+      group_name TEXT NOT NULL DEFAULT 'Unnamed group',
+      participant_count INTEGER NOT NULL DEFAULT 0,
+      last_seen_at BIGINT,
+      synced_at BIGINT NOT NULL,
+      PRIMARY KEY (cache_scope, thread_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_eclipse_messenger_group_cache_scope
+      ON eclipse_messenger_group_cache (cache_scope, synced_at DESC);
+    CREATE TABLE IF NOT EXISTS eclipse_messenger_group_cache_sync (
+      cache_scope TEXT PRIMARY KEY,
+      synced_at BIGINT NOT NULL DEFAULT 0,
+      last_attempt_at BIGINT NOT NULL DEFAULT 0,
+      last_error TEXT
+    );
+  `);
+
   // ═════════════════════════════════════════════════════════
   // USERS
   // ═════════════════════════════════════════════════════════
@@ -3931,6 +3953,88 @@ async function getDashboardSnapshot() {
     },
     games: row(gameStats),
   };
+}
+
+async function getMessengerGroupCache(cacheScope = "primary") {
+  const scope = String(cacheScope || "primary").trim().slice(0, 120) || "primary";
+  const [groupsResult, syncResult] = await Promise.all([
+    requireConn().query(
+      `SELECT thread_id, group_name, participant_count, last_seen_at, synced_at
+       FROM eclipse_messenger_group_cache
+       WHERE cache_scope = $1
+       ORDER BY group_name ASC, thread_id ASC`,
+      [scope]
+    ),
+    requireConn().query(
+      `SELECT synced_at, last_attempt_at, last_error
+       FROM eclipse_messenger_group_cache_sync WHERE cache_scope = $1 LIMIT 1`,
+      [scope]
+    ),
+  ]);
+  const sync = syncResult.rows[0] || {};
+  return {
+    groups: (groupsResult.rows || []).map(row => ({
+      thread_id: String(row.thread_id),
+      name: String(row.group_name || "Unnamed group"),
+      participant_count: Number(row.participant_count) || 0,
+      last_seen_at: row.last_seen_at == null ? null : new Date(Number(row.last_seen_at)).toISOString(),
+      is_group: true,
+    })),
+    synced_at: Number(sync.synced_at) || 0,
+    last_attempt_at: Number(sync.last_attempt_at) || 0,
+    last_error: sync.last_error || null,
+  };
+}
+
+async function saveMessengerGroupCache(cacheScope = "primary", groups = [], syncedAt = Date.now()) {
+  const scope = String(cacheScope || "primary").trim().slice(0, 120) || "primary";
+  if (!Array.isArray(groups) || groups.length === 0) {
+    throw new Error("Refusing to replace the GC cache with an empty or incomplete list.");
+  }
+  const now = Math.max(0, Number(syncedAt) || Date.now());
+  await withTransaction(async client => {
+    for (const group of groups) {
+      const threadId = String(group?.thread_id || group?.threadID || "").trim();
+      if (!/^\\d{6,32}$/.test(threadId)) continue;
+      const name = String(group?.name || group?.thread_name || "Unnamed group").trim().slice(0, 160) || "Unnamed group";
+      const participantCount = Math.max(0, Math.min(100000, Number(group?.participant_count) || 0));
+      const lastSeenAt = group?.last_seen_at == null ? null : Number(group.last_seen_at);
+      await client.query(
+        `INSERT INTO eclipse_messenger_group_cache
+          (cache_scope, thread_id, group_name, participant_count, last_seen_at, synced_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (cache_scope, thread_id) DO UPDATE SET
+           group_name = EXCLUDED.group_name,
+           participant_count = GREATEST(EXCLUDED.participant_count, 0),
+           last_seen_at = COALESCE(EXCLUDED.last_seen_at, eclipse_messenger_group_cache.last_seen_at),
+           synced_at = EXCLUDED.synced_at`,
+        [scope, threadId, name, participantCount, Number.isFinite(lastSeenAt) ? lastSeenAt : null, now]
+      );
+    }
+    await client.query(
+      `INSERT INTO eclipse_messenger_group_cache_sync (cache_scope, synced_at, last_attempt_at, last_error)
+       VALUES ($1, $2, $2, NULL)
+       ON CONFLICT (cache_scope) DO UPDATE SET
+         synced_at = EXCLUDED.synced_at,
+         last_attempt_at = EXCLUDED.last_attempt_at,
+         last_error = NULL`,
+      [scope, now]
+    );
+  });
+  return true;
+}
+
+async function noteMessengerGroupCacheAttempt(cacheScope = "primary", error = null) {
+  const scope = String(cacheScope || "primary").trim().slice(0, 120) || "primary";
+  const message = error ? String(error?.message || error).replace(/[\\r\\n]+/g, " ").slice(0, 300) : null;
+  await requireConn().query(
+    `INSERT INTO eclipse_messenger_group_cache_sync (cache_scope, synced_at, last_attempt_at, last_error)
+     VALUES ($1, 0, $2, $3)
+     ON CONFLICT (cache_scope) DO UPDATE SET
+       last_attempt_at = EXCLUDED.last_attempt_at,
+       last_error = EXCLUDED.last_error`,
+    [scope, Date.now(), message]
+  );
 }
 
 async function healthCheck() {
