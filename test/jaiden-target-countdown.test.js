@@ -383,7 +383,7 @@ test("dashboard force start runs immediately and ignores target activity until 1
   assert.equal(tracker.getStatus("gc-forced").active, true);
   await tracker.onMessage({ api: {}, threadId: "gc-forced", senderId: "target-online", messageBody: "I'm here" });
   await sleep(420);
-  assert.equal(sends.filter(message => /^\\d+$/.test(message)).length, 100);
+  assert.equal(sends.filter(message => /^\d+$/.test(message)).length, 100);
   assert.match(sends.at(-1), /STATUS: FORCED COMPLETED/);
   assert.equal(tracker.getStatus("gc-forced").active, false);
   tracker.stop();
