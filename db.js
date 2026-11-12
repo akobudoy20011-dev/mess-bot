@@ -3995,7 +3995,7 @@ async function saveMessengerGroupCache(cacheScope = "primary", groups = [], sync
   await withTransaction(async client => {
     for (const group of groups) {
       const threadId = String(group?.thread_id || group?.threadID || "").trim();
-      if (!/^\\d{6,32}$/.test(threadId)) continue;
+      if (!/^\d{6,32}$/.test(threadId)) continue;
       const name = String(group?.name || group?.thread_name || "Unnamed group").trim().slice(0, 160) || "Unnamed group";
       const participantCount = Math.max(0, Math.min(100000, Number(group?.participant_count) || 0));
       const lastSeenAt = group?.last_seen_at == null ? null : Number(group.last_seen_at);
@@ -4026,7 +4026,7 @@ async function saveMessengerGroupCache(cacheScope = "primary", groups = [], sync
 
 async function noteMessengerGroupCacheAttempt(cacheScope = "primary", error = null) {
   const scope = String(cacheScope || "primary").trim().slice(0, 120) || "primary";
-  const message = error ? String(error?.message || error).replace(/[\\r\\n]+/g, " ").slice(0, 300) : null;
+  const message = error ? String(error?.message || error).replace(/[\r\n]+/g, " ").slice(0, 300) : null;
   await requireConn().query(
     `INSERT INTO eclipse_messenger_group_cache_sync (cache_scope, synced_at, last_attempt_at, last_error)
      VALUES ($1, 0, $2, $3)
