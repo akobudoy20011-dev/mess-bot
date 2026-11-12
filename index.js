@@ -7679,6 +7679,26 @@ async function handleMessage(
   const senderIsAdmin =
     isAdmin(senderId);
 
+  // Force-post the current or most recently interrupted Jaiden countdown receipt.
+  // This is handled before group-off and Banat routing so admins can use it
+  // even when ordinary group automation is disabled.
+  if (/^!lapagresibo$/i.test(originalText)) {
+    if (!senderIsAdmin) {
+      sendReplyWithTyping(api, "🔒 ADMIN ONLY. Only configured bot admins can force a countdown resibo.", threadID);
+      return;
+    }
+    const receiptResult = await jaidenTargetCountdown.forceReceipt(threadId);
+    if (!receiptResult.sent) {
+      const message = receiptResult.reason === "NO_ACTIVE_COUNTDOWN"
+        ? "Walang active Jaiden countdown or interrupted run to report in this GC."
+        : receiptResult.reason === "NO_COUNTDOWN_TO_REPORT"
+          ? "Wala pang countdown na nagsimula para may resibo."
+          : "Hindi naipadala ang resibo. Try !lapagresibo again.";
+      sendReplyWithTyping(api, message, threadID);
+    }
+    return;
+  }
+
   // A disabled group ignores normal commands and automatic replies.
   // Keep owner SetNN and explicit bot/pause controls available.
   try {
@@ -7688,7 +7708,7 @@ async function handleMessage(
       /^\.removenn(?:\s|$)/i.test(originalText) ||
       /^\/$/.test(originalText) ||
       /^\\$/.test(originalText) ||
-      /^!(?:pause(?:\s+status)?|resume|bot(?:\s+(?:on|off|status))?|shutdown|startup|game(?:\s+(?:on|off|status))?|automod(?:\s+(?:on|off|status))?)$/i.test(originalText);
+      /^!(?:pause(?:\s+status)?|resume|bot(?:\s+(?:on|off|status))?|shutdown|startup|game(?:\s+(?:on|off|status))?|automod(?:\s+(?:on|off|status))?|lapagresibo)$/i.test(originalText);
     if (threadSettings.bot_enabled === false && !allowedWhileGroupOff) {
       return;
     }
