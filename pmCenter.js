@@ -7,6 +7,19 @@ const RECIPIENT_COOLDOWN_MS = 60_000;
 const GLOBAL_WINDOW_MS = 60 * 60_000;
 const GLOBAL_MAX_SENDS = 10;
 
+function safePmSendDiagnostic(error) {
+  const scalar = value => (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') ? String(value).trim().slice(0, 180) : '';
+  const fields = {};
+  for (const key of ['message','name','code','errorCode','status','statusCode','errorDescription','error_description','errorSummary','responseSummary']) {
+    let value;
+    try { value = scalar(error && error[key]); } catch { value = ''; }
+    if (value) fields[key] = value;
+  }
+  const code = fields.code || fields.errorCode || fields.name || 'PM_SEND_FAILED';
+  const detail = fields.message || fields.errorDescription || fields.error_description || fields.errorSummary || fields.responseSummary || JSON.stringify(fields) || 'Structured Messenger error';
+  return { code: String(code).slice(0, 80), detail: String(detail).slice(0, 400), fields };
+}
+
 function createPmCenter({ getApi, isKnownGroup, resolveMembers, send, now = Date.now } = {}) {
   if (typeof getApi !== "function" || typeof isKnownGroup !== "function" ||
       typeof resolveMembers !== "function" || typeof send !== "function") {
@@ -118,8 +131,9 @@ function createPmCenter({ getApi, isKnownGroup, resolveMembers, send, now = Date
           throw error;
         }
       } catch (error) {
-        console.warn("[PM-CENTER] Send failed:", String(error?.message || error).slice(0, 180));
-        return res.status(502).json({ ok: false, error: "Messenger could not confirm delivery. Check the conversation before retrying." });
+        const diagnostic = safePmSendDiagnostic(error);
+        console.warn("[PM-CENTER] Send failed:", JSON.stringify(diagnostic));
+        return res.status(502).json({ ok: false, error: "Messenger could not confirm delivery. Check the conversation before retrying.", diagnostic_code: diagnostic.code, diagnostic_detail: diagnostic.detail });
       }
     });
   }
