@@ -94,3 +94,33 @@ test("PM rejects oversized message and does not send", async () => {
   assert.equal(res.statusCode, 400);
   assert.equal(h.sent.length, 0);
 });
+
+test("PM send failures expose safe diagnostic code and HTTP detail", async () => {
+  const routes = new Map();
+  const app = {
+    get(path, auth, handler) { routes.set("GET " + path, handler); },
+    post(path, auth, handler) { routes.set("POST " + path, handler); },
+  };
+  const failure = Object.assign(new Error("Request rejected with HTTP 500"), {
+    code: "WS3_HTTP_STATUS",
+    statusCode: 500,
+    responseSummary: '{"statusCode":500,"error":"Temporary failure"}',
+    cookie: "must-not-be-returned",
+  });
+  const center = createPmCenter({
+    getApi: () => ({}),
+    isKnownGroup: id => id === "1234567890123456",
+    resolveMembers: async () => ({ members: [{ user_id: "1111111111111111", name: "Member One" }] }),
+    send: async () => { throw failure; },
+  });
+  center.registerRoutes(app, (_req, _res, next) => next());
+  const res = response();
+  await routes.get("POST /api/dashboard/pm/send")({
+    body: { confirmed: true, thread_id: "1234567890123456", user_id: "1111111111111111", message: "Hello" },
+  }, res);
+  assert.equal(res.statusCode, 502);
+  assert.equal(res.payload.ok, false);
+  assert.equal(res.payload.diagnostic_code, "WS3_HTTP_STATUS");
+  assert.match(res.payload.diagnostic_detail, /HTTP 500/);
+  assert.doesNotMatch(JSON.stringify(res.payload), /must-not-be-returned/);
+});
