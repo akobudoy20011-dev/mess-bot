@@ -624,7 +624,7 @@ function registerGroupProfileRoutes(app, { auth, getApi, isKnownGroup, db, audit
         [threadId, enabled, mode, JSON.stringify(cleanNames), intervalMs, expectedTitle || null, Date.now()]
       );
       audit("[NAME-LOCK] " + (enabled ? "Enabled " + mode : "Disabled") + " for " + threadId);
-      return res.json({ ok: true, enabled: Boolean(result.rows[0]?.name_lock_enabled), mode: result.rows[0]?.name_lock_mode, names: result.rows[0]?.name_cycle_names || [], index: Number(result.rows[0]?.name_cycle_index) || 0 });
+      return res.json({ ok: true, enabled: Boolean(result.rows[0]?.name_lock_enabled), mode: result.rows[0]?.name_lock_mode, names: result.rows[0]?.name_cycle_names || [], index: Number(result.rows[0]?.name_cycle_index) || 0, interval_ms: Number(result.rows[0]?.name_cycle_interval_ms) || 9000 });
     } catch (error) {
       audit("[NAME-LOCK] Settings update failed for " + threadId + ": " + String(error?.message || error).slice(0, 140));
       return res.status(503).json({ ok: false, error: "Could not save GC name-lock settings." });
