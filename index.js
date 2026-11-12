@@ -5362,70 +5362,117 @@ function dashboardOwnerId() {
   return "";
 }
 
+const DASHBOARD_GROUP_CACHE_SCOPE = String(process.env.ECLIPSE_INSTALLATION_ID || "primary").trim().slice(0, 120) || "primary";
+const DASHBOARD_GROUP_CACHE_TTL_MS = Math.max(60_000, Math.min(60 * 60_000, Number(process.env.ECLIPSE_GROUP_CACHE_TTL_MS) || 5 * 60_000));
+let dashboardGroupCacheRefresh = null;
+
+function normalizeMessengerGroups(threads) {
+  const groups = [];
+  for (const thread of Array.isArray(threads) ? threads : []) {
+    const threadID = String(thread?.threadID || thread?.threadId || thread?.thread_id || "").trim();
+    if (!/^\d{6,32}$/.test(threadID)) continue;
+    const participants = Array.isArray(thread.participantIDs)
+      ? thread.participantIDs
+      : Array.isArray(thread.participants)
+        ? thread.participants
+        : [];
+    const isGroup = Number(thread.threadType) === 2 ||
+      String(thread.threadType || "").toUpperCase() === "GROUP" ||
+      thread.isGroup === true || participants.length >= 3;
+    if (!isGroup) continue;
+    const messageTime = Number(thread.lastMessageTimestamp || thread.last_message_timestamp || 0);
+    const fallbackTime = messageTime > 0 ? (messageTime < 1e12 ? messageTime * 1000 : messageTime) : null;
+    groups.push({
+      thread_id: threadID,
+      name: String(thread.name || thread.threadName || "Unnamed group").slice(0, 160),
+      participant_count: participants.length,
+      last_seen_at: fallbackTime,
+      is_group: true,
+    });
+  }
+  return groups;
+}
+
+async function refreshDashboardGroupCache(api) {
+  if (!api || typeof api.getThreadList !== "function") return false;
+  if (dashboardGroupCacheRefresh) return dashboardGroupCacheRefresh;
+  dashboardGroupCacheRefresh = (async () => {
+    try {
+      const threads = await dashboardGetThreadList(api);
+      const groups = normalizeMessengerGroups(threads);
+      if (!groups.length) {
+        await db.noteMessengerGroupCacheAttempt(DASHBOARD_GROUP_CACHE_SCOPE,
+          new Error("Messenger returned no verifiable groups; existing cache preserved."));
+        return false;
+      }
+      await db.saveMessengerGroupCache(DASHBOARD_GROUP_CACHE_SCOPE, groups, Date.now());
+      console.log("[DASHBOARD-GC-CACHE] Neon cache refreshed; groups=" + groups.length);
+      return true;
+    } catch (error) {
+      try { await db.noteMessengerGroupCacheAttempt(DASHBOARD_GROUP_CACHE_SCOPE, error); } catch {}
+      console.warn("[DASHBOARD-GC-CACHE] Refresh failed; retaining last successful Neon snapshot:",
+        String(error?.message || error).slice(0, 180));
+      return false;
+    }
+  })().finally(() => { dashboardGroupCacheRefresh = null; });
+  return dashboardGroupCacheRefresh;
+}
+
 app.get(
   "/api/dashboard/groups",
   requireDashboardAccess,
   async (_req, res) => {
-    if (!activeMessengerApi || activeListenerGeneration <= 0) {
-      return res.status(409).json({ ok: false, error: "Messenger is not connected." });
+    const cacheScope = DASHBOARD_GROUP_CACHE_SCOPE;
+    let cacheSnapshot;
+    try {
+      cacheSnapshot = await db.getMessengerGroupCache(cacheScope);
+    } catch (error) {
+      console.error("[DASHBOARD-GC-CACHE] Could not read Neon cache:", error?.message || error);
+      return res.status(503).json({ ok: false, error: "Could not read the saved group list from Neon." });
+    }
+
+    const now = Date.now();
+    const cacheAge = cacheSnapshot.synced_at ? Math.max(0, now - cacheSnapshot.synced_at) : Infinity;
+    const cacheStale = !cacheSnapshot.groups.length || cacheAge >= DASHBOARD_GROUP_CACHE_TTL_MS;
+    const forceRefresh = String(_req.query?.refresh || "") === "1";
+    let refreshStarted = false;
+
+    // Cold start: fetch once so Neon gets its first snapshot. Warm/stale loads
+    // always return the saved snapshot immediately; refresh runs in the background.
+    if (!cacheSnapshot.groups.length && activeMessengerApi && activeListenerGeneration > 0) {
+      await refreshDashboardGroupCache(activeMessengerApi);
+      cacheSnapshot = await db.getMessengerGroupCache(cacheScope);
+    } else if ((cacheStale || forceRefresh) && activeMessengerApi && activeListenerGeneration > 0) {
+      refreshStarted = true;
+      const refresh = refreshDashboardGroupCache(activeMessengerApi);
+      if (forceRefresh) {
+        await refresh;
+        cacheSnapshot = await db.getMessengerGroupCache(cacheScope);
+        refreshStarted = false;
+      } else {
+        refresh.catch(() => {});
+      }
     }
 
     const known = new Map();
-    try {
-      const inboxThreads = await dashboardGetThreadList(activeMessengerApi);
-      for (const thread of inboxThreads) {
-        const threadID = String(thread.threadID || thread.threadId || thread.thread_id || "").trim();
-        if (!threadID) continue;
-        const participants = Array.isArray(thread.participantIDs)
-          ? thread.participantIDs
-          : Array.isArray(thread.participants)
-            ? thread.participants
-            : [];
-        const isGroup = Number(thread.threadType) === 2 ||
-          String(thread.threadType || "").toUpperCase() === "GROUP" ||
-          participants.length >= 3;
-        if (!isGroup) continue;
-        const seenAt = activeThreads.get(threadID);
-        const messageTime = Number(thread.lastMessageTimestamp || thread.last_message_timestamp || 0);
-        const fallbackTime = messageTime > 0
-          ? (messageTime < 1e12 ? messageTime * 1000 : messageTime)
-          : null;
-        known.set(threadID, {
-          thread_id: threadID,
-          name: String(thread.name || thread.threadName || "Unnamed group").slice(0, 160),
-          participant_count: participants.length,
-          last_seen_at: seenAt ? new Date(Number(seenAt)).toISOString()
-            : fallbackTime ? new Date(fallbackTime).toISOString() : null,
-          is_group: true,
-        });
-      }
-    } catch (error) {
-      console.warn("[DASHBOARD] Could not fetch Messenger thread list:", error?.message || error);
+    for (const group of cacheSnapshot.groups || []) {
+      const threadID = String(group.thread_id || "").trim();
+      if (!threadID) continue;
+      const activeSeen = activeThreads.get(threadID);
+      known.set(threadID, {
+        ...group,
+        last_seen_at: activeSeen
+          ? new Date(Number(activeSeen) || Date.now()).toISOString()
+          : group.last_seen_at || null,
+        is_group: true,
+      });
     }
 
-    // Include recently active groups that may not be present in the inbox page.
-    const candidates = Array.from(activeThreads.entries())
-      .sort((a, b) => Number(b[1]) - Number(a[1]))
-      .slice(0, 100);
-    for (const [threadID, lastSeen] of candidates) {
-      if (known.has(String(threadID))) {
-        known.get(String(threadID)).last_seen_at = new Date(Number(lastSeen) || Date.now()).toISOString();
-        continue;
-      }
-      try {
-        const info = await dashboardGetThreadInfo(activeMessengerApi, threadID);
-        const participants = Array.isArray(info.participantIDs) ? info.participantIDs : [];
-        if (participants.length < 3) continue;
-        known.set(String(threadID), {
-          thread_id: String(threadID),
-          name: String(info.threadName || info.name || "Unnamed group").slice(0, 160),
-          participant_count: participants.length,
-          last_seen_at: new Date(Number(lastSeen) || Date.now()).toISOString(),
-          is_group: true,
-        });
-      } catch (error) {
-        console.warn("[DASHBOARD] Could not inspect thread " + threadID + ":", error?.message || error);
-      }
+    // Active groups already in the cache can receive fresh last-seen metadata
+    // without probing every active conversation on each dashboard request.
+    for (const [threadID, lastSeen] of activeThreads.entries()) {
+      const cached = known.get(String(threadID));
+      if (cached) cached.last_seen_at = new Date(Number(lastSeen) || Date.now()).toISOString();
     }
 
     // Archived groups stay available in the dashboard's Archived view even
@@ -5511,7 +5558,20 @@ app.get(
       }
     }
 
-    return res.json({ ok: true, groups, generated_at: new Date().toISOString() });
+    return res.json({
+      ok: true,
+      groups,
+      generated_at: new Date().toISOString(),
+      group_cache: {
+        source: "neon",
+        status: !cacheSnapshot.groups.length ? "empty" :
+          (Date.now() - Number(cacheSnapshot.synced_at || 0) >= DASHBOARD_GROUP_CACHE_TTL_MS ? "stale" : "fresh"),
+        synced_at: cacheSnapshot.synced_at ? new Date(Number(cacheSnapshot.synced_at)).toISOString() : null,
+        last_attempt_at: cacheSnapshot.last_attempt_at ? new Date(Number(cacheSnapshot.last_attempt_at)).toISOString() : null,
+        last_error: cacheSnapshot.last_error || null,
+        refresh_in_progress: Boolean(dashboardGroupCacheRefresh) || refreshStarted,
+      },
+    });
   }
 );
 
