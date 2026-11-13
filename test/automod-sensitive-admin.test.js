@@ -6,6 +6,7 @@ const { createAntiSpam } = require("../antiSpam");
 
 function makeHarness({ enabled = true, admins = ["bot-id", "actor-id"], ownerID = "owner-id", threads = [{ threadID: "group-1" }], adminsByThread = {}, restoreError = null } = {}) {
   const demotions = [];
+  const adminSet = new Set(admins);
   const sent = [];
   const logs = [];
   const db = {
@@ -17,10 +18,14 @@ function makeHarness({ enabled = true, admins = ["bot-id", "actor-id"], ownerID 
   const api = {
     getCurrentUserID: () => "bot-id",
     getThreadList: (_limit, _timestamp, _tags, callback) => callback(null, threads),
-    getThreadInfo: (threadID, callback) => callback(null, { adminIDs: adminsByThread[threadID] || admins }),
-    changeAdminStatus: (threadID, userID, status, callback) => {
+    getThreadInfo: (threadID, callback) => callback(null, { isGroup: true, adminIDs: (adminsByThread[threadID] || [...adminSet]).map(id => ({ id })) }),
+    gcrule: async (action, userID, threadID) => {
+      const status = action === "admin";
       demotions.push({ threadID, userID, status });
-      callback(status === true && restoreError ? restoreError : null);
+      if (status && restoreError) return { type: "error_gc_rule", error: restoreError.message };
+      if (status) adminSet.add(String(userID));
+      else adminSet.delete(String(userID));
+      return { type: "gc_rule_update", action, userID, threadID };
     },
     sendMessage: (body, threadID, callback) => {
       sent.push({ body, threadID });
@@ -66,16 +71,33 @@ test("Sensitive AutoMod restores the owner and demotes the actor only when expli
   }
 });
 
-test("Sensitive AutoMod reports unsupported demotion and does not kick as a fallback", async () => {
+test("Sensitive AutoMod uses gcrule for promotion/demotion and never kicks as a fallback", async () => {
+  const previous = process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
+  process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = "true";
+  try {
+    const { detector, demotions, logs } = makeHarness();
+    await detector.onGroupEvent(null, removalEvent());
+    assert.deepEqual(demotions, [
+      { threadID: "group-1", userID: "owner-id", status: true },
+      { threadID: "group-1", userID: "actor-id", status: false },
+    ]);
+    assert.ok(logs.some(message => /Admin restoration verified/.test(message)));
+    assert.ok(logs.some(message => /Event actor demotion verified/.test(message)));
+  } finally {
+    if (previous === undefined) delete process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
+    else process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = previous;
+  }
+});
+
+test("Sensitive AutoMod refuses admin restoration and actor enforcement when gcrule is unavailable", async () => {
   const previous = process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
   process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = "true";
   try {
     const { detector, api, demotions, logs } = makeHarness();
-    delete api.changeAdminStatus;
+    delete api.gcrule;
     await detector.onGroupEvent(api, removalEvent());
     assert.equal(demotions.length, 0);
-    assert.ok(logs.some(message => /Cannot restore admin status: changeAdminStatus is unavailable/.test(message)));
-    assert.ok(logs.some(message => /Event actor demotion unavailable in ws3-fca 3\.5\.2/.test(message)));
+    assert.ok(logs.some(message => /gcrule group-admin API/.test(message)));
     assert.ok(!logs.some(message => /Verified remover removal (?:request succeeded|failed)/.test(message)));
   } finally {
     if (previous === undefined) delete process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
