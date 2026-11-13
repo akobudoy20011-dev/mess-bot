@@ -64,6 +64,7 @@ const crypto = require("crypto");
 const express = require("express");
 const { createDashboardSecurity } = require("./dashboardSecurity");
 const { createDashboardAccessRoutes } = require("./dashboardAccessRoutes");
+const { createPinterestRoutes } = require("./pinterestRoutes");
 const { login } = require("ws3-fca");
 
 const db = require("./db");
@@ -3783,6 +3784,9 @@ if (/^(1|true|yes|on)$/i.test(process.env.ECLIPSE_DASHBOARD_ACCESS_ENABLED || ""
   });
 }
 
+
+// Pinterest OAuth and read-only personal Pins/boards integration for Creative Studio.
+createPinterestRoutes({ app, db, requireDashboardAccess });
 
 // Authenticated, read-only Neon inspection and encrypted dashboard AI settings.
 registerDatabaseAiCenterRoutes(app, requireDashboardAccess);
