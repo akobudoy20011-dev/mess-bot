@@ -6,7 +6,7 @@ const { createRaidShieldStore } = require("./raidShieldStore");
 const express = require("express");
 const { getAutoModSettings, setAutoModEnabled, removeFromGroup, isAdmin, isBotOwner } = require("./moderation");
 const { resolveMemberName, idOf } = require("./memberNameResolver");
-const { sendGroupMessage } = require("./messengerApiCompat");
+const { sendGroupMessage, changeGroupMember } = require("./messengerApiCompat");
 
 const DEFAULTS = Object.freeze({
   max_messages: 6,
@@ -373,12 +373,12 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
       if (settings?.enabled !== true) return;
       const config = await getConfig(threadID);
       if (config.sensitive_admin_enabled !== true) return;
-      if (typeof api?.addUserToGroup !== "function") {
-        log("[AUTOMOD-SENSITIVE] Trusted administrator was removed, but addUserToGroup is unavailable; cannot attempt rejoin.");
+      if (typeof api?.gcmember !== "function") {
+        log("[AUTOMOD-SENSITIVE] Trusted administrator was removed, but ws3-fca gcmember is unavailable; cannot attempt rejoin.");
         return;
       }
       try {
-        await callbackCall(cb => api.addUserToGroup(removedID, threadID, cb), 12000);
+        await changeGroupMember(api, "add", removedID, threadID);
         log(`[AUTOMOD-SENSITIVE] Membership re-add request succeeded for ${ownerRemoved ? "bot owner" : "trusted group admin"} in ${threadID}.`);
         if (trustedRemoved && typeof api.changeAdminStatus === "function") {
           try {
@@ -479,8 +479,8 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
         let removal;
         if (typeof removeFromGroupFn === "function") {
           removal = await removeFromGroupFn(api, threadID, actorID);
-        } else if (typeof api?.removeUserFromGroup === "function") {
-          await callbackCall(cb => api.removeUserFromGroup(actorID, threadID, cb), 12000);
+        } else if (typeof api?.gcmember === "function") {
+          await changeGroupMember(api, "remove", actorID, threadID);
           removal = { ok: true };
         } else {
           throw new Error("no supported group-removal API");
