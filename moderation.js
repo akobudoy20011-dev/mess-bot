@@ -3131,16 +3131,11 @@ async function removeFromGroup(
   threadID,
   targetId
 ) {
-  if (
-    typeof api.removeUserFromGroup !==
-    "function"
-  ) {
+  if (typeof api?.gcmember !== "function") {
     return {
       ok: false,
-      errorCode:
-        "METHOD_UNAVAILABLE",
-      errorMessage:
-        "removeUserFromGroup is not available in the Facebook API client.",
+      errorCode: "METHOD_UNAVAILABLE",
+      errorMessage: "ws3-fca gcmember is unavailable; group removal was not attempted.",
       rawError: null,
     };
   }
