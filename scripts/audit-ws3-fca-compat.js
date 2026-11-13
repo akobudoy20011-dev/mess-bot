@@ -31,6 +31,7 @@ const checks = [
   ["raw MQTT reaction adapter does not wait for a nonexistent Promise or callback", /setMessageReactionMqtt\(api,[\s\S]*?method\.call\(raw/.test(read("messengerApiCompat.js"))],
   ["application Node engine satisfies ws3-fca 3.5.2 Node >=22 requirement", pkg.engines?.node === ">=22.0.0"],
   ["group membership uses ws3-fca 3.5.2 gcmember adapter", /async function changeGroupMember/.test(read("messengerApiCompat.js")) && /changeGroupMember\(api, "remove"/.test(read("moderation.js")) && /changeGroupMember\(api, "add"/.test(read("antiSpam.js"))],
+  ["gcmember adapter bounds stalled membership operations", /Promise\.race\([\s\S]*?raw\.gcmember\([\s\S]*?group membership request timed out/.test(read("messengerApiCompat.js"))],
   ["obsolete addUserToGroup/removeUserFromGroup calls are absent from active moderation paths", !/api\.(?:addUserToGroup|removeUserFromGroup)\s*\(/.test(read("antiSpam.js") + read("moderation.js") + read("dashboardModeration.js") + read("index.js"))],
   ["nickname guard does not call removed changeGroupImage API directly", /return changeGroupImageCompat\(/.test(read("nickname-guard.js")) && !/api\.changeGroupImage\s*\(/.test(read("nickname-guard.js"))],
   ["targeted laugh and PM Battles use the MQTT reaction compatibility adapter", /setMessageReactionMqtt\(api,/.test(read("groupProfileRoutes.js")) && /setMessageReactionMqtt\(api,/.test(read("pmBattles.js"))],
