@@ -201,7 +201,7 @@ async function changeGroupMember(api, action, userIDs, threadID, options = {}) {
       Promise.resolve(raw.gcmember(normalizedAction, ids, String(threadID))),
       new Promise((_, reject) => {
         timeout = setTimeout(() => reject(new Error("Messenger group membership request timed out.")), timeoutMs);
-        timeout.unref?.();
+        // Keep the deadline referenced so callers and tests always settle.
       }),
     ]);
     if (result?.type === "error_gc" || result?.error) {
