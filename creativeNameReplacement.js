@@ -2,6 +2,7 @@
 
 const Busboy = require("@fastify/busboy");
 const crypto = require("node:crypto");
+const zlib = require("node:zlib");
 
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const MAX_REGIONS = 20;
@@ -102,18 +103,60 @@ function normalizeOcrLines(payload, width, height) {
   }).filter(Boolean);
 }
 
+const PNG_CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let value = n;
+    for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    table[n] = value >>> 0;
+  }
+  return table;
+})();
+
+function pngCrc32(buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) crc = PNG_CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const name = Buffer.from(type, "ascii");
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const crcInput = Buffer.concat([name, data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(pngCrc32(crcInput));
+  return Buffer.concat([length, name, data, crc]);
+}
+
 function makeMaskDataUri(width, height, regions) {
-  const shapes = regions.map(({ box }) => {
+  const scanlineBytes = width + 1;
+  const pixels = Buffer.alloc(scanlineBytes * height);
+  for (let y = 0; y < height; y += 1) pixels[y * scanlineBytes] = 0;
+  for (const { box } of regions) {
     const padX = Math.max(3, box.width * width * 0.12);
     const padY = Math.max(3, box.height * height * 0.28);
-    const x = Math.max(0, box.x * width - padX);
-    const y = Math.max(0, box.y * height - padY);
-    const w = Math.min(width - x, box.width * width + padX * 2);
-    const h = Math.min(height - y, box.height * height + padY * 2);
-    return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" fill="white"/>';
-  }).join("");
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + ' ' + height + '"><rect width="100%" height="100%" fill="black"/>' + shapes + '</svg>';
-  return "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64");
+    const left = Math.max(0, Math.floor(box.x * width - padX));
+    const top = Math.max(0, Math.floor(box.y * height - padY));
+    const right = Math.min(width, Math.ceil((box.x + box.width) * width + padX));
+    const bottom = Math.min(height, Math.ceil((box.y + box.height) * height + padY));
+    for (let y = top; y < bottom; y += 1) pixels.fill(255, y * scanlineBytes + 1 + left, y * scanlineBytes + 1 + right);
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // 8-bit grayscale
+  header[9] = 0; // grayscale color type
+  header[10] = 0;
+  header[11] = 0;
+  header[12] = 0;
+  const png = Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", zlib.deflateSync(pixels, { level: 1 })),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+  return "data:image/png;base64," + png.toString("base64");
 }
 
 function makePreviewSvg(imageBuffer, imageMime, width, height, regions) {
