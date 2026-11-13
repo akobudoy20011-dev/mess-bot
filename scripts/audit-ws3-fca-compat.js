@@ -41,6 +41,11 @@ const checks = [
   ["Auto Welcome and Live Chat use the shared send adapter", /sendGroupMessage\(api, payload, threadID\)/.test(read("autoWelcome.js")) && /sendGroupMessage\(api, text, id\)/.test(read("liveChat.js"))],
   ["Exams, slots, and investigations use the shared send adapter", /sendGroupMessage\(api, text, threadID\)/.test(read("exam-manager.js")) && /sendGroupMessage\(api, text, threadID\)/.test(read("slots.js")) && /sendGroupMessage\(api, text, String\(threadID\)/.test(read("investigations/index.js"))],
   ["Moderation, AntiSpam, and picture delivery use the shared send adapter", /sendGroupMessage\(api, message, threadID\)/.test(read("moderation.js")) && /sendGroupMessage\(api, text, threadID/.test(read("antiSpam.js")) && /sendGroupMessage\(api, outgoingMessage, threadID/.test(read("pictures.js"))],
+  ["shared moderation removal checks ws3-fca gcmember, not removed removeUserFromGroup", /typeof api\?\.gcmember !== "function"/.test(read("moderation.js")) && !/api\.removeUserFromGroup\s*\(/.test(read("moderation.js"))],
+  ["dashboard moderation and Raid Shield approvals require ws3-fca gcmember", /typeof api\.gcmember !== "function"/.test(read("dashboardModeration.js")) && /typeof api\.gcmember !== "function"/.test(read("antiSpam.js")) && !/api\.removeUserFromGroup\s*\(/.test(read("dashboardModeration.js") + read("antiSpam.js"))],
+  ["admin-spammer escalation refuses kick when demotion API is unavailable", /Admin demotion unavailable in ws3-fca 3\.5\.2[\s\S]*?refusing removal without a successful demotion/.test(read("antiSpam.js"))],
+  ["dashboard-owned reactions use the ws3-fca MQTT compatibility adapter", /require\("\.\/messengerApiCompat"\)/.test(read("index.js")) && (read("index.js").match(/setMessageReactionMqtt\(api,/g) || []).length >= 2 && !/api\.setMessageReactionMqtt\s*\(/.test(read("index.js"))],
+
 ];
 
 let failed = 0;
