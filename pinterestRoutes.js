@@ -142,9 +142,11 @@ function createPinterestRoutes({ app, db, requireDashboardAccess } = {}) {
   async function saveTokens(accountId, payload, previous = null) {
     const now = Date.now();
     const accessExpiresAt = new Date(now + Math.max(60, Number(payload.expires_in) || 0) * 1000);
-    const refreshExpiresAt = payload.refresh_token_expires_in
-      ? new Date(now + Math.max(60, Number(payload.refresh_token_expires_in)) * 1000)
-      : previous?.refresh_expires_at || null;
+    const refreshExpiresAt = payload.refresh_token_expires_at
+      ? new Date(Number(payload.refresh_token_expires_at) * 1000)
+      : payload.refresh_token_expires_in
+        ? new Date(now + Math.max(60, Number(payload.refresh_token_expires_in)) * 1000)
+        : previous?.refresh_expires_at || null;
     const refreshToken = payload.refresh_token || (previous ? decryptSecret(previous.refresh_token_ciphertext) : "");
     if (!refreshToken) throw new Error("Pinterest did not return a refresh token.");
     await db.query(
