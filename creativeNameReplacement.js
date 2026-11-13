@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 const MAX_REGIONS = 20;
-const ALLOWED_MIME = new Set(["image/png", "image/jpeg", "image/webp"]);
+const ALLOWED_MIME = new Set(["image/png", "image/jpeg"]);
 
 function parseImageDimensions(buffer, mime) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 12) throw new Error("The uploaded image is invalid.");
