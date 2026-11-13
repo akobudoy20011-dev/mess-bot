@@ -14,6 +14,7 @@ This document records the compatibility boundary for the main bot migration from
 - Group nickname updates use ws3-fca 3.5.2's `api.nickname(nickname, threadID, participantID)` instead of the removed legacy `changeNickname` name.
 - Group-name updates use `api.gcname(newName, threadID)` instead of the removed legacy `setTitle` name; both normal and cycling locks share this adapter.
 - Group-photo updates use the authenticated upload transport exposed through `api.defaultFuncs` and `api.ctx`, because ws3-fca 3.5.2 does not export `changeGroupImage`.
+- Group-admin role changes use `api.gcrule("admin"|"unadmin", userID, threadID)`. The compatibility adapter checks `error_gc_rule` results and polls fresh `getThreadInfo().adminIDs` before reporting the role change as verified.
 - Member-name resolution retries generic payload placeholders through the separate profile-page lookup mode, while leaving genuinely unavailable names explicitly unresolved.
 
 ## Existing lookup and moderation compatibility
@@ -23,7 +24,7 @@ The following call paths already handle Promise-returning methods as well as cal
 - User lookups: `autoWelcome.js`, `games.js`, `triggers.js`, `targetName.js`, and `memberNameResolver.js`.
 - Thread lookups: `messengerThreadList.js`, `moderation.js`, `temporaryGroupAdmins.js`, and `groupProfileRoutes.js`.
 - Group membership add/remove operations—including dashboard group leave, manual moderation, AutoMod, and Raid Shield approval—use the 3.5.2 `api.gcmember(action, userIDs, threadID)` method through the shared adapter, with a bounded timeout and `error_gc` handling. The old `addUserToGroup` and `removeUserFromGroup` names are not exported by this package.
-- Group-admin promotion/demotion is not exposed by ws3-fca 3.5.2's public API. Dashboard temporary-admin records are internal bot permissions and do not promote a member to Messenger group-admin status. Sensitive-admin automation reports this explicitly. Spam escalation against a group admin now refuses to remove the member unless a real demotion method exists and succeeds; it never substitutes a kick for demotion. Protected-admin membership restoration remains supported, but role restoration is reported as unavailable.
+- Group-admin promotion/demotion is exposed by ws3-fca 3.5.2 through `api.gcrule("admin"|"unadmin", userID, threadID)`. The adapter verifies the resulting role using fresh `getThreadInfo().adminIDs`; an MQTT publish or `gc_rule_update` alone is not treated as confirmation. Dashboard temporary-admin records remain internal bot permissions and do not promote a member to Messenger group-admin status. Sensitive-admin restoration and spam escalation use this verified role-change path, and never substitute a kick for a failed demotion.
 - Message editing: `index.js`, `exam-manager.js`, `games.js`, and `investigations/index.js`.
 
 ## Legacy patch removal
@@ -32,7 +33,7 @@ The former 2.0.1 source-rewriting helper and its package-parser fixture tests ar
 
 ## Shared feature compatibility layer
 
-Added `messengerApiCompat.js` as a single boundary for feature modules. It sends raw ws3-fca 3.5.2 group messages using the Promise signature `sendMessage(message, threadID, replyToMessageID, false)`, while preserving the Traffic Governor proxy callback contract when the guarded API is supplied. The same helper handles Promise/callback edit and reaction paths with single-settlement timeouts.
+Added `messengerApiCompat.js` as a single boundary for feature modules. It sends raw ws3-fca 3.5.2 group messages using the Promise signature `sendMessage(message, threadID, replyToMessageID, false)`, while preserving the Traffic Governor proxy callback contract when the guarded API is supplied. The same helper handles Promise/callback edit and reaction paths with single-settlement timeouts. Group-admin role changes use `gcrule` and are not reported successful until the updated role appears in fresh group info.
 
 Migrated feature call sites include Burst & Roast, Games, Exams, Auto Welcome, Live Chat, Slots, Investigations, moderation, AntiSpam, picture delivery, and the shared reply utility. Attachment sends receive a longer timeout so the helper does not abandon a queued upload before the Traffic Governor's delivery window.
 
