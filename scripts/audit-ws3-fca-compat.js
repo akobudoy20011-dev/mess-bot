@@ -46,6 +46,7 @@ const checks = [
   ["admin-spammer escalation refuses kick when demotion API is unavailable", /Admin demotion unavailable in ws3-fca 3\.5\.2[\s\S]*?refusing removal without a successful demotion/.test(read("antiSpam.js"))],
   ["dashboard-owned reactions use the ws3-fca MQTT compatibility adapter", /require\("\.\/messengerApiCompat"\)/.test(read("index.js")) && (read("index.js").match(/setMessageReactionMqtt\(api,/g) || []).length >= 2 && !/api\.setMessageReactionMqtt\s*\(/.test(read("index.js"))],
   ["dashboard group leave uses gcmember through the compatibility adapter", /changeGroupMember\(activeMessengerApi, "remove", currentUserID, threadID\)/.test(read("index.js")) && !/removeUserFromGroup/.test(read("index.js"))],
+  ["Jaiden target nickname sync recognizes ws3-fca 3.5.2 nickname API", /typeof api\?\.nickname === "function" \|\| typeof api\?\.changeNickname === "function"/.test(read("index.js")) && /changeNicknameAsync\(api, nicknameValue, threadID, dashboardTargetId\)/.test(read("index.js"))],
   ["guarded MQTT callback reports publish acceptance without claiming acknowledgement", /acknowledged: false, transport: "mqtt"/.test(read("index.js")) && /callback\(null, published\)/.test(read("index.js"))],
 
 ];
