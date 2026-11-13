@@ -81,7 +81,7 @@ test("Sensitive AutoMod uses gcrule for promotion/demotion and never kicks as a 
   const previous = process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
   process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = "true";
   try {
-    const { detector, demotions, logs } = makeHarness();
+    const { detector, api, demotions, logs } = makeHarness();
     await detector.onGroupEvent(api, removalEvent());
     assert.deepEqual(demotions, [
       { threadID: "group-1", userID: "owner-id", status: true },
