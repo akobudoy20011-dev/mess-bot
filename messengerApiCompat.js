@@ -73,12 +73,26 @@ function setMessageReaction(api, reaction, messageID, options = {}) {
 }
 
 function setMessageReactionMqtt(api, reaction, messageID, threadID, options = {}) {
-  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
-  return createCall(api, "setMessageReactionMqtt", (finish, isTrafficProxy) => (
-    isTrafficProxy
-      ? [reaction, String(messageID), String(threadID), finish]
-      : [reaction, String(messageID), String(threadID)]
-  ), timeoutMs);
+  const raw = rawApi(api);
+  const method = api?.__eclipseTrafficProxy === true ? api.setMessageReactionMqtt : raw?.setMessageReactionMqtt;
+  if (typeof method !== "function") {
+    return Promise.reject(new Error("Messenger API method unavailable: setMessageReactionMqtt"));
+  }
+
+  // ws3-fca 3.5.2 MQTT reaction publishing is synchronous and returns undefined.
+  // For the Traffic Governor proxy, preserve its callback-based queue contract.
+  if (api?.__eclipseTrafficProxy === true) {
+    const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
+    return createCall(api, "setMessageReactionMqtt", finish =>
+      [reaction, String(messageID), String(threadID), finish], timeoutMs);
+  }
+
+  try {
+    method.call(raw, reaction, String(messageID), String(threadID));
+    return Promise.resolve({ published: true, acknowledged: false, transport: "mqtt" });
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }
 
 
