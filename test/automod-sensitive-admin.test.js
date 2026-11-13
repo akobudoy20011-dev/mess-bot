@@ -66,6 +66,23 @@ test("Sensitive AutoMod restores the owner and demotes the actor only when expli
   }
 });
 
+test("Sensitive AutoMod reports unsupported demotion and does not kick as a fallback", async () => {
+  const previous = process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
+  process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = "true";
+  try {
+    const { detector, api, demotions, logs } = makeHarness();
+    delete api.changeAdminStatus;
+    await detector.onGroupEvent(api, removalEvent());
+    assert.equal(demotions.length, 0);
+    assert.ok(logs.some(message => /Cannot restore admin status: changeAdminStatus is unavailable/.test(message)));
+    assert.ok(logs.some(message => /Event actor demotion unavailable in ws3-fca 3\.5\.2/.test(message)));
+    assert.ok(!logs.some(message => /removed|kicked/.test(message)));
+  } finally {
+    if (previous === undefined) delete process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
+    else process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = previous;
+  }
+});
+
 test("Sensitive AutoMod does nothing while AutoMod is disabled", async () => {
   const { detector, api, demotions } = makeHarness({ enabled: false });
   await detector.onGroupEvent(api, removalEvent());
