@@ -191,7 +191,8 @@ test("gcmember adapter times out when Messenger never settles the request", asyn
   );
 });
 
-\ntest("gcrule adapter verifies demotion and promotion against fresh group info", async () => {
+
+test("gcrule adapter verifies demotion and promotion against fresh group info", async () => {
   const admins = new Set(["admin-1", "admin-2"]);
   const calls = [];
   const api = {
