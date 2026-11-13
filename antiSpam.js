@@ -821,9 +821,9 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
           return res.json({ ok: true, action: reviewed });
         }
         const api = getApi();
-        if (!api || typeof api.removeUserFromGroup !== "function") {
+        if (!api || typeof api.gcmember !== "function") {
           await raidShieldStore.completeApprovalAction(actionId, false);
-          return res.status(503).json({ error: "Messenger removal API is unavailable; action marked failed." });
+          return res.status(503).json({ error: "ws3-fca gcmember removal API is unavailable; action marked failed." });
         }
         const removal = await removeFromGroup(api, threadID, reviewed.target_id);
         const completed = await raidShieldStore.completeApprovalAction(actionId, removal?.ok === true);
