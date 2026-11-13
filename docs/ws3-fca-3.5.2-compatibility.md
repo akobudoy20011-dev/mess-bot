@@ -8,7 +8,7 @@ This document records the compatibility boundary for the main bot migration from
 - Standard `sendMessage` is called with `(message, threadID, replyToMessageID, isSingleUser)`.
 - Private `sendMessageMqtt` is called with `(message, threadID, replyToMessageID)`; its Promise is bridged into the Traffic Governor's error-first callback exactly once.
 - Group messages remain on standard `sendMessage`; explicit group classification is preserved.
-- `setMessageReaction` and `setMessageReactionMqtt` are Promise-based in 3.5.2. The guarded API proxy bridges their results to existing callback consumers.
+- `setMessageReaction` returns a Promise in 3.5.2. `setMessageReactionMqtt` is a synchronous publish method: it throws when MQTT is unavailable and otherwise returns `undefined`; the shared adapter reports publish acceptance separately from server acknowledgement. The guarded API proxy preserves callback compatibility for older internal consumers.
 - `editMessage` queue processing accepts either callback completion or Promise settlement.
 - `sendTypingIndicator` accepts callback and Promise completion.
 - Group nickname updates use ws3-fca 3.5.2's `api.nickname(nickname, threadID, participantID)` instead of the removed legacy `changeNickname` name.
@@ -22,7 +22,8 @@ The following call paths already handle Promise-returning methods as well as cal
 
 - User lookups: `autoWelcome.js`, `games.js`, `triggers.js`, `targetName.js`, and `memberNameResolver.js`.
 - Thread lookups: `messengerThreadList.js`, `moderation.js`, `temporaryGroupAdmins.js`, and `groupProfileRoutes.js`.
-- Membership operations: `antiSpam.js` and `moderation.js`.
+- Group membership add/remove operations use the 3.5.2 `api.gcmember(action, userIDs, threadID)` method through the shared adapter. The old `addUserToGroup` and `removeUserFromGroup` names are not exported by this package.
+- Group-admin promotion/demotion is not exposed by ws3-fca 3.5.2's public API. Sensitive-admin automation therefore reports that admin-role restoration is unavailable rather than pretending the action succeeded; membership restoration/removal remains supported.
 - Message editing: `index.js`, `exam-manager.js`, `games.js`, and `investigations/index.js`.
 
 ## Legacy patch removal
@@ -42,3 +43,11 @@ Migrated feature call sites include Burst & Roast, Games, Exams, Auto Welcome, L
 - No group-send path is redirected to the private MQTT path.
 - Automated compatibility checks do not establish successful Facebook authentication or recipient-side delivery. Those still require a controlled live test using a separate service/session.
 - This audit does not claim that Facebook's current login rejection or HTTP 404 behavior is fixed by a package upgrade.
+
+
+## Additional regression hardening
+
+- Group-photo restoration in the nickname guard now uses the same authenticated compatibility upload path as group-profile routes; no active nickname-guard path calls the removed `api.changeGroupImage()` method.
+- Targeted laugh reactions and PM Battles use the shared MQTT reaction adapter so synchronous MQTT publish semantics are handled consistently.
+- The compatibility audit checks for the removed group-photo and group-membership method names in active call paths.
+- A Node.js 22 GitHub Actions workflow runs `npm ci` and `npm run verify` for pull requests targeting `main`.
