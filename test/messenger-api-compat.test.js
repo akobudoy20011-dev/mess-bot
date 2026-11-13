@@ -180,3 +180,12 @@ test("ws3-fca gcmember adapter turns error_gc result objects into actionable fai
     /Not connected to MQTT/
   );
 });
+
+
+test("gcmember adapter times out when Messenger never settles the request", async () => {
+  const api = { gcmember: () => new Promise(() => {}) };
+  await assert.rejects(
+    changeGroupMember(api, "remove", "user-3", "thread-3", { timeoutMs: 5 }),
+    /group membership request timed out/
+  );
+});
