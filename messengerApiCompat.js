@@ -281,4 +281,5 @@ module.exports = {
   setGroupTitle,
   changeNickname,
   changeGroupImage,
+  changeGroupMember,
 };
