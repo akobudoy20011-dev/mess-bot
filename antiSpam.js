@@ -469,17 +469,17 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
     if (targetIsOwner) {
       if (String(process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED || "").toLowerCase() !== "true") {
         log("[AUTOMOD-SENSITIVE] Actor demotion skipped: opt-in is disabled.");
+      } else if (typeof api?.changeAdminStatus !== "function") {
+        log("[AUTOMOD-SENSITIVE] Event actor demotion unavailable in ws3-fca 3.5.2; no kick fallback was attempted.");
       } else if (!promoted) {
         log("[AUTOMOD-SENSITIVE] Actor demotion skipped because owner restoration failed.");
-      } else if (typeof api?.changeAdminStatus === "function") {
+      } else {
         try {
           await callbackCall(cb => api.changeAdminStatus(threadID, actorID, false, cb), 12000);
           log(`[AUTOMOD-SENSITIVE] Event actor demotion request succeeded in ${threadID}.`);
         } catch (error) {
           log(`[AUTOMOD-SENSITIVE] Event actor demotion failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
         }
-      } else {
-        log("[AUTOMOD-SENSITIVE] Event actor demotion unavailable in ws3-fca 3.5.2; no kick fallback was attempted.");
       }
     }
 
