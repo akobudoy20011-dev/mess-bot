@@ -31,7 +31,7 @@ const checks = [
   ["raw MQTT reaction adapter does not wait for a nonexistent Promise or callback", /setMessageReactionMqtt\(api,[\s\S]*?method\.call\(raw/.test(read("messengerApiCompat.js"))],
   ["application Node engine satisfies ws3-fca 3.5.2 Node >=22 requirement", pkg.engines?.node === ">=22.0.0"],
   ["group membership uses ws3-fca 3.5.2 gcmember adapter", /async function changeGroupMember/.test(read("messengerApiCompat.js")) && /changeGroupMember\(api, "remove"/.test(read("moderation.js")) && /changeGroupMember\(api, "add"/.test(read("antiSpam.js"))],
-  ["obsolete addUserToGroup/removeUserFromGroup calls are absent from active moderation paths", !/api\.(?:addUserToGroup|removeUserFromGroup)\s*\(/.test(read("antiSpam.js") + read("moderation.js"))],
+  ["obsolete addUserToGroup/removeUserFromGroup calls are absent from active moderation paths", !/api\.(?:addUserToGroup|removeUserFromGroup)\s*\(/.test(read("antiSpam.js") + read("moderation.js") + read("dashboardModeration.js") + read("index.js"))],
   ["nickname guard does not call removed changeGroupImage API directly", /return changeGroupImageCompat\(/.test(read("nickname-guard.js")) && !/api\.changeGroupImage\s*\(/.test(read("nickname-guard.js"))],
   ["targeted laugh and PM Battles use the MQTT reaction compatibility adapter", /setMessageReactionMqtt\(api,/.test(read("groupProfileRoutes.js")) && /setMessageReactionMqtt\(api,/.test(read("pmBattles.js"))],
   ["raw 3.5.2 group send uses the standard Promise argument order", /\[message, String\(threadID\), replyToMessageID, false\]/.test(read("messengerApiCompat.js"))],
@@ -45,6 +45,8 @@ const checks = [
   ["dashboard moderation and Raid Shield approvals require ws3-fca gcmember", /typeof api\.gcmember !== "function"/.test(read("dashboardModeration.js")) && /typeof api\.gcmember !== "function"/.test(read("antiSpam.js")) && !/api\.removeUserFromGroup\s*\(/.test(read("dashboardModeration.js") + read("antiSpam.js"))],
   ["admin-spammer escalation refuses kick when demotion API is unavailable", /Admin demotion unavailable in ws3-fca 3\.5\.2[\s\S]*?refusing removal without a successful demotion/.test(read("antiSpam.js"))],
   ["dashboard-owned reactions use the ws3-fca MQTT compatibility adapter", /require\("\.\/messengerApiCompat"\)/.test(read("index.js")) && (read("index.js").match(/setMessageReactionMqtt\(api,/g) || []).length >= 2 && !/api\.setMessageReactionMqtt\s*\(/.test(read("index.js"))],
+  ["dashboard group leave uses gcmember through the compatibility adapter", /changeGroupMember\(activeMessengerApi, "remove", currentUserID, threadID\)/.test(read("index.js")) && !/removeUserFromGroup/.test(read("index.js"))],
+  ["guarded MQTT callback reports publish acceptance without claiming acknowledgement", /acknowledged: false, transport: "mqtt"/.test(read("index.js")) && /callback\(null, published\)/.test(read("index.js"))],
 
 ];
 
