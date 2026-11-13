@@ -11,6 +11,7 @@ const {
   changeNickname,
   changeGroupImage,
   canChangeGroupImage,
+  changeGroupMember,
 } = require("../messengerApiCompat");
 
 function trafficProxy(methods) {
@@ -149,6 +150,33 @@ test("raw MQTT reaction publish errors are propagated", async () => {
   };
   await assert.rejects(
     setMessageReactionMqtt(api, "😂", "message-2", "thread-2"),
+    /Not connected to MQTT/
+  );
+});
+
+
+test("ws3-fca 3.5.2 gcmember adapter adds and removes members using the current signature", async () => {
+  const calls = [];
+  const api = {
+    gcmember: async (...args) => {
+      calls.push(args);
+      return { type: "gc_member_update", action: args[0], threadID: args[2] };
+    }
+  };
+  await changeGroupMember(api, "add", "user-1", "thread-1");
+  await changeGroupMember(api, "remove", "user-2", "thread-1");
+  assert.deepEqual(calls, [
+    ["add", "user-1", "thread-1"],
+    ["remove", "user-2", "thread-1"]
+  ]);
+});
+
+test("ws3-fca gcmember adapter turns error_gc result objects into actionable failures", async () => {
+  const api = {
+    gcmember: async () => ({ type: "error_gc", error: "Not connected to MQTT" })
+  };
+  await assert.rejects(
+    changeGroupMember(api, "remove", "user-1", "thread-1"),
     /Not connected to MQTT/
   );
 });
