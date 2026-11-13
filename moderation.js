@@ -3478,12 +3478,13 @@ async function removeFromGroup(
     };
   }
 
+  let timeout;
   try {
     await Promise.race([
       changeGroupMember(api, "remove", String(targetId), String(threadID)),
       new Promise((_, reject) => {
-        const timer = setTimeout(() => reject(new Error("Facebook did not complete the group-removal request in time.")), 15_000);
-        timer.unref?.();
+        timeout = setTimeout(() => reject(new Error("Facebook did not complete the group-removal request in time.")), 15_000);
+        timeout.unref?.();
       })
     ]);
     return { ok: true, errorCode: null, errorMessage: null, rawError: null };
@@ -3496,6 +3497,8 @@ async function removeFromGroup(
       errorMessage: getFacebookErrorMessage(error) || String(error?.message || "Messenger rejected the group-removal request."),
       rawError: diagnostic
     };
+  } finally {
+    if (timeout) clearTimeout(timeout);
   }
 }
 
