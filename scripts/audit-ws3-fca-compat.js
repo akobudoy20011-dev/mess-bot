@@ -23,7 +23,7 @@ const checks = [
   ["Reply trigger user lookup accepts Promise results", /api\.getUserInfo\(String\(id\),finish\)[\s\S]*result\.then\(/.test(read("triggers.js"))],
   ["thread-list adapter accepts Promise results", /api\.getThreadList\(1000, null, \[\], finish\)[\s\S]*result\.then\(/.test(read("messengerThreadList.js"))],
   ["moderation thread-info/list lookups accept Promise results", /api\.getThreadInfo\(threadID,[\s\S]*result\.then\(/.test(read("moderation.js")) && /api\.getThreadList\(1000, null, \[\], finish\)[\s\S]*result\.then\(/.test(read("moderation.js"))],
-  ["group membership fallback wrapper accepts Promise results", /function callbackCall\([\s\S]*result\.then\(data => finish\(null, data\)/.test(read("antiSpam.js"))],
+  ["group-admin verification lookup accepts callback and Promise APIs", /function invokeCallbackOrPromise\([\s\S]*result\.then\(value => finish\(null, value\)/.test(read("messengerApiCompat.js")) && /changeGroupAdminStatus\(api, "demote"/.test(read("antiSpam.js"))],
   ["no active runtime comments still describe 2.0.1 reaction signatures", !/ws3-fca@2\.0\.1|ws3-fca 2\.0\.1/.test(read("banat-human.js") + read("messengerSendRouting.js") + read("index.js"))],
   ["obsolete 2.0.1 source patch helper and fixture are removed", !fs.existsSync(path.join(root, "scripts/ws3-fca-error-patch.js")) && !fs.existsSync(path.join(root, "test/ws3-fca-error-patch.test.js")) && !read("package.json").includes("ws3-fca-error-patch.js")],
   ["shared compatibility helper exists and exports send/edit/reaction adapters", /function sendGroupMessage/.test(read("messengerApiCompat.js")) && /function editMessage/.test(read("messengerApiCompat.js")) && /function setMessageReactionMqtt/.test(read("messengerApiCompat.js"))],
