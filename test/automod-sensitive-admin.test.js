@@ -70,7 +70,7 @@ test("Sensitive AutoMod restores the owner and demotes the actor only when expli
       { threadID: "group-1", userID: "actor-id", status: false },
     ]);
     assert.equal(sent.length, 0);
-    assert.ok(logs.some(message => /Event actor demotion request succeeded/.test(message)));
+    assert.ok(logs.some(message => /Event actor demotion verified/.test(message)));
   } finally {
     if (previous === undefined) delete process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
     else process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = previous;
