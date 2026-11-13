@@ -62,6 +62,21 @@ public or private.
 - Broadcast-image downloads now accept only HTTPS Facebook media/CDN hosts, revalidate each redirect, stream with a hard byte limit, and verify image signatures. `MAX_BROADCAST_IMAGE_BYTES` defaults to 2 MiB and is capped at 10 MiB.
 - The public `/health` endpoint now returns only readiness and uptime. Use authenticated dashboard diagnostics for operational detail.
 
+## Pinterest Creative Studio integration
+
+The dashboard's Pinterest OAuth and read-only Pins/boards routes run on the main bot API, not in the Vite browser bundle. Configure these values on the main bot Render service only:
+
+- \`PINTEREST_CLIENT_ID\` — Pinterest app ID.
+- \`PINTEREST_CLIENT_SECRET\` — Pinterest app secret. Never expose this in a \`VITE_*\` variable.
+- \`PINTEREST_REDIRECT_URI\` — exact registered callback URL, for example \`https://messenger-bot-admin-1.onrender.com/api/creative/pinterest/callback\`.
+- \`PINTEREST_TOKEN_ENCRYPTION_KEY\` — dedicated 32-byte key, encoded as base64 or 64-character hex. Generate one with \`openssl rand -base64 32\`; do not reuse the dashboard API key or session encryption key.
+
+Add the dashboard's exact origin to \`ECLIPSE_DASHBOARD_ORIGIN\` (comma-separated if multiple dashboard origins are used). The redirect URI must be registered exactly in the Pinterest developer app. The initial integration requests only \`boards:read\` and \`pins:read\`.
+
+OAuth state is random, hashed, short-lived, one-time, and bound to the signed-in dashboard owner. Pinterest access and refresh tokens are encrypted with AES-256-GCM before being stored in Neon. Tokens are refreshed server-side; browser code receives only connection status and Pinterest content metadata.
+
+This first phase reads the authenticated account's own Pins and boards. It does not provide Pinterest-wide public inspiration search, image downloading, image editing, or Pin publishing. Those require separate Pinterest access and a separate media-processing workflow. Disconnecting in ECLIPSE removes the locally stored encrypted tokens; also revoke the app from Pinterest account settings to revoke Pinterest-side authorization.
+
 ## Commands built in
 
 - `!ping` → replies "pong"
