@@ -145,3 +145,25 @@ Use this checklist before enabling Raid Shield broadly. CI validates code struct
 10. Check logs and database records after each test; never use a real member as the first removal test.
 
 Rollback: disable the Raid Shield dashboard controls/feature route or redeploy the last known-good commit if startup migrations or the message pipeline fail. Do not manually delete incident/action tables as a rollback strategy; preserve the audit trail.
+
+
+## ECLIPSE Creative Studio — banner name replacement
+
+The owner-only Creative Studio image API is exposed on the main bot service:
+
+- `POST /api/creative/name-replacement/analyze` — multipart form field `image`; returns OCR text regions with normalized bounding boxes and confidence values.
+- `POST /api/creative/name-replacement/render` — multipart fields `image` and `regions`; removes the selected text regions with FLUX Fill Pro and returns an SVG preview with the reviewed names rendered over the cleaned artwork.
+
+Both routes use the existing dashboard session authentication, origin policy, and CSRF protection. They require an active owner account. Uploads are held in memory only, limited to 12 MB and 40 megapixels, and are not written to the Render filesystem or Neon. Requests are rate-limited to five per owner per minute.
+
+### Render environment variables
+
+- `ECLIPSE_OCR_SPACE_API_KEY` — API key from OCR.space for OCR and text-position detection.
+- `REPLICATE_API_TOKEN` — private Replicate API token for FLUX Fill Pro image inpainting.
+- `ECLIPSE_INPAINT_MODEL` — optional Replicate model slug; defaults to `black-forest-labs/flux-fill-pro`.
+
+Do not put either provider key in the dashboard frontend. Configure them only in the main bot's Render environment.
+
+### Notes
+
+OCR is a suggestion, not a guarantee: review every detected region and replacement before rendering. FLUX Fill Pro reconstructs only the masked areas, but intricate backgrounds may still need manual review. The first implementation renders replacement names with a deterministic bold sans-serif fallback in an SVG preview; exact font/color matching and editable manual region drawing are follow-up improvements. Each successful inpainting run is billed by Replicate; check the provider's current pricing before enabling repeated previews.
