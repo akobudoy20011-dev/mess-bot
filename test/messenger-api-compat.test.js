@@ -64,11 +64,12 @@ test("raw reaction methods use 3.5.2 Promise signatures", async () => {
     setMessageReactionMqtt: (...args) => { calls.push(["mqtt", ...args]); return Promise.resolve(true); },
   };
   await setMessageReaction(api, "😂", "m4");
-  await setMessageReactionMqtt(api, "😂", "m5", "thread5");
+  const published = await setMessageReactionMqtt(api, "😂", "m5", "thread5");
   assert.deepEqual(calls, [
     ["standard", "😂", "m4"],
     ["mqtt", "😂", "m5", "thread5"],
   ]);
+  assert.deepEqual(published, { published: true, acknowledged: false, transport: "mqtt" });
 });
 
 test("raw Promise rejection is propagated", async () => {
@@ -128,5 +129,26 @@ test("group photo compatibility rejects failed upload responses", async () => {
   await assert.rejects(
     changeGroupImage(api, Readable.from(Buffer.from("image")), "thread-9"),
     /Group photo upload rejected by Messenger/
+  );
+});
+
+
+test("raw ws3-fca 3.5.2 MQTT reaction is treated as synchronous publish, not callback completion", async () => {
+  let args;
+  const api = {
+    setMessageReactionMqtt: (...values) => { args = values; }
+  };
+  const result = await setMessageReactionMqtt(api, "❤️", "message-1", "thread-1");
+  assert.deepEqual(args, ["❤️", "message-1", "thread-1"]);
+  assert.deepEqual(result, { published: true, acknowledged: false, transport: "mqtt" });
+});
+
+test("raw MQTT reaction publish errors are propagated", async () => {
+  const api = {
+    setMessageReactionMqtt: () => { throw new Error("Not connected to MQTT"); }
+  };
+  await assert.rejects(
+    setMessageReactionMqtt(api, "😂", "message-2", "thread-2"),
+    /Not connected to MQTT/
   );
 });
