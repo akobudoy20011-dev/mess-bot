@@ -22,8 +22,8 @@ The following call paths already handle Promise-returning methods as well as cal
 
 - User lookups: `autoWelcome.js`, `games.js`, `triggers.js`, `targetName.js`, and `memberNameResolver.js`.
 - Thread lookups: `messengerThreadList.js`, `moderation.js`, `temporaryGroupAdmins.js`, and `groupProfileRoutes.js`.
-- Group membership add/remove operations use the 3.5.2 `api.gcmember(action, userIDs, threadID)` method through the shared adapter. The old `addUserToGroup` and `removeUserFromGroup` names are not exported by this package.
-- Group-admin promotion/demotion is not exposed by ws3-fca 3.5.2's public API. Sensitive-admin automation reports this explicitly. Spam escalation against a group admin now refuses to remove the member unless a real demotion method exists and succeeds; it never substitutes a kick for demotion. Protected-admin membership restoration remains supported, but role restoration is reported as unavailable.
+- Group membership add/remove operations—including dashboard group leave, manual moderation, AutoMod, and Raid Shield approval—use the 3.5.2 `api.gcmember(action, userIDs, threadID)` method through the shared adapter. The old `addUserToGroup` and `removeUserFromGroup` names are not exported by this package.
+- Group-admin promotion/demotion is not exposed by ws3-fca 3.5.2's public API. Dashboard temporary-admin records are internal bot permissions and do not promote a member to Messenger group-admin status. Sensitive-admin automation reports this explicitly. Spam escalation against a group admin now refuses to remove the member unless a real demotion method exists and succeeds; it never substitutes a kick for demotion. Protected-admin membership restoration remains supported, but role restoration is reported as unavailable.
 - Message editing: `index.js`, `exam-manager.js`, `games.js`, and `investigations/index.js`.
 
 ## Legacy patch removal
