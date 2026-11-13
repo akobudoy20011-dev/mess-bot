@@ -250,23 +250,26 @@ function createPinterestRoutes({ app, db, requireDashboardAccess } = {}) {
     }
   });
 
-  app.get("/api/creative/pinterest/callback", ...protect, async (req, res) => {
+  // OAuth callbacks cannot rely on a browser session surviving a top-level
+  // cross-site redirect. The short-lived, one-time random state is the callback
+  // credential and is bound to the owner account in Neon.
+  app.get("/api/creative/pinterest/callback", noStore, requireReady, async (req, res) => {
     const dashboardUrl = "/";
     try {
+      const state = String(req.query?.state || "").trim();
+      if (!state || state.length > 256) return res.redirect(302, dashboardUrl + "?creative=pinterest-invalid");
+      const consumed = await db.query(
+        "DELETE FROM eclipse_pinterest_oauth_states WHERE state_hash = $1 AND expires_at > NOW() RETURNING account_id",
+        [hash(state)]
+      );
+      const accountId = consumed.rows?.[0]?.account_id;
+      if (!accountId) return res.redirect(302, dashboardUrl + "?creative=pinterest-invalid");
       if (req.query?.error) return res.redirect(302, dashboardUrl + "?creative=pinterest-denied");
       const code = String(req.query?.code || "").trim();
-      const state = String(req.query?.state || "").trim();
-      if (!code || code.length > 2048 || !state || state.length > 256) {
-        return res.redirect(302, dashboardUrl + "?creative=pinterest-invalid");
-      }
-      const consumed = await db.query(
-        "DELETE FROM eclipse_pinterest_oauth_states WHERE state_hash = $1 AND account_id = $2 AND expires_at > NOW() RETURNING account_id",
-        [hash(state), req.dashboardAccount.id]
-      );
-      if (!consumed.rows?.[0]) return res.redirect(302, dashboardUrl + "?creative=pinterest-invalid");
+      if (!code || code.length > 2048) return res.redirect(302, dashboardUrl + "?creative=pinterest-invalid");
       const { redirectUri } = getConfig();
       const tokens = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: redirectUri });
-      await saveTokens(req.dashboardAccount.id, tokens);
+      await saveTokens(accountId, tokens);
       return res.redirect(302, dashboardUrl + "?creative=pinterest-connected");
     } catch (error) {
       console.error("[PINTEREST] OAuth callback failed:", String(error?.code || error?.name || "OAUTH_CALLBACK_FAILED"));
