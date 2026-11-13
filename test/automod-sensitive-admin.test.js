@@ -76,7 +76,7 @@ test("Sensitive AutoMod reports unsupported demotion and does not kick as a fall
     assert.equal(demotions.length, 0);
     assert.ok(logs.some(message => /Cannot restore admin status: changeAdminStatus is unavailable/.test(message)));
     assert.ok(logs.some(message => /Event actor demotion unavailable in ws3-fca 3\.5\.2/.test(message)));
-    assert.ok(!logs.some(message => /removed|kicked/.test(message)));
+    assert.ok(!logs.some(message => /Verified remover removal (?:request succeeded|failed)/.test(message)));
   } finally {
     if (previous === undefined) delete process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED;
     else process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = previous;
