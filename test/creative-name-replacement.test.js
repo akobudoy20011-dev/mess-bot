@@ -58,11 +58,11 @@ test("creates a same-size black-and-white inpainting mask data URI", () => {
   const mask = makeMaskDataUri(1000, 500, [{
     box: { x: 0.1, y: 0.2, width: 0.3, height: 0.1 },
   }]);
-  assert.match(mask, /^data:image\/svg\+xml;base64,/);
-  const svg = Buffer.from(mask.split(",")[1], "base64").toString("utf8");
-  assert.match(svg, /width="1000" height="500"/);
-  assert.match(svg, /fill="black"/);
-  assert.match(svg, /fill="white"/);
+  assert.match(mask, /^data:image\\/png;base64,/);
+  const png = Buffer.from(mask.split(",")[1], "base64");
+  assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.equal(png.readUInt32BE(16), 1000);
+  assert.equal(png.readUInt32BE(20), 500);
 });
 
 test("renders replacement text as escaped SVG over the cleaned image", () => {
