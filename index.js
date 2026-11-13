@@ -1,6 +1,7 @@
 "use strict";
 
 const { invokeMessengerSend, resolveMessengerIsGroup } = require("./messengerSendRouting");
+const { setMessageReactionMqtt } = require("./messengerApiCompat");
 
 // "/" is an admin-only Banat toggle. Keep unauthorized-attempt state at
 // module scope so it survives individual message-handler invocations.
@@ -7780,22 +7781,20 @@ async function handleMessage(
           }
         };
 
-        // ws3-fca MQTT signature: (reaction, messageID, threadID, callback).
-        // Fall back to the legacy method only when MQTT reactions are unavailable.
         if (typeof api.setMessageReactionMqtt === "function") {
-          api.setMessageReactionMqtt(
-            dashboardReactionConfig.reaction,
-            messageID,
-            threadId,
-            reactionCallback
-          );
+          setMessageReactionMqtt(api, dashboardReactionConfig.reaction, messageID, threadId)
+            .then(result => {
+              console.log("[BANAT] Allowed-sender reaction published:", {
+                reaction: reactionLabel, messageID, acknowledged: result?.acknowledged === true
+              });
+            })
+            .catch(reactionError => console.error("[BANAT] Allowed-sender laugh reaction failed:", reactionError));
+        } else if (typeof api.setMessageReaction === "function") {
+          Promise.resolve(api.setMessageReaction(dashboardReactionConfig.reaction, messageID))
+            .then(() => console.log("[BANAT] Allowed-sender reaction completed:", reactionLabel, messageID))
+            .catch(reactionError => console.error("[BANAT] Allowed-sender laugh reaction failed:", reactionError));
         } else {
-          api.setMessageReaction(
-            dashboardReactionConfig.reaction,
-            messageID,
-            reactionCallback,
-            true
-          );
+          console.warn("[BANAT] Reaction API is unavailable.");
         }
       } catch (reactionError) {
         console.error(
@@ -13319,9 +13318,18 @@ const jaidenTargetCountdown = createJaidenTargetCountdown({
           if (error) console.warn("[JAIDEN COUNTDOWN] Milestone reaction failed for " + number + " in " + threadId + ":", error?.message || error);
         };
         if (typeof api.setMessageReactionMqtt === "function") {
-          api.setMessageReactionMqtt(dashboardReactionConfig.reaction, messageID, threadId, callback);
+          setMessageReactionMqtt(api, dashboardReactionConfig.reaction, messageID, threadId)
+            .then(result => {
+              if (result?.acknowledged === false) {
+                console.info("[JAIDEN COUNTDOWN] Milestone reaction published to MQTT for " + number + " in " + threadId + ".");
+              }
+            })
+            .catch(error => console.warn("[JAIDEN COUNTDOWN] Milestone reaction failed for " + number + " in " + threadId + ":", error?.message || error));
         } else if (typeof api.setMessageReaction === "function") {
-          api.setMessageReaction(dashboardReactionConfig.reaction, messageID, callback, true);
+          Promise.resolve(api.setMessageReaction(dashboardReactionConfig.reaction, messageID))
+            .catch(error => console.warn("[JAIDEN COUNTDOWN] Milestone reaction failed for " + number + " in " + threadId + ":", error?.message || error));
+        } else {
+          console.warn("[JAIDEN COUNTDOWN] Reaction API unavailable for " + number + " in " + threadId + ".");
         }
       } catch (error) {
         console.warn("[JAIDEN COUNTDOWN] Milestone reaction error:", error?.message || error);
