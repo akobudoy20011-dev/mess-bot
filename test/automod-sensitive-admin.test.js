@@ -25,6 +25,12 @@ function makeHarness({ enabled = true, admins = ["bot-id", "actor-id"], ownerID 
       if (status && restoreError) return { type: "error_gc_rule", error: restoreError.message };
       if (status) adminSet.add(String(userID));
       else adminSet.delete(String(userID));
+      if (Array.isArray(adminsByThread[threadID])) {
+        const current = new Set(adminsByThread[threadID].map(String));
+        if (status) current.add(String(userID));
+        else current.delete(String(userID));
+        adminsByThread[threadID] = [...current];
+      }
       return { type: "gc_rule_update", action, userID, threadID };
     },
     sendMessage: (body, threadID, callback) => {
@@ -76,7 +82,7 @@ test("Sensitive AutoMod uses gcrule for promotion/demotion and never kicks as a 
   process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED = "true";
   try {
     const { detector, demotions, logs } = makeHarness();
-    await detector.onGroupEvent(null, removalEvent());
+    await detector.onGroupEvent(api, removalEvent());
     assert.deepEqual(demotions, [
       { threadID: "group-1", userID: "owner-id", status: true },
       { threadID: "group-1", userID: "actor-id", status: false },
