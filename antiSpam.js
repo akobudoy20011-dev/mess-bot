@@ -25,27 +25,6 @@ const clamp = (value, min, max, fallback) => {
 };
 const norm = value => String(value || "").toLowerCase().replace(/\s+/g, " ").trim();
 
-function callbackCall(invoke, timeoutMs = 10000) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (error, data) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      error ? reject(error) : resolve(data);
-    };
-    const timer = setTimeout(() => finish(new Error("Messenger API timed out")), timeoutMs);
-    try {
-      const result = invoke((error, data) => finish(error, data));
-      if (result && typeof result.then === "function") {
-        result.then(data => finish(null, data), error => finish(error));
-      }
-    } catch (error) {
-      finish(error);
-    }
-  });
-}
-
 function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, log = () => {}, onGroupJoin = async () => {}, getSettings = getAutoModSettings, setEnabled = setAutoModEnabled, isBotOwnerId = isBotOwner, removeFromGroupFn = removeFromGroup }) {
   if (!db || typeof db.query !== "function") throw new TypeError("antiSpam requires the persistent db query interface");
 
