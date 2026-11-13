@@ -181,6 +181,26 @@ async function changeNickname(api, nickname, threadID, participantID) {
   );
 }
 
+async function changeGroupMember(api, action, userIDs, threadID) {
+  const raw = rawApi(api);
+  if (typeof raw?.gcmember !== "function") {
+    throw new Error("This ws3-fca build does not expose the gcmember group-membership API.");
+  }
+  const normalizedAction = String(action || "").toLowerCase();
+  if (!["add", "remove"].includes(normalizedAction)) {
+    throw new TypeError("Group membership action must be add or remove.");
+  }
+  const ids = Array.isArray(userIDs) ? userIDs.map(String) : String(userIDs || "");
+  if ((Array.isArray(ids) && !ids.length) || (!Array.isArray(ids) && !ids)) {
+    throw new TypeError("At least one group member ID is required.");
+  }
+  const result = await raw.gcmember(normalizedAction, ids, String(threadID));
+  if (result?.type === "error_gc" || result?.error) {
+    throw new Error(String(result.error || "Messenger rejected the group membership change."));
+  }
+  return result;
+}
+
 function parseMessengerResponse(response, label) {
   const status = Number(response?.statusCode ?? response?.status ?? 200);
   if (status < 200 || status >= 300) {
