@@ -13054,7 +13054,7 @@ async function handleAutomaticBanatMessage({
 
       // Keep the selected Jaiden Target's group nickname synced with the resolved
       // Messenger name only. The dashboard's Banat alias must never rename the member.
-      if (dashboardTargetName && typeof api?.changeNickname === "function") {
+      if (dashboardTargetName && (typeof api?.nickname === "function" || typeof api?.changeNickname === "function")) {
         const nicknameKey = String(threadID) + ":" + String(dashboardTargetId);
         const nicknameValue = dashboardTargetName.trim();
         if (nicknameValue && jaidenTargetNicknameApplied.get(nicknameKey) !== nicknameValue) {
