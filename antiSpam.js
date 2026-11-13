@@ -176,12 +176,16 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
         /target is a group admin/i.test(String(removal?.errorMessage || ""))
       ) &&
       !isBotOwner(userID) &&
-      !isAdmin(userID) &&
-      api &&
-      typeof api.changeAdminStatus === "function"
+      !isAdmin(userID)
     ) {
-      // Repeated-spam escalation for a group-admin spammer. Never demote the
-      // configured bot owner or a trusted bot admin; only act in this group.
+      // Demotion is a required precondition for escalating against a group
+      // admin. ws3-fca 3.5.2 does not expose changeAdminStatus, so never turn
+      // this into a kick-only fallback.
+      if (!api || typeof api.changeAdminStatus !== "function") {
+        removalFailures.set(failureKey, Date.now());
+        log(`[AUTOMOD-SPAM] Admin demotion unavailable in ws3-fca 3.5.2 for ${userID} in ${threadID}; refusing removal without a successful demotion.`);
+        return false;
+      }
       try {
         await callbackCall(cb => api.changeAdminStatus(String(threadID), String(userID), false, cb), 12000);
         log(`[AUTOMOD-SPAM] Demotion request succeeded for spammer ${userID} in ${threadID}; retrying removal.`);
@@ -380,15 +384,20 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
       try {
         await changeGroupMember(api, "add", removedID, threadID);
         log(`[AUTOMOD-SENSITIVE] Membership re-add request succeeded for ${ownerRemoved ? "bot owner" : "trusted group admin"} in ${threadID}.`);
+        let adminStatus = ownerRemoved ? "owner role is unchanged" : "trusted admin role restoration is unavailable";
         if (trustedRemoved && typeof api.changeAdminStatus === "function") {
           try {
             await callbackCall(cb => api.changeAdminStatus(threadID, removedID, true, cb), 12000);
+            adminStatus = "trusted admin role restoration was requested";
             log(`[AUTOMOD-SENSITIVE] Trusted admin promotion request succeeded after re-add in ${threadID}.`);
           } catch (error) {
+            adminStatus = "trusted admin role restoration failed";
             log(`[AUTOMOD-SENSITIVE] Trusted admin promotion after re-add failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
           }
+        } else if (trustedRemoved) {
+          log("[AUTOMOD-SENSITIVE] Membership was restored, but admin-role promotion is unavailable in ws3-fca 3.5.2.");
         }
-        try { await sendMessage(api, threadID, "Sensitive AutoMod: a protected administrator was removed; the bot attempted to restore their membership and admin status."); } catch (_) {}
+        try { await sendMessage(api, threadID, "Sensitive AutoMod: protected administrator membership was restored; " + adminStatus + "."); } catch (_) {}
       } catch (error) {
         log(`[AUTOMOD-SENSITIVE] Could not re-add trusted administrator to ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
       }
@@ -469,6 +478,8 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
         } catch (error) {
           log(`[AUTOMOD-SENSITIVE] Event actor demotion failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
         }
+      } else {
+        log("[AUTOMOD-SENSITIVE] Event actor demotion unavailable in ws3-fca 3.5.2; no kick fallback was attempted.");
       }
     }
 
