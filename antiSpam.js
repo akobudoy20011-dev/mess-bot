@@ -6,7 +6,7 @@ const { createRaidShieldStore } = require("./raidShieldStore");
 const express = require("express");
 const { getAutoModSettings, setAutoModEnabled, removeFromGroup, isAdmin, isBotOwner } = require("./moderation");
 const { resolveMemberName, idOf } = require("./memberNameResolver");
-const { sendGroupMessage, changeGroupMember } = require("./messengerApiCompat");
+const { sendGroupMessage, changeGroupMember, changeGroupAdminStatus } = require("./messengerApiCompat");
 
 const DEFAULTS = Object.freeze({
   max_messages: 6,
@@ -178,17 +178,10 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
       !isBotOwner(userID) &&
       !isAdmin(userID)
     ) {
-      // Demotion is a required precondition for escalating against a group
-      // admin. ws3-fca 3.5.2 does not expose changeAdminStatus, so never turn
-      // this into a kick-only fallback.
-      if (!api || typeof api.changeAdminStatus !== "function") {
-        removalFailures.set(failureKey, Date.now());
-        log(`[AUTOMOD-SPAM] Admin demotion unavailable in ws3-fca 3.5.2 for ${userID} in ${threadID}; refusing removal without a successful demotion.`);
-        return false;
-      }
+      // Demote and verify the role from fresh thread info before retrying removal.
       try {
-        await callbackCall(cb => api.changeAdminStatus(String(threadID), String(userID), false, cb), 12000);
-        log(`[AUTOMOD-SPAM] Demotion request succeeded for spammer ${userID} in ${threadID}; retrying removal.`);
+        await changeGroupAdminStatus(api, "demote", userID, threadID);
+        log(`[AUTOMOD-SPAM] Admin demotion verified for spammer ${userID} in ${threadID}; retrying removal.`);
         removal = await removeFromGroupFn(api, String(threadID), String(userID));
       } catch (error) {
         removalFailures.set(failureKey, Date.now());
@@ -384,18 +377,16 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
       try {
         await changeGroupMember(api, "add", removedID, threadID);
         log(`[AUTOMOD-SENSITIVE] Membership re-add request succeeded for ${ownerRemoved ? "bot owner" : "trusted group admin"} in ${threadID}.`);
-        let adminStatus = ownerRemoved ? "owner role is unchanged" : "trusted admin role restoration is unavailable";
-        if (trustedRemoved && typeof api.changeAdminStatus === "function") {
+        let adminStatus = "admin role restoration was not required";
+        if (ownerRemoved || trustedRemoved) {
           try {
-            await callbackCall(cb => api.changeAdminStatus(threadID, removedID, true, cb), 12000);
-            adminStatus = "trusted admin role restoration was requested";
-            log(`[AUTOMOD-SENSITIVE] Trusted admin promotion request succeeded after re-add in ${threadID}.`);
+            await changeGroupAdminStatus(api, "promote", removedID, threadID);
+            adminStatus = "admin role restoration was verified";
+            log(`[AUTOMOD-SENSITIVE] Protected admin promotion verified after re-add in ${threadID}.`);
           } catch (error) {
-            adminStatus = "trusted admin role restoration failed";
-            log(`[AUTOMOD-SENSITIVE] Trusted admin promotion after re-add failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
+            adminStatus = "admin role restoration failed or was not confirmed";
+            log(`[AUTOMOD-SENSITIVE] Protected admin promotion after re-add failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
           }
-        } else if (trustedRemoved) {
-          log("[AUTOMOD-SENSITIVE] Membership was restored, but admin-role promotion is unavailable in ws3-fca 3.5.2.");
         }
         try { await sendMessage(api, threadID, "Sensitive AutoMod: protected administrator membership was restored; " + adminStatus + "."); } catch (_) {}
       } catch (error) {
@@ -453,13 +444,9 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
     // Only use the IDs supplied by the Messenger remove_admin event.
     let promoted = false;
     try {
-      if (!api || typeof api.changeAdminStatus !== "function") {
-        log("[AUTOMOD-SENSITIVE] Cannot restore admin status: changeAdminStatus is unavailable.");
-      } else {
-        await callbackCall(cb => api.changeAdminStatus(threadID, targetID, true, cb), 12000);
-        promoted = true;
-        log(`[AUTOMOD-SENSITIVE] Admin restoration request succeeded for ${targetIsOwner ? "owner" : "trusted group admin"} in ${threadID}.`);
-      }
+      await changeGroupAdminStatus(api, "promote", targetID, threadID);
+      promoted = true;
+      log(`[AUTOMOD-SENSITIVE] Admin restoration verified for ${targetIsOwner ? "owner" : "trusted group admin"} in ${threadID}.`);
     } catch (error) {
       log(`[AUTOMOD-SENSITIVE] ${targetIsOwner ? "Owner admin restoration failed" : "Trusted admin restoration failed"} in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
     }
@@ -469,14 +456,14 @@ function createAntiSpam({ db, getApi = () => null, isKnownGroup = () => true, lo
     if (targetIsOwner) {
       if (String(process.env.SENSITIVE_ADMIN_DEMOTE_ACTOR_ENABLED || "").toLowerCase() !== "true") {
         log("[AUTOMOD-SENSITIVE] Actor demotion skipped: opt-in is disabled.");
-      } else if (typeof api?.changeAdminStatus !== "function") {
-        log("[AUTOMOD-SENSITIVE] Event actor demotion unavailable in ws3-fca 3.5.2; no kick fallback was attempted.");
+      } else if (typeof api?.gcrule !== "function" && typeof api?.__eclipseTrafficRawApi?.gcrule !== "function") {
+        log("[AUTOMOD-SENSITIVE] Event actor demotion unavailable: ws3-fca gcrule is missing; no kick fallback was attempted.");
       } else if (!promoted) {
         log("[AUTOMOD-SENSITIVE] Actor demotion skipped because owner restoration failed.");
       } else {
         try {
-          await callbackCall(cb => api.changeAdminStatus(threadID, actorID, false, cb), 12000);
-          log(`[AUTOMOD-SENSITIVE] Event actor demotion request succeeded in ${threadID}.`);
+          await changeGroupAdminStatus(api, "demote", actorID, threadID);
+          log(`[AUTOMOD-SENSITIVE] Event actor demotion verified in ${threadID}.`);
         } catch (error) {
           log(`[AUTOMOD-SENSITIVE] Event actor demotion failed in ${threadID}: ${String(error?.message || error).slice(0, 160)}`);
         }
