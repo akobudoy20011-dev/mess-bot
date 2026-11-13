@@ -12,6 +12,7 @@ const {
   changeGroupImage,
   canChangeGroupImage,
   changeGroupMember,
+  changeGroupAdminStatus,
 } = require("../messengerApiCompat");
 
 function trafficProxy(methods) {
@@ -188,4 +189,48 @@ test("gcmember adapter times out when Messenger never settles the request", asyn
     changeGroupMember(api, "remove", "user-3", "thread-3", { timeoutMs: 5 }),
     /group membership request timed out/
   );
+});
+
+\ntest("gcrule adapter verifies demotion and promotion against fresh group info", async () => {
+  const admins = new Set(["admin-1", "admin-2"]);
+  const calls = [];
+  const api = {
+    gcrule: async (action, userID, threadID) => {
+      calls.push([action, userID, threadID]);
+      if (action === "admin") admins.add(userID);
+      else admins.delete(userID);
+      return { type: "gc_rule_update", action };
+    },
+    getThreadInfo: (_threadID, callback) => callback(null, {
+      isGroup: true, adminIDs: [...admins].map(id => ({ id })),
+    }),
+  };
+  const demoted = await changeGroupAdminStatus(api, "demote", "admin-2", "group-1", { intervalMs: 0 });
+  const promoted = await changeGroupAdminStatus(api, "promote", "member-3", "group-1", { intervalMs: 0 });
+  assert.equal(demoted.verified, true);
+  assert.equal(promoted.verified, true);
+  assert.deepEqual(calls, [["unadmin", "admin-2", "group-1"], ["admin", "member-3", "group-1"]]);
+});
+
+test("gcrule adapter rejects error_gc_rule payloads", async () => {
+  const api = {
+    gcrule: async () => ({ type: "error_gc_rule", error: "User is not an admin." }),
+    getThreadInfo: (_id, callback) => callback(null, { adminIDs: [] }),
+  };
+  await assert.rejects(changeGroupAdminStatus(api, "demote", "member-1", "group-1"), /User is not an admin/);
+});
+
+test("gcrule adapter refuses success when fresh adminIDs never confirm the change", async () => {
+  const api = {
+    gcrule: async () => ({ type: "gc_rule_update" }),
+    getThreadInfo: (_id, callback) => callback(null, { adminIDs: [{ id: "admin-1" }] }),
+  };
+  await assert.rejects(
+    changeGroupAdminStatus(api, "demote", "admin-1", "group-1", { attempts: 2, intervalMs: 0 }),
+    /did not confirm admin demotion/
+  );
+});
+
+test("gcrule adapter reports a missing role API explicitly", async () => {
+  await assert.rejects(changeGroupAdminStatus({}, "demote", "admin-1", "group-1"), /gcrule group-admin API/);
 });
