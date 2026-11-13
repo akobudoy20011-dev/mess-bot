@@ -10,7 +10,7 @@ const ALLOWED_MIME = new Set(["image/png", "image/jpeg"]);
 
 function parseImageDimensions(buffer, mime) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 12) throw new Error("The uploaded image is invalid.");
-  if (mime === "image/png" && buffer.toString("ascii", 1, 4) === "PNG") {
+  if (mime === "image/png" && buffer.length >= 24 && buffer[0] === 0x89 && buffer.toString("ascii", 1, 4) === "PNG") {
     return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
   }
   if (mime === "image/webp" && buffer.toString("ascii", 8, 12) === "WEBP") {
