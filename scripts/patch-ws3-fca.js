@@ -37,13 +37,9 @@ if (!fs.existsSync(buildApiPath)) {
   throw new Error("[postinstall] ws3-fca 3.5.2 buildAPI.js was not found; refusing an unverified patch.");
 }
 let buildApi = fs.readFileSync(buildApiPath, "utf8");
-const patchMarker = "ECLIPSE_WS3_FCA_MISSING_DTSG_DIAGNOSTICS";
-if (!buildApi.includes(patchMarker)) {
-  const dtsgResultLine = /^([\t ]*)const dtsgResult = \{ fb_dtsg: dtsg, jazoest: .*Array\.from\(dtsg\).*;[\t ]*$/m;
-  if (!dtsgResultLine.test(buildApi)) {
-    throw new Error("[postinstall] ws3-fca buildAPI.js did not match the verified fb_dtsg extraction line; refusing to patch.");
-  }
-  buildApi = buildApi.replace(dtsgResultLine, (_line, indent) => `${indent}// ${patchMarker}
+const patchMarker = "ECLIPSE_WS3_FCA_MISSING_DTSG_DIAGNOSTICS_V2";
+const legacyPatchMarker = "ECLIPSE_WS3_FCA_MISSING_DTSG_DIAGNOSTICS";
+const guardedPatch = (indent) => `${indent}// ${patchMarker}
 ${indent}if (typeof dtsg !== "string" || !dtsg.trim()) {
 ${indent}  const responseHtml = String(html || "");
 ${indent}  const parserError = new Error("ws3-fca buildAPI could not find the Facebook fb_dtsg token.");
@@ -71,10 +67,24 @@ ${indent}    netDataKeys: Array.isArray(netData) ? [...new Set(netData.slice(0, 
 ${indent}  };
 ${indent}  throw parserError;
 ${indent}}
-${indent}const dtsgResult = { fb_dtsg: dtsg, jazoest: \`2\${Array.from(dtsg).reduce((a, b) => a + b.charCodeAt(0), '')}\` };`);
+${indent}const dtsgResult = { fb_dtsg: dtsg, jazoest: \`2\${Array.from(dtsg).reduce((a, b) => a + b.charCodeAt(0), '')}\` };`;
+if (!buildApi.includes(patchMarker)) {
+  const originalDtsgLine = /^([\t ]*)const dtsgResult = \{ fb_dtsg: dtsg, jazoest: .*Array\.from\(dtsg\).*;[\t ]*$/m;
+  const legacyGuardedBlock = /^([\t ]*)\/\/ ECLIPSE_WS3_FCA_MISSING_DTSG_DIAGNOSTICS[\s\S]*?^\1const dtsgResult = \{ fb_dtsg: dtsg, jazoest: .*Array\.from\(dtsg\).*;[\t ]*$/m;
+  if (buildApi.includes(legacyPatchMarker)) {
+    if (!legacyGuardedBlock.test(buildApi)) {
+      throw new Error("[postinstall] Existing guarded fb_dtsg patch could not be safely upgraded; refusing to modify ws3-fca.");
+    }
+    buildApi = buildApi.replace(legacyGuardedBlock, (_line, indent) => guardedPatch(indent));
+  } else {
+    if (!originalDtsgLine.test(buildApi)) {
+      throw new Error("[postinstall] ws3-fca buildAPI.js did not match the verified fb_dtsg extraction line; refusing to patch.");
+    }
+    buildApi = buildApi.replace(originalDtsgLine, (_line, indent) => guardedPatch(indent));
+  }
   fs.writeFileSync(buildApiPath, buildApi, "utf8");
-  console.log("[postinstall] Applied guarded fb_dtsg diagnostics to ws3-fca@3.5.2.");
+  console.log("[postinstall] Applied upgraded Facebook response diagnostics to ws3-fca@3.5.2.");
 } else {
-  console.log("[postinstall] Guarded fb_dtsg diagnostics already present in ws3-fca@3.5.2.");
+  console.log("[postinstall] Upgraded Facebook response diagnostics already present in ws3-fca@3.5.2.");
 }
 console.log("[postinstall] Verified ws3-fca@3.5.2 public API and buildAPI compatibility patch.");
