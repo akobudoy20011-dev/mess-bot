@@ -1,8 +1,7 @@
 "use strict";
 
-// ws3-fca 3.5.2 has a reorganized source tree and Promise-based APIs.
-// Do not rewrite dependency internals at install time. Validate the exact
-// package version and its public login export instead.
+// ws3-fca 3.5.2 has Promise-based APIs. Validate the exact package version
+// and patch only the verified fb_dtsg failure seam, failing closed on drift.
 const fs = require("node:fs");
 const path = require("node:path");
 
