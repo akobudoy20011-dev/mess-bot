@@ -20,6 +20,11 @@ function getMessengerProxyUrl() {
   if (!parsed.username || !parsed.password) {
     throw new Error("PROXY_URL must include the residential proxy username and password.");
   }
+  // Smartpath may send selected traffic through datacenter routes, which can
+  // undermine the single residential exit-IP requirement for Messenger.
+  if (/(?:^|_)smartpath(?:_|$)/i.test(decodeURIComponent(parsed.username))) {
+    throw new Error("PROXY_URL uses Byteful Smartpath. Regenerate it as a sticky residential proxy with PH/Manila targeting and Smartpath disabled.");
+  }
   // Route common Node HTTP clients and child processes through the same exit IP.
   // ws3-fca also receives proxy explicitly for its HTTP + MQTT WebSocket transports.
   for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) {
