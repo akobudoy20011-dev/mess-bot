@@ -56,7 +56,18 @@ ${indent}    dtsgConfigFound: Boolean(dtsgData),
 ${indent}    checkpointMarker: /checkpoint|security.?check|challenge/i.test(responseHtml),
 ${indent}    twoFactorMarker: /two.?factor|approvals_code|approvals-code/i.test(responseHtml),
 ${indent}    loginMarker: /login_form|loginform|name=["']pass["']/i.test(responseHtml),
-${indent}    accountDisabledMarker: /account disabled|suspended|temporarily blocked/i.test(responseHtml)
+${indent}    accountDisabledMarker: /account disabled|suspended|temporarily blocked/i.test(responseHtml),
+${indent}    twoFactorFormMarker: /name=["'](?:approvals_code|verification_code)["']|id=["']approvals_code["']/i.test(responseHtml),
+${indent}    checkpointPathMarker: /\\/checkpoint(?:\\/|\\?|["'])/i.test(responseHtml),
+${indent}    checkpointHeadingMarker: /<title[^>]*>[^<]*(?:checkpoint|security check|confirm your identity)/i.test(responseHtml),
+${indent}    passwordFieldMarker: /<input[^>]+name=["']pass["']/i.test(responseHtml),
+${indent}    loginIdentifierFieldMarker: /<input[^>]+name=["'](?:email|login|username)["']/i.test(responseHtml),
+${indent}    authenticatedHomeMarker: /id=["']bluebarRoot|id=["']pagelet_timeline_main_column|data-pagelet=["']FeedUnit_/i.test(responseHtml),
+${indent}    responseKind: /name=["'](?:approvals_code|verification_code)["']|id=["']approvals_code["']/i.test(responseHtml) ? "two_factor" : (/\\/checkpoint(?:\\/|\\?|["'])|<title[^>]*>[^<]*(?:checkpoint|security check|confirm your identity)/i.test(responseHtml) ? "checkpoint" : (/<input[^>]+name=["']pass["']/i.test(responseHtml) && /<input[^>]+name=["'](?:email|login|username)["']/i.test(responseHtml)) ? "login" : (/id=["']bluebarRoot|id=["']pagelet_timeline_main_column|data-pagelet=["']FeedUnit_/i.test(responseHtml) ? "authenticated_home" : "unclassified")),
+${indent}    fbDtsgLiteralPresent: /fb_dtsg/i.test(responseHtml),
+${indent}    dtsgValueType: typeof dtsg,
+${indent}    dtsgDataKeys: dtsgData && typeof dtsgData === "object" ? Object.keys(dtsgData).slice(0, 20) : [],
+${indent}    netDataKeys: Array.isArray(netData) ? [...new Set(netData.slice(0, 5).flatMap(item => item && typeof item === "object" ? Object.keys(item) : []))].slice(0, 20) : []
 ${indent}  };
 ${indent}  throw parserError;
 ${indent}}
