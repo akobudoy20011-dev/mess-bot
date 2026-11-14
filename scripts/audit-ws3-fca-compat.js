@@ -8,7 +8,10 @@ const read = file => fs.readFileSync(path.join(root, file), "utf8");
 const pkg = JSON.parse(read("package.json"));
 const checks = [
   ["ws3-fca is pinned to 3.5.2", pkg.dependencies?.["ws3-fca"] === "3.5.2"],
-  ["login uses the 3.5.2 appState credential object", /login\(\s*\{\s*appState:\s*loginInput\s*\}/.test(read("index.js"))],
+  ["login uses the 3.5.2 appState credential object", /login\\(\\s*\\{\\s*appState:\\s*loginInput\\s*\\}/.test(read("index.js"))],
+  ["proxy verification is enforced centrally before every login path", /if \(!proxyGateVerified\)/.test(read("index.js")) && /void verifyMessengerProxy\(\)\.then/.test(read("index.js")) && /proxyGateVerified = true/.test(read("index.js"))],
+  ["startup delegates to the centralized proxy gate", /async function initializeMessengerSession\(\)[\\s\\S]*?await loadPersistedFacebookSessionState\(\);[\\s\\S]*?attemptLogin\(\);/.test(read("index.js")) && !/await verifyMessengerProxy\(\)/.test(read("index.js").slice(read("index.js").indexOf("async function initializeMessengerSession")))],
+  ["proxy geo-IP verification falls back from ipinfo to ipwho and remains cached", /ipinfo\\.io/.test(read("messengerProxy.js")) && /ipwho\\.is/.test(read("messengerProxy.js")) && /Cache both success and failure/.test(read("messengerProxy.js"))],
   ["login Promise rejection is observed", /loginResult\.catch\(/.test(read("index.js"))],
   ["buildAPI parser errors delivered through the login callback pause retries and preserve session", /if \(loginError \|\| !api\)/.test(read("index.js")) && /if \(isWs3FcaBuildApiParserFailure\(loginError\)\)/.test(read("index.js")) && /failure_kind: "ws3_fca_buildapi_parser"/.test(read("index.js"))],
   ["buildAPI parser failures are diagnosed without retrying or rejecting the stored session", /isWs3FcaBuildApiParserFailure\(error\)/.test(read("index.js")) && /failure_kind: "ws3_fca_buildapi_parser"/.test(read("index.js")) && /automatic login retries are paused/.test(read("index.js"))],
