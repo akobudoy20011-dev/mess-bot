@@ -42,9 +42,9 @@ test("IP location is checked once during startup, never by recurring timers or h
   const startupStart = indexSource.indexOf("async function initializeMessengerSession()");
   assert.notEqual(startupStart, -1);
   const startupBlock = indexSource.slice(startupStart, startupStart + 1200);
-  assert.equal((indexSource.match(/verifyMessengerProxy\\s*\\(/g) || []).length, 1);
-  assert.match(startupBlock, /await verifyMessengerProxy\\(\\)/);
-  assert.equal((proxySource.match(/axios\\.get\\(["']https:\\/\\/ipinfo\\.io\\/json["']/g) || []).length, 1);
+  assert.equal((indexSource.match(/verifyMessengerProxy\s*\(/g) || []).length, 1);
+  assert.match(startupBlock, /await verifyMessengerProxy\(\)/);
+  assert.equal((proxySource.match(/axios\.get\(["']https:\/\/ipinfo\.io\/json["']/g) || []).length, 1);
   assert.doesNotMatch(proxySource, /setInterval|setTimeout/);
   assert.doesNotMatch(startupBlock, /setInterval|setTimeout/);
 });
