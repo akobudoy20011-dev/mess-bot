@@ -16,6 +16,13 @@ test("ws3-fca postinstall validates the pinned public API and guards the fb_dtsg
   assert.match(patchScript, /buildAPI\.js/);
   assert.match(patchScript, /did not match the verified fb_dtsg extraction line/);
   assert.match(patchScript, /writeFileSync\(buildApiPath/);
+  assert.match(patchScript, /responseKind:/);
+  assert.match(patchScript, /twoFactorFormMarker:/);
+  assert.match(patchScript, /checkpointPathMarker:/);
+  assert.match(patchScript, /authenticatedHomeMarker:/);
+  assert.match(patchScript, /dtsgDataKeys:/);
+  assert.match(patchScript, /netDataKeys:/);
+  assert.doesNotMatch(patchScript, /console\.(?:log|error)\([^\n]*responseHtml/); 
   assert.doesNotMatch(patchScript, /patchDirectory|patchSource/);
 });
 
