@@ -23,6 +23,8 @@ test("Main Bot requires authenticated HTTP(S) proxy credentials", () => {
   assert.throws(() => getMessengerProxyUrl(), /HTTP\(S\) scheme/);
   process.env.PROXY_URL = "http://proxy.example:8080";
   assert.throws(() => getMessengerProxyUrl(), /username and password/);
+  process.env.PROXY_URL = "http://user_c_ph_city_manila_s_session_smartpath:pass@proxy.example:8080";
+  assert.throws(() => getMessengerProxyUrl(), /Smartpath/);
 });
 
 test("Main Bot exports the configured proxy to common outbound HTTP clients", () => {
