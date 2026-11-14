@@ -39,7 +39,7 @@ if (!fs.existsSync(buildApiPath)) {
 let buildApi = fs.readFileSync(buildApiPath, "utf8");
 const patchMarker = "ECLIPSE_WS3_FCA_MISSING_DTSG_DIAGNOSTICS";
 if (!buildApi.includes(patchMarker)) {
-  const dtsgResultLine = /^([\\t ]*)const dtsgResult = \\{ fb_dtsg: dtsg, jazoest: .*Array\\.from\\(dtsg\\).*;[\\t ]*$/m;
+  const dtsgResultLine = /^([\t ]*)const dtsgResult = \{ fb_dtsg: dtsg, jazoest: .*Array\.from\(dtsg\).*;[\t ]*$/m;
   if (!dtsgResultLine.test(buildApi)) {
     throw new Error("[postinstall] ws3-fca buildAPI.js did not match the verified fb_dtsg extraction line; refusing to patch.");
   }
