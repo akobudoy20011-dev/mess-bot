@@ -60,7 +60,7 @@ ${indent}    accountDisabledMarker: /account disabled|suspended|temporarily bloc
 ${indent}  };
 ${indent}  throw parserError;
 ${indent}}
-${indent}const dtsgResult = { fb_dtsg: dtsg, jazoest: \`2${Array.from(dtsg).reduce((a, b) => a + b.charCodeAt(0), '')}\` };`);
+${indent}const dtsgResult = { fb_dtsg: dtsg, jazoest: \`2\${Array.from(dtsg).reduce((a, b) => a + b.charCodeAt(0), '')}\` };`);
   fs.writeFileSync(buildApiPath, buildApi, "utf8");
   console.log("[postinstall] Applied guarded fb_dtsg diagnostics to ws3-fca@3.5.2.");
 } else {
