@@ -7782,7 +7782,7 @@ async function initializeMessengerSession() {
   // Prefer the newest durable checkpoint. If it is unavailable or invalid,
   // loadPersistedFacebookSessionState() leaves the deployment-provided
   // FB_COOKIES fallback in place. attemptLogin() owns the single shared
-  // proxy gate so startup and every dashboard login route behave identically.
+  // login path so startup and every dashboard login route behave identically.
   await loadPersistedFacebookSessionState();
   attemptLogin();
 }
