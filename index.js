@@ -6625,6 +6625,7 @@ let rateLimitFailureCount = 0;
 let loginInProgress = false;
 let proxyGateVerified = false;
 let proxyGatePending = false;
+let proxyGateFailed = false;
 let listenerGeneration = 0;
 let activeListenerGeneration = 0;
 let startupSchedulersInitialized = false;
@@ -6808,7 +6809,7 @@ function attemptLogin() {
   // Every entry point (startup, session upload, reconnect, and bot start)
   // must pass the same proxy gate before ws3-fca can make a request.
   if (!proxyGateVerified) {
-    if (proxyGatePending) return;
+    if (proxyGatePending || proxyGateFailed) return;
     proxyGatePending = true;
     void verifyMessengerProxy().then(() => {
       proxyGateVerified = true;
@@ -6817,7 +6818,8 @@ function attemptLogin() {
       attemptLogin();
     }).catch((error) => {
       proxyGatePending = false;
-      dashboardLoginError = "Messenger login is paused because the configured residential proxy could not be verified.";
+      proxyGateFailed = true;
+      dashboardLoginError = "Messenger login is paused because the configured residential proxy could not be verified. Restart the service after correcting PROXY_URL or provider access.";
       console.error("[PROXY] Login blocked by verification gate: " + String(error?.message || "verification failed").slice(0, 240));
       pushDashboardEvent("proxy", dashboardLoginError, {
         failure_kind: "proxy_verification_failed",
