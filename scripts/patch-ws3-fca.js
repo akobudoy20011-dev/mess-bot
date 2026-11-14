@@ -32,4 +32,39 @@ if (!client || typeof client.login !== "function") {
   throw new Error("[postinstall] ws3-fca 3.5.2 does not expose the expected login() API.");
 }
 
-console.log("[postinstall] Verified ws3-fca@3.5.2 public API; no package source patches applied.");
+// Guard the exact failure seam: Facebook may serve a page without fb_dtsg.
+const buildApiPath = path.join(packageRoot, "src", "core", "models", "buildAPI.js");
+if (!fs.existsSync(buildApiPath)) {
+  throw new Error("[postinstall] ws3-fca 3.5.2 buildAPI.js was not found; refusing an unverified patch.");
+}
+let buildApi = fs.readFileSync(buildApiPath, "utf8");
+const patchMarker = "ECLIPSE_WS3_FCA_MISSING_DTSG_DIAGNOSTICS";
+if (!buildApi.includes(patchMarker)) {
+  const dtsgResultLine = /^([\\t ]*)const dtsgResult = \\{ fb_dtsg: dtsg, jazoest: .*Array\\.from\\(dtsg\\).*;[\\t ]*$/m;
+  if (!dtsgResultLine.test(buildApi)) {
+    throw new Error("[postinstall] ws3-fca buildAPI.js did not match the verified fb_dtsg extraction line; refusing to patch.");
+  }
+  buildApi = buildApi.replace(dtsgResultLine, (_line, indent) => `${indent}// ${patchMarker}
+${indent}if (typeof dtsg !== "string" || !dtsg.trim()) {
+${indent}  const responseHtml = String(html || "");
+${indent}  const parserError = new Error("ws3-fca buildAPI could not find the Facebook fb_dtsg token.");
+${indent}  parserError.code = "ECLIPSE_WS3_FCA_MISSING_DTSG";
+${indent}  parserError.eclipseDiagnostics = {
+${indent}    kind: "missing_fb_dtsg",
+${indent}    htmlLength: responseHtml.length,
+${indent}    netDataCount: Array.isArray(netData) ? netData.length : null,
+${indent}    dtsgConfigFound: Boolean(dtsgData),
+${indent}    checkpointMarker: /checkpoint|security.?check|challenge/i.test(responseHtml),
+${indent}    twoFactorMarker: /two.?factor|approvals_code|approvals-code/i.test(responseHtml),
+${indent}    loginMarker: /login_form|loginform|name=["']pass["']/i.test(responseHtml),
+${indent}    accountDisabledMarker: /account disabled|suspended|temporarily blocked/i.test(responseHtml)
+${indent}  };
+${indent}  throw parserError;
+${indent}}
+${indent}const dtsgResult = { fb_dtsg: dtsg, jazoest: \`2${Array.from(dtsg).reduce((a, b) => a + b.charCodeAt(0), '')}\` };`);
+  fs.writeFileSync(buildApiPath, buildApi, "utf8");
+  console.log("[postinstall] Applied guarded fb_dtsg diagnostics to ws3-fca@3.5.2.");
+} else {
+  console.log("[postinstall] Guarded fb_dtsg diagnostics already present in ws3-fca@3.5.2.");
+}
+console.log("[postinstall] Verified ws3-fca@3.5.2 public API and buildAPI compatibility patch.");
