@@ -4186,7 +4186,7 @@ app.get(
           traffic: trafficSafetyStatus(),
           music: getMusicStats(),
           database: await db.healthCheck().catch(() => false),
-          uptime_seconds: Math.floor(process.uptime()),
+          uptime_seconds: getRenderRuntimeSeconds(),
           node_version: process.version,
           memory: process.memoryUsage(),
         },
@@ -4208,7 +4208,7 @@ app.get(
           traffic: trafficSafetyStatus(),
           music: getMusicStats(),
           database: await db.healthCheck().catch(() => false),
-          uptime_seconds: Math.floor(process.uptime()),
+          uptime_seconds: getRenderRuntimeSeconds(),
           node_version: process.version,
           memory: process.memoryUsage(),
         },
@@ -4234,7 +4234,7 @@ app.get(
           traffic,
           music,
           database,
-          uptime_seconds: Math.floor(process.uptime()),
+          uptime_seconds: getRenderRuntimeSeconds(),
           node_version: process.version,
           memory: process.memoryUsage(),
         },
@@ -6267,7 +6267,7 @@ app.get(
         : "Set RENDER_API_KEY and RENDER_SERVICE_ID in the bot deployment environment to enable authenticated restart controls.",
       version: process.env.RENDER_GIT_COMMIT || process.env.COMMIT_SHA || null,
       node_version: process.version,
-      uptime_seconds: Math.floor(process.uptime()),
+      uptime_seconds: getRenderRuntimeSeconds(),
     });
   }
 );
