@@ -209,7 +209,7 @@ if (!mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1")) {
   }
   mqttSource = mqttSource.replace(oldAgentImport, newAgentImport);
   mqttSource = mqttSource.replace(oldAgentSetup, newAgentSetup);
-  mqttSource = mqttSource.replace('const options = {', '// ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1\\n    const options = {');
+  mqttSource = mqttSource.replace('const options = {', '// ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1\n    const options = {');
   if (!mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1")) {
     throw new Error("[postinstall] MQTT proxy patch marker could not be installed.");
   }
