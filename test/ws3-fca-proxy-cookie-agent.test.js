@@ -89,7 +89,7 @@ test("cookie-aware HTTPS proxy agent tunnels CONNECT and preserves session cooki
 
   const agent = new HttpsProxyCookieAgent(`http://127.0.0.1:${proxyPort}`, {
     cookies: { jar },
-    rejectUnauthorized: false,
+    ca: fs.readFileSync(certPath),
   });
   const client = axios.create({
     httpsAgent: agent,
