@@ -7010,6 +7010,7 @@ function attemptLogin() {
     } else {
       dashboardLoginError = "Facebook returned its login page instead of an authenticated Messenger session. The stored session was not accepted; upload a fresh Facebook session export or cookie header.";
     }
+    console.error("[AUTH] Saved-session revalidation was rejected. Automatic retries are paused; upload a fresh session from the dashboard.");
     console.error("[LOGIN][SESSION] " + dashboardLoginError);
     console.error("[LOGIN][SESSION] Safe failure trace:\\n" + safeTrace);
     if (parserDiagnostics) console.error("[LOGIN][SESSION] Safe parser diagnostics: " + JSON.stringify(parserDiagnostics));
