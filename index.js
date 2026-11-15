@@ -6676,6 +6676,9 @@ let listenerGeneration = 0;
 let activeListenerGeneration = 0;
 let startupSchedulersInitialized = false;
 let loginRetryTimer = null;
+// Permit one delayed revalidation after Facebook drops an authenticated listener.
+// A second explicit login-required response still waits for a fresh session.
+let authRejectionRetryUsed = false;
 let activeMessengerApi = null;
 let eclipseUserID = "";
 
@@ -7291,6 +7294,7 @@ function attemptLogin() {
       loginAttempt = 0;
       listenFailureCount = 0;
       rateLimitFailureCount = 0;
+      authRejectionRetryUsed = false;
       loginInProgress = false;
       dashboardLoginError = null;
 
@@ -7642,7 +7646,24 @@ function attemptLogin() {
               pushDashboardEvent("login-failed", "Messenger listener stopped because Facebook rejected the session. Reconnect the account from the dashboard.", {
                 detail: String(dashboardLoginError || "Facebook session rejected").slice(0, 240),
               });
-              console.error("[AUTH] Listener error looks like a session/auth rejection. Automatic retries are paused; reconnect from the dashboard.");
+              if (!authRejectionRetryUsed && !loginRetryTimer && !watchdogShuttingDown) {
+                authRejectionRetryUsed = true;
+                const retryDelayMs = 30_000;
+                dashboardLoginError = "Facebook rejected the active listener. ECLIPSE will revalidate the saved session once in 30 seconds; if Facebook rejects that login too, a fresh session will be required.";
+                pushDashboardEvent("messenger", "A one-time saved-session revalidation was scheduled after the listener logout.", {
+                  retry_after_ms: retryDelayMs,
+                  failure_kind: "listener_auth_rejected",
+                });
+                console.warn("[AUTH] Scheduling one controlled saved-session revalidation in 30000ms.");
+                loginRetryTimer = setTimeout(() => {
+                  loginRetryTimer = null;
+                  if (!watchdogShuttingDown && !activeMessengerApi && activeListenerGeneration <= 0) {
+                    attemptLogin();
+                  }
+                }, retryDelayMs);
+              } else {
+                console.error("[AUTH] Saved-session revalidation already used or unavailable; a fresh session may be required.");
+              }
               return;
             }
 
