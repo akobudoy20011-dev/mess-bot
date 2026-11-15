@@ -3,6 +3,7 @@
 const { invokeMessengerSend, resolveMessengerIsGroup } = require("./messengerSendRouting");
 const { setMessageReactionMqtt, changeGroupMember } = require("./messengerApiCompat");
 const { classifyListenerError, getListenerRecoveryDelayMs, getLoginRetryDelayMs } = require("./messengerRecoveryPolicy");
+const { verifyMessengerProxy, getMessengerProxyUrl } = require("./messengerProxy");
 
 // "/" is an admin-only Banat toggle. Keep unauthorized-attempt state at
 // module scope so it survives individual message-handler invocations.
@@ -6657,6 +6658,9 @@ let loginAttempt = 0;
 let listenFailureCount = 0;
 let rateLimitFailureCount = 0;
 let loginInProgress = false;
+let proxyGateVerified = false;
+let proxyGatePending = false;
+let proxyGateFailed = false;
 let listenerGeneration = 0;
 let activeListenerGeneration = 0;
 let startupSchedulersInitialized = false;
@@ -6877,6 +6881,27 @@ function fallbackFromRejectedDurableSession() {
 }
 
 function attemptLogin() {
+  // Verify the configured proxy before any Messenger login path can run.
+  if (!proxyGateVerified) {
+    if (proxyGatePending || proxyGateFailed) return;
+    proxyGatePending = true;
+    void verifyMessengerProxy().then(() => {
+      proxyGateVerified = true;
+      proxyGatePending = false;
+      console.log("[PROXY] Verification passed; Messenger login may proceed.");
+      attemptLogin();
+    }).catch((error) => {
+      proxyGatePending = false;
+      proxyGateFailed = true;
+      dashboardLoginError = "Messenger login is paused because the configured proxy could not be verified. Correct PROXY_URL and restart the service.";
+      const safeMessage = String(error?.message || "verification failed")
+        .replace(/https?:\\/\\/[^\\s/@]+:[^\\s/@]+@/gi, "http://[redacted]@")
+        .slice(0, 200);
+      console.error("[PROXY] Login gate failed: " + safeMessage);
+      pushDashboardEvent("proxy", dashboardLoginError, { failure_kind: "proxy_verification_failed" });
+    });
+    return;
+  }
   const isReplacementSession = Boolean(pendingFacebookAppState);
 
   // A healthy active listener owns the connection. Do not create a second
@@ -7078,6 +7103,7 @@ function attemptLogin() {
         updatePresence: true,
         selfListen: true,
         randomUserAgent: false,
+        proxy: getMessengerProxyUrl(),
       },
 
     async (
