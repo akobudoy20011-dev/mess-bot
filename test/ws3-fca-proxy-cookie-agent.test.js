@@ -60,18 +60,20 @@ test("cookie-aware HTTPS proxy agent tunnels CONNECT and preserves session cooki
       return;
     }
 
-    const upstream = net.connect(Number(match[2]), match[1], () => {
+    const upstream = net.connect(Number(match[2]), "127.0.0.1", () => {
       clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length) upstream.write(head);
       upstream.pipe(clientSocket);
       clientSocket.pipe(upstream);
     });
     upstream.on("error", () => clientSocket.destroy());
+    upstream.on("close", () => clientSocket.destroy());
     clientSocket.on("error", () => upstream.destroy());
+    clientSocket.on("close", () => upstream.destroy());
   });
 
   const proxyPort = await listen(proxyServer);
-  const targetUrl = `https://127.0.0.1:${targetPort}/session-probe`;
+  const targetUrl = `https://localhost:${targetPort}/session-probe`;
   const jar = new CookieJar();
   jar.setCookieSync("session_probe=present; Path=/; Secure", targetUrl);
 
@@ -88,6 +90,8 @@ test("cookie-aware HTTPS proxy agent tunnels CONNECT and preserves session cooki
 
   t.after(async () => {
     agent.destroy();
+    proxyServer.closeAllConnections?.();
+    targetServer.closeAllConnections?.();
     await Promise.all([close(proxyServer), close(targetServer)]);
   });
 
