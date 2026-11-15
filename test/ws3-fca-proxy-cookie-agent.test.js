@@ -94,9 +94,18 @@ test("cookie-aware HTTPS proxy agent tunnels CONNECT and preserves session cooki
   const previousTlsSetting = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
   let response;
+  let timeoutHandle;
   try {
-    response = await client.get(targetUrl);
+    response = await Promise.race([
+      client.get(targetUrl),
+      new Promise((_, reject) => {
+        timeoutHandle = setTimeout(() => reject(new Error(
+          `Timed out waiting for proxy response (CONNECT requests: ${connectCount})`
+        )), 5000);
+      }),
+    ]);
   } finally {
+    clearTimeout(timeoutHandle);
     if (previousTlsSetting === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
     else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previousTlsSetting;
   }
