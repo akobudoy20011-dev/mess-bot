@@ -7050,8 +7050,11 @@ function attemptLogin() {
     }
 
     loginAttempt++;
-
-    const backoffMs = getLoginRetryDelayMs(loginAttempt, MAX_LOGIN_BACKOFF_MS);
+    const { rateLimited: loginRateLimited } = classifyListenerError(dashboardLoginError);
+    if (loginRateLimited) rateLimitFailureCount++;
+    const backoffMs = loginRateLimited
+      ? getListenerRecoveryDelayMs({ rateLimited: true, failureCount: rateLimitFailureCount })
+      : getLoginRetryDelayMs(loginAttempt, MAX_LOGIN_BACKOFF_MS);
 
     console.error(
       `[LOGIN] Login invocation failed (attempt ${loginAttempt}). Retrying in ${backoffMs}ms: ${dashboardLoginError}`
@@ -7195,8 +7198,11 @@ function attemptLogin() {
         }
 
         loginAttempt++;
-
-        const backoffMs = getLoginRetryDelayMs(loginAttempt, MAX_LOGIN_BACKOFF_MS);
+        const { rateLimited: loginRateLimited } = classifyListenerError(dashboardLoginError);
+        if (loginRateLimited) rateLimitFailureCount++;
+        const backoffMs = loginRateLimited
+          ? getListenerRecoveryDelayMs({ rateLimited: true, failureCount: rateLimitFailureCount })
+          : getLoginRetryDelayMs(loginAttempt, MAX_LOGIN_BACKOFF_MS);
 
         console.error(
           `[LOGIN] Login failed (attempt ${loginAttempt}). Retrying in ${backoffMs}ms: ${dashboardLoginError}`
@@ -7222,6 +7228,7 @@ function attemptLogin() {
 
       loginAttempt = 0;
       listenFailureCount = 0;
+      rateLimitFailureCount = 0;
       loginInProgress = false;
       dashboardLoginError = null;
 
