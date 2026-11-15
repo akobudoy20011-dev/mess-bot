@@ -21,6 +21,16 @@ test("ws3-fca postinstall validates the pinned public API and guards the fb_dtsg
   assert.match(patchScript, /buildAPI\.js/);
   assert.match(patchScript, /did not match the verified fb_dtsg extraction line/);
   assert.match(patchScript, /writeFileSync\(buildApiPath/);
+
+  assert.match(patchScript, /ECLIPSE_WS3_FCA_COOKIE_AWARE_PROXY_V1/);
+  assert.match(patchScript, /src", "utils", "axios\.js"/);
+  assert.match(patchScript, /createCookieAgent\(HttpsProxyAgent\)/);
+  assert.match(patchScript, /new HttpsProxyCookieAgent\(proxyUrl, \{ cookies: \{ jar \} \}\)/);
+  assert.match(patchScript, /Migrated cached cookie-aware proxy agent/);
+  assert.match(patchScript, /axiosSource\.includes\("new HttpsProxyCookieAgent\(parsedProxy"\)/);
+  assert.match(patchScript, /proxyConfig = \{ proxy: false \}/);
+  assert.match(patchScript, /refusing to patch/);
+
   assert.match(patchScript, /responseKind:/);
   assert.match(patchScript, /twoFactorFormMarker:/);
   assert.match(patchScript, /checkpointPathMarker:/);
