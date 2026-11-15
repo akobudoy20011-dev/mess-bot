@@ -7196,10 +7196,7 @@ function attemptLogin() {
 
         loginAttempt++;
 
-        const backoffMs = Math.min(
-          2 ** loginAttempt * 1000,
-          MAX_LOGIN_BACKOFF_MS
-        );
+        const backoffMs = getLoginRetryDelayMs(loginAttempt, MAX_LOGIN_BACKOFF_MS);
 
         console.error(
           `[LOGIN] Login failed (attempt ${loginAttempt}). Retrying in ${backoffMs}ms: ${dashboardLoginError}`
