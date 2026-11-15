@@ -31,8 +31,8 @@ assert(dbSource.includes("getMessengerSessionState"));
 assert(dbSource.includes("setMessengerSessionState"));
 assert(dbSource.includes("clearMessengerSessionState"));
 assert(dbSource.includes("DELETE FROM messenger_session_states WHERE service_id = $1"));
-assert(!/FROM messenger_session_state\\s+WHERE id = 1/.test(dbSource));
-assert(!/INSERT INTO messenger_session_state \\(id, encrypted_state/.test(dbSource));
+assert(!/FROM messenger_session_state\s+WHERE id = 1/.test(dbSource));
+assert(!/INSERT INTO messenger_session_state \(id, encrypted_state/.test(dbSource));
 
 test("Messenger session checkpoints use an independent key for each Render service", () => {
   const previousId = process.env.RENDER_SERVICE_ID;
