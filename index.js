@@ -5965,8 +5965,16 @@ app.post(
       senderID: ownerId,
       body: ".setnn " + interval + " " + nickname,
       isGroup: true,
-    }).then(async () => {
-      job.status = dashboardSetNNStopRequests.has(threadID) ? "stopped" : "completed";
+    }).then(async (result) => {
+      const outcome = result?.setnn;
+      if (!outcome || !["completed", "stopped", "paused", "deferred", "partial", "failed"].includes(outcome.status)) {
+        throw new Error("SetNN command returned no verifiable operation result; refusing to mark the job completed.");
+      }
+      job.result = outcome;
+      job.status = dashboardSetNNStopRequests.has(threadID) && outcome.status === "completed"
+        ? "stopped"
+        : outcome.status;
+      if (outcome.error) job.error = outcome.error;
       job.finished_at = new Date().toISOString();
       if (job.status === "completed") {
         try {
@@ -9088,6 +9096,29 @@ async function handleMessage(
           " resumedFrom=" +
           nextIndex
       );
+
+      const outcomeStatus = rateBlocked
+        ? "paused"
+        : transportPaused
+          ? "paused"
+          : cancelled
+            ? "stopped"
+            : deferredTargets.length
+              ? "deferred"
+              : failed > 0
+                ? (changed + alreadyCorrect > 0 ? "partial" : "failed")
+                : "completed";
+      return {
+        setnn: {
+          status: outcomeStatus,
+          changed,
+          already_correct: alreadyCorrect,
+          failed,
+          deferred: deferredTargets.length,
+          remaining: Math.max(0, targets.length - next),
+          nickname: requestedNickname,
+        },
+      };
     } catch (error) {
       console.error(
         "[NICK GUARD] .setnn command failed:",
@@ -9099,6 +9130,7 @@ async function handleMessage(
         "🔴 .setnn could not update the GC nicknames.",
         threadID
       );
+      return { setnn: { status: "failed", error: String(error?.message || error).slice(0, 500) } };
     }
 
     return;
