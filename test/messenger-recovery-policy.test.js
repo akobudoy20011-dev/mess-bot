@@ -68,3 +68,14 @@ test("fractional and extreme retry counters remain bounded and deterministic", (
   assert.equal(getLoginRetryDelayMs(-100), 2_000);
   assert.equal(getLoginRetryDelayMs(Number.MAX_VALUE), 300_000);
 });
+
+test("malformed listener recovery options fail safely without throwing", () => {
+  const hostileOptions = {
+    get rateLimited() {
+      throw new Error("untrusted getter");
+    },
+  };
+  assert.equal(getListenerRecoveryDelayMs(null), 30_000);
+  assert.equal(getListenerRecoveryDelayMs("invalid"), 30_000);
+  assert.equal(getListenerRecoveryDelayMs(hostileOptions), 30_000);
+});
