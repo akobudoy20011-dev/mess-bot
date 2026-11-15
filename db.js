@@ -4305,6 +4305,7 @@ module.exports = {
   close,
   withTransaction,
   healthCheck,
+  getMessengerSessionServiceId,
   getMessengerSessionState,
   setMessengerSessionState,
   clearMessengerSessionState,
