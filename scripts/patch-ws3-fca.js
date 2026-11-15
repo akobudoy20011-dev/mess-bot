@@ -182,4 +182,41 @@ if (axiosSource.includes(proxyPatchMarker) && axiosSource.includes("new HttpsPro
   console.log("[postinstall] Migrated cached cookie-aware proxy agent to use the proxy URL string.");
 }
 
+
+
+// ws3-fca@3.5.2 bundles https-proxy-agent@4 for MQTT. On the current
+// Node runtime that nested agent can be incompatible with the WebSocket
+// request path. Reuse the application's pinned root agent (5.x), which is
+// already used by the HTTP transport, and fail closed if the source drifts.
+const mqttPath = path.join(packageRoot, "src", "deltas", "apis", "mqtt", "listenMqtt.js");
+if (!fs.existsSync(mqttPath)) {
+  throw new Error("[postinstall] ws3-fca MQTT transport was not found; refusing an unverified proxy patch.");
+}
+let mqttSource = fs.readFileSync(mqttPath, "utf8");
+if (!mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1")) {
+  const oldAgentImport = 'const HttpsProxyAgent = require(\'https-proxy-agent\');';
+  const newAgentImport = 'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));';
+  const oldAgentSetup = 'if (ctx.globalOptions.proxy) options.wsOptions.agent = new HttpsProxyAgent(ctx.globalOptions.proxy);';
+  const newAgentSetup = `if (ctx.globalOptions.proxy) {
+        const proxyUrl = new URL(ctx.globalOptions.proxy);
+        if (!["http:", "https:"].includes(proxyUrl.protocol) || !proxyUrl.hostname || !proxyUrl.port) {
+            throw new Error("Invalid HTTP(S) proxy URL for Messenger MQTT transport.");
+        }
+        options.wsOptions.agent = new HttpsProxyAgent(proxyUrl);
+    }`;
+  if (!mqttSource.includes(oldAgentImport) || !mqttSource.includes(oldAgentSetup)) {
+    throw new Error("[postinstall] ws3-fca MQTT proxy setup did not match the verified 3.5.2 source; refusing to patch.");
+  }
+  mqttSource = mqttSource.replace(oldAgentImport, newAgentImport);
+  mqttSource = mqttSource.replace(oldAgentSetup, newAgentSetup);
+  mqttSource = mqttSource.replace('const options = {', '// ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1\\n    const options = {');
+  if (!mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1")) {
+    throw new Error("[postinstall] MQTT proxy patch marker could not be installed.");
+  }
+  fs.writeFileSync(mqttPath, mqttSource, "utf8");
+  console.log("[postinstall] Routed ws3-fca MQTT through the root HTTPS proxy agent.");
+} else {
+  console.log("[postinstall] Root HTTPS proxy agent already installed for ws3-fca MQTT.");
+}
+
 console.log("[postinstall] Verified ws3-fca@3.5.2 public API and buildAPI compatibility patch.");
