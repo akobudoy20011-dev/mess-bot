@@ -6895,7 +6895,7 @@ function attemptLogin() {
       proxyGateFailed = true;
       dashboardLoginError = "Messenger login is paused because the configured proxy could not be verified. Correct PROXY_URL and restart the service.";
       const safeMessage = String(error?.message || "verification failed")
-        .replace(/https?:\\/\\/[^\\s/@]+:[^\\s/@]+@/gi, "http://[redacted]@")
+        .replace(/https?:\/\/[^\s/@]+:[^\s/@]+@/gi, "http://[redacted]@")
         .slice(0, 200);
       console.error("[PROXY] Login gate failed: " + safeMessage);
       pushDashboardEvent("proxy", dashboardLoginError, { failure_kind: "proxy_verification_failed" });
