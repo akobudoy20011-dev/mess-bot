@@ -28,7 +28,15 @@ function classifyListenerError(value) {
   };
 }
 
-function getListenerRecoveryDelayMs({ rateLimited = false, failureCount = 1 } = {}) {
+function getListenerRecoveryDelayMs(options = {}) {
+  let rateLimited = false;
+  let failureCount = 1;
+  try {
+    rateLimited = Boolean(options?.rateLimited);
+    failureCount = options?.failureCount ?? 1;
+  } catch {
+    return TRANSIENT_LISTENER_RETRY_MS;
+  }
   if (!rateLimited) return TRANSIENT_LISTENER_RETRY_MS;
   const count = Math.max(1, Math.floor(toFiniteNumber(failureCount, 1)));
   const exponent = Math.min(count - 1, 3);
@@ -40,9 +48,8 @@ function getListenerRecoveryDelayMs({ rateLimited = false, failureCount = 1 } = 
 
 function getLoginRetryDelayMs(attempt, maxDelayMs = DEFAULT_LOGIN_RETRY_CAP_MS) {
   const safeAttempt = Math.max(1, Math.floor(toFiniteNumber(attempt, 1)));
-  const safeCap = toFiniteNumber(maxDelayMs, DEFAULT_LOGIN_RETRY_CAP_MS) > 0
-    ? toFiniteNumber(maxDelayMs, DEFAULT_LOGIN_RETRY_CAP_MS)
-    : DEFAULT_LOGIN_RETRY_CAP_MS;
+  const parsedCap = toFiniteNumber(maxDelayMs, DEFAULT_LOGIN_RETRY_CAP_MS);
+  const safeCap = parsedCap > 0 ? parsedCap : DEFAULT_LOGIN_RETRY_CAP_MS;
   return Math.min(2 ** Math.min(safeAttempt, 30) * 1000, safeCap);
 }
 
