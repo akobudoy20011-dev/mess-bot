@@ -130,6 +130,15 @@ function getImageUrl(info) {
   return normalizePhotoUrl(info?.imageSrc || info?.imageUrl || info?.threadPictureUrl || null);
 }
 
+function hasUsefulThreadProfileFields(value) {
+  return Boolean(value && typeof value === "object" && (
+    getImageUrl(value) ||
+    ["threadName", "name", "title", "thread_name"].some(key =>
+      typeof value[key] === "string" && value[key].trim()
+    )
+  ));
+}
+
 function getPhotoUrlDiagnostic(info) {
   if (info == null) return "thread-info-null";
   if (typeof info !== "object") return "thread-info-unexpected-type";
@@ -235,13 +244,7 @@ async function getThreadInfoWithFallback(api, threadId, threadListState) {
   } catch (error) {
     console.warn("[PROFILE-GUARD] getThreadInfo failed for " + threadId + ": " + String(error?.message || error).slice(0, 120));
   }
-  const hasUsefulFields = value => Boolean(value && typeof value === "object" && (
-    getImageUrl(value) ||
-    ["threadName", "name", "title", "thread_name"].some(key =>
-      typeof value[key] === "string" && value[key].trim()
-    )
-  ));
-  if (hasUsefulFields(info)) return info;
+  if (hasUsefulThreadProfileFields(info)) return info;
 
   // Do not call getThreadInfoDeprecated here. In the current ws3-fca
   // runtime it throws internally when Messenger omits the expected Mercury
@@ -261,7 +264,7 @@ async function getThreadInfoWithFallback(api, threadId, threadListState) {
         const listed = threads.find(item =>
           String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? "") === String(threadId)
         );
-        if (hasUsefulFields(listed)) return listed;
+        if (hasUsefulThreadProfileFields(listed)) return listed;
       }
     } catch (error) {
       console.warn("[PROFILE-GUARD] thread-list fallback failed for " + threadId + ": " + String(error?.message || error).slice(0, 120));
@@ -280,9 +283,29 @@ function getGroupTitle(info) {
 async function runGuardCheck({ db, getApi, audit = () => {}, immediateThreadId = null }) {
   if (guardRunning) return;
   const api = getApi();
-  if (!api || typeof api.getThreadInfo !== "function") return;
+  if (!api || (typeof api.getThreadInfo !== "function" && typeof api.getThreadList !== "function")) return;
   guardRunning = true;
   try {
+    // The profile guard can cover hundreds of groups. Prefer one shared
+    // thread-list read for the entire pass instead of issuing getThreadInfo
+    // once per row. When Messenger rejects or cannot return the list, fail
+    // closed for this pass; do not turn one auth failure into a request storm.
+    const canUseThreadList = typeof api.getThreadList === "function";
+    let guardThreadList = null;
+    if (canUseThreadList) {
+      try {
+        guardThreadList = await getSharedThreadList(api);
+      } catch (error) {
+        console.warn("[PROFILE-GUARD] Thread list unavailable; skipping this pass without per-group retries: " +
+          String(error?.message || error).replace(/[\\r\\n]+/g, " ").slice(0, 140));
+        return;
+      }
+      if (!Array.isArray(guardThreadList) || guardThreadList.length === 0) {
+        console.warn("[PROFILE-GUARD] Thread list unavailable or empty; skipping this pass without per-group retries.");
+        return;
+      }
+    }
+
     const result = await db.query(
       "SELECT thread_id, image_data, image_mime, expected_image_url, expected_title, last_restore_at, " +
       "name_lock_enabled, name_lock_mode, name_cycle_names, name_cycle_index " +
@@ -295,7 +318,14 @@ async function runGuardCheck({ db, getApi, audit = () => {}, immediateThreadId =
       const threadId = String(row.thread_id);
       let info;
       try {
-        info = await getThreadInfoWithFallback(api, threadId, threadListState);
+        if (canUseThreadList) {
+          const listed = guardThreadList.find(item =>
+            String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? "") === threadId
+          );
+          info = hasUsefulThreadProfileFields(listed) ? listed : null;
+        } else {
+          info = await getThreadInfoWithFallback(api, threadId, threadListState);
+        }
       } catch (error) {
         console.warn("[PROFILE-GUARD] Info check failed for " + threadId + ": " + String(error?.message || error).slice(0, 140));
         continue;
