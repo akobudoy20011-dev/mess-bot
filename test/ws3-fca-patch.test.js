@@ -26,6 +26,8 @@ test("ws3-fca postinstall validates the pinned public API and guards the fb_dtsg
   assert.match(patchScript, /src", "utils", "axios\.js"/);
   assert.match(patchScript, /createCookieAgent\(HttpsProxyAgent\)/);
   assert.match(patchScript, /new HttpsProxyCookieAgent\(proxyUrl, \{ cookies: \{ jar \} \}\)/);
+  assert.match(patchScript, /Migrated cached cookie-aware proxy agent/);
+  assert.match(patchScript, /axiosSource\.includes\("new HttpsProxyCookieAgent\\(parsedProxy"\)/);
   assert.match(patchScript, /proxyConfig = \{ proxy: false \}/);
   assert.match(patchScript, /refusing to patch/);
 
