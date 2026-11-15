@@ -18,7 +18,7 @@ const cookieAgentModule = require(require.resolve("http-cookie-agent/http", {
   paths: [path.dirname(cookieJarSupportPath)],
 }));
 const HttpsProxyCookieAgent = cookieAgentModule.createCookieAgent(HttpsProxyAgent);
-const patchedAxiosSource = fs.readFileSync(path.join(ws3PackageRoot, "src", "utils", "axios.js"), "utf8");
+const proxyPatchSource = fs.readFileSync(path.join(process.cwd(), "scripts", "patch-ws3-fca.js"), "utf8");
 
 function listen(server) {
   return new Promise((resolve, reject) => {
@@ -35,9 +35,9 @@ function close(server) {
 }
 
 test("cookie-aware HTTPS proxy agent tunnels CONNECT and preserves session cookies", async (t) => {
-  assert.match(patchedAxiosSource, /ECLIPSE_WS3_FCA_COOKIE_AWARE_PROXY_V1/);
-  assert.match(patchedAxiosSource, /new HttpsProxyCookieAgent/);
-  assert.match(patchedAxiosSource, /proxy: false/);
+  assert.match(proxyPatchSource, /ECLIPSE_WS3_FCA_COOKIE_AWARE_PROXY_V1/);
+  assert.match(proxyPatchSource, /new HttpsProxyCookieAgent/);
+  assert.match(proxyPatchSource, /proxy: false/);
 
   const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "eclipse-proxy-test-"));
   const keyPath = path.join(fixtureDir, "proxy-test-key.pem");
