@@ -111,7 +111,7 @@ let axiosSource = fs.readFileSync(axiosPath, "utf8");
 const proxyPatchMarker = "ECLIPSE_WS3_FCA_COOKIE_AWARE_PROXY_V1";
 if (!axiosSource.includes(proxyPatchMarker)) {
   const oldImport = 'const { wrapper } = require("axios-cookiejar-support");';
-  const newImports = `const { HttpCookieAgent, HttpsCookieAgent, createCookieAgent } = require(require.resolve("http-cookie-agent/http", { paths: [path.dirname(require.resolve("axios-cookiejar-support"))] }));
+  const newImports = `const path = require("node:path");\nconst { HttpCookieAgent, HttpsCookieAgent, createCookieAgent } = require(require.resolve("http-cookie-agent/http", { paths: [path.dirname(require.resolve("axios-cookiejar-support"))] }));
 const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));`;
   if (!axiosSource.includes(oldImport)) {
     throw new Error("[postinstall] ws3-fca axios transport import did not match the verified cookie-jar implementation.");
@@ -131,7 +131,7 @@ const client = axios.create({
   }
   axiosSource = axiosSource.replace(oldClient, newClient);
 
-  const setProxyPattern = /function setProxy\\(proxyUrl\\) \\{[\\s\\S]*?^\\}/m;
+  const setProxyPattern = /function setProxy\(proxyUrl\) \{[\s\S]*?^\}/m;
   const newSetProxy = `function setProxy(proxyUrl) {
     if (!proxyUrl) {
         proxyConfig = {};
@@ -161,7 +161,7 @@ const client = axios.create({
   axiosSource = axiosSource.replace(setProxyPattern, newSetProxy);
   axiosSource = axiosSource.replace(
     "module.exports = {",
-    "// " + proxyPatchMarker + "\\nmodule.exports = {"
+    "// " + proxyPatchMarker + "\nmodule.exports = {"
   );
   if (!axiosSource.includes(proxyPatchMarker)) {
     throw new Error("[postinstall] Cookie-aware proxy patch marker could not be installed.");
