@@ -46,3 +46,11 @@ test("stale listener generations cannot process events or attach duplicate liste
   assert.match(index, /listenerStartedApis\.has\(rawApiForListener\)/);
   assert.equal((index.match(/\bapi\.listenMqtt\s*\(/g) || []).length, 1);
 });
+
+test("login callback and invocation failures share the same bounded backoff policy", () => {
+  assert.equal(
+    (index.match(/getLoginRetryDelayMs\(loginAttempt, MAX_LOGIN_BACKOFF_MS\)/g) || []).length,
+    2
+  );
+  assert.doesNotMatch(index, /Math\.min\(\s*2 \*\* loginAttempt \* 1000/);
+});
