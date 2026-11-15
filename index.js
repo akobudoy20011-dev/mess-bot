@@ -6960,16 +6960,23 @@ function attemptLogin() {
       return true;
     }
 
-    if (isReplacementSession) {
-      pendingFacebookAppState = null;
-      dashboardLoginError = activeMessengerApi
-        ? "Facebook returned its login page for the uploaded replacement session; the existing Messenger connection was kept."
-        : "Facebook returned its login page for the uploaded session. Upload a fresh Facebook session export or cookie header.";
-    } else if (appStateSource === "fb_cookies") {
-      dashboardLoginError = "Facebook returned its login page for FB_COOKIES. Those cookies were not accepted; upload a fresh Facebook session export or cookie header.";
-    } else {
-      dashboardLoginError = "Facebook returned its login page instead of an authenticated Messenger session. The stored session was not accepted; upload a fresh Facebook session export or cookie header.";
-    }
+    // A login-page response is not enough to prove that a fresh cookie
+    // export is expired or malformed. Facebook may be presenting a security
+    // checkpoint, 2FA interstitial, risk challenge, or proxy-specific response.
+    // Keep an uploaded replacement available for an explicit retry and report
+    // the response as an authentication challenge requiring diagnosis.
+    const responseKind = String(error?.eclipseDiagnostics?.responseKind || "unclassified");
+    const challengeMarkers = [
+      error?.eclipseDiagnostics?.checkpointMarker === true ? "checkpoint marker" : null,
+      error?.eclipseDiagnostics?.twoFactorMarker === true ? "two-factor marker" : null,
+      error?.eclipseDiagnostics?.loginMarker === true ? "login marker" : null,
+    ].filter(Boolean);
+    const challengeSummary = challengeMarkers.length
+      ? " Detected: " + challengeMarkers.join(", ") + "."
+      : "";
+    dashboardLoginError = activeMessengerApi
+      ? "Facebook did not complete authentication for the replacement session; the existing Messenger connection was kept. The session has not been classified as expired."
+      : "Facebook returned a login/challenge response instead of an authenticated Messenger page (response: " + responseKind + "). This does not prove the supplied fresh session is expired. Checkpoint/2FA state, proxy routing, and session format still need to be distinguished." + challengeSummary;
     console.error("[LOGIN][SESSION] " + dashboardLoginError);
     console.error("[LOGIN][SESSION] Safe failure trace:\\n" + safeTrace);
     if (parserDiagnostics) console.error("[LOGIN][SESSION] Safe parser diagnostics: " + JSON.stringify(parserDiagnostics));
