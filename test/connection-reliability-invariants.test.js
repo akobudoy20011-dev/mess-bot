@@ -15,11 +15,11 @@ test("listener staleness recovery remains opt-in to avoid restarting quiet healt
 
 test("array-wrapped ws3-fca listener errors are normalized before classification", () => {
   const policy = require("../messengerRecoveryPolicy");
-  assert.match(index, /depth > 5/);
-  assert.match(index, /Array.isArray\\(value\\)/);
-  assert.match(index, /visit\\(item, depth \\+ 1\\)/);
-  assert.match(index, /normalizedListenerError = getFacebookLoginErrorMessage\\(listenError\\)/);
-  assert.match(index, /const \\{ authRejected, rateLimited \\} = classifyListenerError/);
+  assert.ok(index.includes("depth > 5"));
+  assert.ok(index.includes("Array.isArray(value)"));
+  assert.ok(index.includes("visit(item, depth + 1)"));
+  assert.ok(index.includes("normalizedListenerError = getFacebookLoginErrorMessage(listenError)"));
+  assert.ok(index.includes("classifyListenerError(listenerErrorText)"));
   assert.deepEqual(policy.classifyListenerError("MQTT error 1675004"), {
     authRejected: false,
     rateLimited: true,
