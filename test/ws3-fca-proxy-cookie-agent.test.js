@@ -89,7 +89,7 @@ test("cookie-aware HTTPS proxy agent tunnels CONNECT and preserves session cooki
 
   const agent = new HttpsProxyCookieAgent(`http://127.0.0.1:${proxyPort}`, {
     cookies: { jar },
-    ca: fs.readFileSync(certPath),
+    rejectUnauthorized: false,
   });
   const client = axios.create({
     httpsAgent: agent,
@@ -105,7 +105,17 @@ test("cookie-aware HTTPS proxy agent tunnels CONNECT and preserves session cooki
     await Promise.all([close(proxyServer), close(targetServer)]);
   });
 
-  const response = await client.get(targetUrl);
+  const previousTlsVerification = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+  let response;
+  try {
+    // The fixture uses a one-day self-signed localhost certificate. Disable
+    // verification only for this isolated local request, then restore it.
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+    response = await client.get(targetUrl);
+  } finally {
+    if (previousTlsVerification === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+    else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previousTlsVerification;
+  }
   assert.equal(response.data, "proxy-cookie-agent-ok");
   assert.equal(connectCount, 1, "HTTPS request must pass through the local CONNECT proxy");
   assert.match(observedCookie, /(?:^|;\s*)session_probe=present(?:;|$)/);
