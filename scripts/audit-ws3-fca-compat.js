@@ -9,8 +9,8 @@ const pkg = JSON.parse(read("package.json"));
 const checks = [
   ["ws3-fca is pinned to 3.5.2", pkg.dependencies?.["ws3-fca"] === "3.5.2"],
   ["login uses the 3.5.2 appState credential object", /login\(\s*\{\s*appState:\s*loginInput\s*\}/.test(read("index.js"))],
-  ["Messenger login has no external network-proxy gate", !/proxyGateVerified|verifyMessengerProxy|PROXY_URL/.test(read("index.js"))],
-  ["Messenger startup uses the shared direct login path without a proxy module", read("index.js").includes("async function initializeMessengerSession()") && read("index.js").includes("attemptLogin();") && !fs.existsSync(path.join(root, "messengerProxy.js"))],
+  ["Messenger login is gated by verified proxy configuration", /if \(!proxyGateVerified\)/.test(read("index.js")) && /verifyMessengerProxy\(\)\.then/.test(read("index.js")) && /proxy: getMessengerProxyUrl\(\)/.test(read("index.js"))],
+  ["Messenger proxy routing is isolated from process-wide HTTP and dashboard traffic", fs.existsSync(path.join(root, "messengerProxy.js")) && !/process\.env\.(?:HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|http_proxy|https_proxy|all_proxy)/.test(read("messengerProxy.js"))],
   ["login Promise rejection is observed", /loginResult\.catch\(/.test(read("index.js"))],
   ["buildAPI parser errors delivered through the login callback pause retries and preserve session", /if \(loginError \|\| !api\)/.test(read("index.js")) && /if \(isWs3FcaBuildApiParserFailure\(loginError\)\)/.test(read("index.js")) && /failure_kind: "ws3_fca_buildapi_parser"/.test(read("index.js"))],
   ["buildAPI parser failures are diagnosed without retrying or rejecting the stored session", /isWs3FcaBuildApiParserFailure\(error\)/.test(read("index.js")) && /failure_kind: "ws3_fca_buildapi_parser"/.test(read("index.js")) && /automatic login retries are paused/.test(read("index.js"))],
