@@ -2,7 +2,7 @@ name: ws3-fca compatibility
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, test/main-bot-proxy-retest]
   push:
     branches: [main]
 
