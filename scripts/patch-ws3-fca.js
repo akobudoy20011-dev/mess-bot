@@ -98,4 +98,78 @@ if (!buildApi.includes(patchMarker)) {
 } else {
   console.log("[postinstall] Upgraded Facebook response diagnostics already present in ws3-fca@3.5.2.");
 }
+
+ 
+// Route ws3-fca HTTPS requests through a cookie-aware CONNECT proxy agent.
+// Axios's built-in proxy option is deliberately disabled for this client so
+// it cannot compete with the explicit HttpsProxyAgent transport.
+const axiosPath = path.join(packageRoot, "src", "utils", "axios.js");
+if (!fs.existsSync(axiosPath)) {
+  throw new Error("[postinstall] ws3-fca 3.5.2 axios transport was not found; refusing an unverified proxy patch.");
+}
+let axiosSource = fs.readFileSync(axiosPath, "utf8");
+const proxyPatchMarker = "ECLIPSE_WS3_FCA_COOKIE_AWARE_PROXY_V1";
+if (!axiosSource.includes(proxyPatchMarker)) {
+  const oldImport = 'const { wrapper } = require("axios-cookiejar-support");';
+  const newImports = `const path = require("node:path");\nconst { HttpCookieAgent, HttpsCookieAgent, createCookieAgent } = require(require.resolve("http-cookie-agent/http", { paths: [path.dirname(require.resolve("axios-cookiejar-support"))] }));
+const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));`;
+  if (!axiosSource.includes(oldImport)) {
+    throw new Error("[postinstall] ws3-fca axios transport import did not match the verified cookie-jar implementation.");
+  }
+  axiosSource = axiosSource.replace(oldImport, newImports);
+
+  const oldClient = `const jar = new CookieJar();
+const client = wrapper(axios.create({ jar }));`;
+  const newClient = `const jar = new CookieJar();
+const HttpsProxyCookieAgent = createCookieAgent(HttpsProxyAgent);
+const client = axios.create({
+    httpAgent: new HttpCookieAgent({ cookies: { jar } }),
+    httpsAgent: new HttpsCookieAgent({ cookies: { jar } }),
+});`;
+  if (!axiosSource.includes(oldClient)) {
+    throw new Error("[postinstall] ws3-fca axios client initialization did not match the verified cookie-jar implementation.");
+  }
+  axiosSource = axiosSource.replace(oldClient, newClient);
+
+  const setProxyPattern = /function setProxy\(proxyUrl\) \{[\s\S]*?^\}/m;
+  const newSetProxy = `function setProxy(proxyUrl) {
+    if (!proxyUrl) {
+        proxyConfig = {};
+        client.defaults.httpsAgent = new HttpsCookieAgent({ cookies: { jar } });
+        return;
+    }
+
+    let parsedProxy;
+    try {
+        parsedProxy = new URL(proxyUrl);
+    } catch {
+        throw new Error("Invalid proxy URL. Please use a full HTTP(S) proxy URL.");
+    }
+    if (!["http:", "https:"].includes(parsedProxy.protocol) || !parsedProxy.hostname || !parsedProxy.port) {
+        throw new Error("Invalid proxy URL. Please include an HTTP(S) scheme, hostname, and port.");
+    }
+
+    // HttpsProxyAgent performs CONNECT tunneling for Facebook HTTPS requests.
+    // The cookie-aware wrapper preserves the same tough-cookie jar.
+    client.defaults.httpsAgent = new HttpsProxyCookieAgent(parsedProxy, { cookies: { jar } });
+    proxyConfig = { proxy: false };
+}`;
+  const setProxyMatches = axiosSource.match(setProxyPattern) || [];
+  if (setProxyMatches.length !== 1) {
+    throw new Error("[postinstall] ws3-fca setProxy() implementation did not match the verified source; refusing to patch.");
+  }
+  axiosSource = axiosSource.replace(setProxyPattern, newSetProxy);
+  axiosSource = axiosSource.replace(
+    "module.exports = {",
+    "// " + proxyPatchMarker + "\nmodule.exports = {"
+  );
+  if (!axiosSource.includes(proxyPatchMarker)) {
+    throw new Error("[postinstall] Cookie-aware proxy patch marker could not be installed.");
+  }
+  fs.writeFileSync(axiosPath, axiosSource, "utf8");
+  console.log("[postinstall] Applied cookie-aware HTTPS proxy transport to ws3-fca@3.5.2.");
+} else {
+  console.log("[postinstall] Cookie-aware HTTPS proxy transport already present in ws3-fca@3.5.2.");
+}
+
 console.log("[postinstall] Verified ws3-fca@3.5.2 public API and buildAPI compatibility patch.");
