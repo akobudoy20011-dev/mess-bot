@@ -202,7 +202,7 @@ if (!mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1")) {
         if (!["http:", "https:"].includes(proxyUrl.protocol) || !proxyUrl.hostname || !proxyUrl.port) {
             throw new Error("Invalid HTTP(S) proxy URL for Messenger MQTT transport.");
         }
-        options.wsOptions.agent = new HttpsProxyAgent(proxyUrl);
+        options.wsOptions.agent = new HttpsProxyAgent(ctx.globalOptions.proxy);
     }`;
   if (!mqttSource.includes(oldAgentImport) || !mqttSource.includes(oldAgentSetup)) {
     throw new Error("[postinstall] ws3-fca MQTT proxy setup did not match the verified 3.5.2 source; refusing to patch.");
