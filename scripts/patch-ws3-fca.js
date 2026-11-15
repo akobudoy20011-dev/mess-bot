@@ -151,7 +151,7 @@ const client = axios.create({
 
     // HttpsProxyAgent performs CONNECT tunneling for Facebook HTTPS requests.
     // The cookie-aware wrapper preserves the same tough-cookie jar.
-    client.defaults.httpsAgent = new HttpsProxyCookieAgent(parsedProxy, { cookies: { jar } });
+    client.defaults.httpsAgent = new HttpsProxyCookieAgent(proxyUrl, { cookies: { jar } });
     proxyConfig = { proxy: false };
 }`;
   const setProxyMatches = axiosSource.match(setProxyPattern) || [];
