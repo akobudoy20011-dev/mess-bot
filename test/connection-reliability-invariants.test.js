@@ -23,7 +23,13 @@ test("array-wrapped ws3-fca listener errors are normalized before classification
 });
 
 test("transient listener errors use escalating rate-limit backoff", () => {
-  assert.match(index, /Math\.min\(15 \* 60_000, 120_000/);
+  const policy = require("../messengerRecoveryPolicy");
+  assert.equal(policy.getListenerRecoveryDelayMs({ rateLimited: true, failureCount: 1 }), 120_000);
+  assert.equal(policy.getListenerRecoveryDelayMs({ rateLimited: true, failureCount: 2 }), 240_000);
+  assert.equal(policy.getListenerRecoveryDelayMs({ rateLimited: true, failureCount: 3 }), 480_000);
+  assert.equal(policy.getListenerRecoveryDelayMs({ rateLimited: true, failureCount: 4 }), 900_000);
+  assert.equal(policy.getListenerRecoveryDelayMs({ rateLimited: true, failureCount: 50 }), 900_000);
+  assert.equal(policy.getListenerRecoveryDelayMs({ rateLimited: false, failureCount: 50 }), 30_000);
   assert.match(index, /retrying the saved session in 30 seconds/i);
   assert.match(index, /rateLimitFailureCount\+\+/);
   assert.match(index, /rateLimitFailureCount = 0/);
