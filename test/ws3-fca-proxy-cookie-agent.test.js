@@ -1,0 +1,92 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const http = require("node:http");
+const https = require("node:https");
+const net = require("node:net");
+const axios = require("axios");
+const { CookieJar } = require("tough-cookie");
+const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));
+const cookieAgentModule = require(require.resolve("http-cookie-agent/http", {
+  paths: [path.dirname(require.resolve("axios-cookiejar-support"))],
+}));
+const HttpsProxyCookieAgent = cookieAgentModule.createCookieAgent(HttpsProxyAgent);
+
+function listen(server) {
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.removeListener("error", reject);
+      resolve(server.address().port);
+    });
+  });
+}
+
+function close(server) {
+  return new Promise((resolve) => server.close(() => resolve()));
+}
+
+test("cookie-aware HTTPS proxy agent tunnels CONNECT and preserves session cookies", async (t) => {
+  const fixtureDir = path.join(__dirname, "fixtures");
+  let observedCookie = "";
+  let connectCount = 0;
+
+  const targetServer = https.createServer({
+    key: fs.readFileSync(path.join(fixtureDir, "proxy-test-key.pem")),
+    cert: fs.readFileSync(path.join(fixtureDir, "proxy-test-cert.pem")),
+  }, (req, res) => {
+    observedCookie = String(req.headers.cookie || "");
+    res.setHeader("Set-Cookie", "roundtrip=stored; Path=/; Secure");
+    res.end("proxy-cookie-agent-ok");
+  });
+
+  const targetPort = await listen(targetServer);
+  const proxyServer = http.createServer();
+  proxyServer.on("connect", (req, clientSocket, head) => {
+    connectCount += 1;
+    const match = /^([^:]+):(\d+)$/.exec(req.url || "");
+    if (!match) {
+      clientSocket.destroy();
+      return;
+    }
+
+    const upstream = net.connect(Number(match[2]), match[1], () => {
+      clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head.length) upstream.write(head);
+      upstream.pipe(clientSocket);
+      clientSocket.pipe(upstream);
+    });
+    upstream.on("error", () => clientSocket.destroy());
+    clientSocket.on("error", () => upstream.destroy());
+  });
+
+  const proxyPort = await listen(proxyServer);
+  const targetUrl = `https://127.0.0.1:${targetPort}/session-probe`;
+  const jar = new CookieJar();
+  jar.setCookieSync("session_probe=present; Path=/; Secure", targetUrl);
+
+  const agent = new HttpsProxyCookieAgent(`http://127.0.0.1:${proxyPort}`, {
+    cookies: { jar },
+    rejectUnauthorized: false,
+  });
+  const client = axios.create({
+    httpsAgent: agent,
+    proxy: false,
+    timeout: 10000,
+    maxRedirects: 0,
+  });
+
+  t.after(async () => {
+    agent.destroy();
+    await Promise.all([close(proxyServer), close(targetServer)]);
+  });
+
+  const response = await client.get(targetUrl);
+  assert.equal(response.data, "proxy-cookie-agent-ok");
+  assert.equal(connectCount, 1, "HTTPS request must pass through the local CONNECT proxy");
+  assert.match(observedCookie, /(?:^|;\s*)session_probe=present(?:;|$)/);
+  assert.match(jar.getCookieStringSync(targetUrl), /(?:^|;\s*)roundtrip=stored(?:;|$)/);
+});
