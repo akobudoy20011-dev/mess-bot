@@ -60,13 +60,9 @@ test("login callback and invocation failures share the same bounded backoff poli
 });
 
 test("login rate-limit failures use the longer escalating cooldown in both failure paths", () => {
-  assert.equal(
-    (index.match(/const \\{ rateLimited: loginRateLimited \\} = classifyListenerError\\(dashboardLoginError\\)/g) || []).length,
-    2
-  );
-  assert.equal(
-    (index.match(/getListenerRecoveryDelayMs\\(\\{ rateLimited: true, failureCount: rateLimitFailureCount \\}\\)/g) || []).length,
-    2
-  );
+  const classification = "const { rateLimited: loginRateLimited } = classifyListenerError(dashboardLoginError);";
+  const cooldown = "getListenerRecoveryDelayMs({ rateLimited: true, failureCount: rateLimitFailureCount })";
+  assert.equal(index.split(classification).length - 1, 2);
+  assert.equal(index.split(cooldown).length - 1, 2);
   assert.ok(index.includes("rateLimitFailureCount = 0;"));
 });
