@@ -45,3 +45,26 @@ test("login retry delay preserves exponential backoff and five-minute cap", () =
   assert.equal(getLoginRetryDelayMs(3), 8_000);
   assert.equal(getLoginRetryDelayMs(20), 300_000);
 });
+
+test("hostile or nonnumeric values fall back to bounded retry delays", () => {
+  const hostileNumber = { valueOf() { throw new Error("no coercion"); } };
+  const hostileText = { [Symbol.toPrimitive]() { throw new Error("no coercion"); } };
+
+  assert.equal(getListenerRecoveryDelayMs({ rateLimited: true, failureCount: Symbol("bad") }), 120_000);
+  assert.equal(getListenerRecoveryDelayMs({ rateLimited: true, failureCount: hostileNumber }), 120_000);
+  assert.equal(getLoginRetryDelayMs(Symbol("bad")), 2_000);
+  assert.equal(getLoginRetryDelayMs(hostileNumber), 2_000);
+  assert.equal(getLoginRetryDelayMs(2, Symbol("bad")), 4_000);
+  assert.deepEqual(classifyListenerError(hostileText), {
+    authRejected: false,
+    rateLimited: false,
+  });
+});
+
+test("fractional and extreme retry counters remain bounded and deterministic", () => {
+  assert.equal(getListenerRecoveryDelayMs({ rateLimited: true, failureCount: 2.9 }), 240_000);
+  assert.equal(getListenerRecoveryDelayMs({ rateLimited: true, failureCount: -100 }), 120_000);
+  assert.equal(getLoginRetryDelayMs(2.9), 4_000);
+  assert.equal(getLoginRetryDelayMs(-100), 2_000);
+  assert.equal(getLoginRetryDelayMs(Number.MAX_VALUE), 300_000);
+});
