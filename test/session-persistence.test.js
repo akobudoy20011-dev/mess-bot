@@ -20,7 +20,11 @@ assert(indexSource.includes("decryptSessionState"));
 assert(indexSource.includes("Replacement session was rejected; the existing Messenger session remains active."));
 assert(indexSource.includes("void initializeMessengerSession();"));
 
-assert(dbSource.includes("messenger_session_state"));
+assert(dbSource.includes("messenger_session_states"));
+assert(dbSource.includes("RENDER_SERVICE_ID"));
+assert(dbSource.includes("getMessengerSessionServiceId"));
+assert.match(dbSource, /WHERE service_id = \\$1/);
+assert.match(dbSource, /ON CONFLICT \\(service_id\\)/);
 assert(dbSource.includes("getMessengerSessionState"));
 assert(dbSource.includes("setMessengerSessionState"));
 assert(dbSource.includes("clearMessengerSessionState"));
