@@ -86,7 +86,15 @@ test("cookie-aware HTTPS proxy agent tunnels CONNECT and preserves session cooki
     await Promise.all([close(proxyServer), close(targetServer)]);
   });
 
-  const response = await client.get(targetUrl);
+  const previousTlsSetting = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+  let response;
+  try {
+    response = await client.get(targetUrl);
+  } finally {
+    if (previousTlsSetting === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+    else process.env.NODE_TLS_REJECT_UNAUTHORIZED = previousTlsSetting;
+  }
   assert.equal(response.data, "proxy-cookie-agent-ok");
   assert.equal(connectCount, 1, "HTTPS request must pass through the local CONNECT proxy");
   assert.match(observedCookie, /(?:^|;\s*)session_probe=present(?:;|$)/);
