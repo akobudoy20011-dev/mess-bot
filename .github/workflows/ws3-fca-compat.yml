@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, test/main-bot-proxy-retest]
   push:
-    branches: [main, test/main-bot-proxy-retest, fix/messenger-proxy-cookie-agent]
+    branches: [main, test/main-bot-proxy-retest, fix/**]
 
 permissions:
   contents: read
