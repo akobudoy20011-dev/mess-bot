@@ -172,4 +172,14 @@ const client = axios.create({
   console.log("[postinstall] Cookie-aware HTTPS proxy transport already present in ws3-fca@3.5.2.");
 }
 
+
+if (axiosSource.includes(proxyPatchMarker) && axiosSource.includes("new HttpsProxyCookieAgent(parsedProxy")) {
+  axiosSource = axiosSource.replace(
+    "new HttpsProxyCookieAgent(parsedProxy, { cookies: { jar } })",
+    "new HttpsProxyCookieAgent(proxyUrl, { cookies: { jar } })"
+  );
+  fs.writeFileSync(axiosPath, axiosSource, "utf8");
+  console.log("[postinstall] Migrated cached cookie-aware proxy agent to use the proxy URL string.");
+}
+
 console.log("[postinstall] Verified ws3-fca@3.5.2 public API and buildAPI compatibility patch.");
