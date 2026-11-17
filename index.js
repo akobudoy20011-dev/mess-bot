@@ -3803,7 +3803,7 @@ if (/^(1|true|yes|on)$/i.test(process.env.ECLIPSE_DASHBOARD_ACCESS_ENABLED || ""
 }
 
 // Persistent Spotify rooms use the same individual dashboard-session auth as the rest of the API.
-createSpotifyListeningRooms({ db, auth: requireDashboardAccess });
+createSpotifyListeningRooms({ app, db, auth: requireDashboardAccess });
 
 // Authenticated, read-only Neon inspection and encrypted dashboard AI settings.
 registerDatabaseAiCenterRoutes(app, requireDashboardAccess);
