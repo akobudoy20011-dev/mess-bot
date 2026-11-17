@@ -44,6 +44,8 @@ test("owner group-cache reset clears only in-memory Messenger discovery state", 
   assert.match(body, /clearSharedThreadListCache\(api\)/);
   assert.match(body, /dashboardThreadLists = new WeakMap\(\)/);
   assert.match(body, /dashboardKnownGroups\.clear\(\)/);
+  assert.match(body, /dashboardSavedGroupDirectoryCleared = true/);
+  assert.doesNotMatch(body, /activeThreads\\.clear\\(\\)/);
   assert.doesNotMatch(body, /DELETE FROM|TRUNCATE TABLE/);
   assert.doesNotMatch(body, /activeListenerGeneration <= 0/);
 });
