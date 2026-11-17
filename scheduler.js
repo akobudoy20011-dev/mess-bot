@@ -52,9 +52,14 @@ function randomDelayMs(baseMinutes) {
   return baseMinutes * 60_000 * (0.5 + Math.random());
 }
 
-function sendMessageAsync(api, message, threadID) {
+function sendMessageAsync(api, message, threadID, sendOverride) {
   return new Promise((resolve, reject) => {
-    if (typeof api?.sendMessage !== "function") return reject(new Error("api.sendMessage is unavailable."));
+    const send = typeof sendOverride === "function"
+      ? sendOverride
+      : (messenger, text, targetThreadID, callback) => messenger.sendMessage(text, targetThreadID, callback);
+    if (typeof send !== "function" || (typeof sendOverride !== "function" && typeof api?.sendMessage !== "function")) {
+      return reject(new Error("Messenger send function is unavailable."));
+    }
     let settled = false;
     const finish = (error, info) => {
       if (settled) return;
@@ -62,7 +67,7 @@ function sendMessageAsync(api, message, threadID) {
       error ? reject(error) : resolve(info);
     };
     try {
-      const result = api.sendMessage(message, threadID, (error, info) => finish(error, info));
+      const result = send(api, message, threadID, (error, info) => finish(error, info));
       if (result && typeof result.then === "function") result.then(info => finish(null, info), error => finish(error));
     } catch (error) {
       finish(error);
@@ -99,8 +104,10 @@ async function startSession(api, threadID, options = {}) {
     throw new Error("baseMinutes must be between " + MIN_BASE_MINUTES + " and " + MAX_BASE_MINUTES + ".");
   }
   const onBeforeSend = options.onBeforeSend;
+  const sendOverride = options.sendMessage;
   if (onBeforeSend !== undefined && typeof onBeforeSend !== "function") throw new TypeError("onBeforeSend must be a function.");
-  if (typeof api?.sendMessage !== "function") throw new Error("api.sendMessage is unavailable.");
+  if (sendOverride !== undefined && typeof sendOverride !== "function") throw new TypeError("sendMessage must be a function.");
+  if (typeof sendOverride !== "function" && typeof api?.sendMessage !== "function") throw new Error("api.sendMessage is unavailable.");
 
   const session = {
     threadID: id,
@@ -134,7 +141,7 @@ async function startSession(api, threadID, options = {}) {
         if (session.stopped) break;
         if (typeof text !== "string" || !text.trim()) throw new Error("Message hook returned empty or invalid text.");
 
-        await sendMessageAsync(api, text, id);
+        await sendMessageAsync(api, text, id, sendOverride);
         state.items.shift();
         state.sent += 1;
         session.sentThisBatch += 1;
