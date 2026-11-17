@@ -3816,6 +3816,100 @@ const burstRoastSettings = createBurstRoastSettings({
 });
 burstRoastSettings.registerRoutes(app, requireDashboardAccess);
 
+const scheduleMessengerApi = () =>
+  activeMessengerApi && activeListenerGeneration > 0 ? activeMessengerApi : null;
+
+// Dashboard scheduling uses the same group directory as Burst & Roast and the
+// Groups page. No separate inbox/group-ID source is maintained here.
+app.post(
+  "/api/dashboard/schedule/start",
+  requireDashboardAccess,
+  async (req, res) => {
+    const api = scheduleMessengerApi();
+    if (!api) return res.status(409).json({ ok: false, error: "Messenger is not connected." });
+
+    const threadID = String(req.body?.thread_id || "").trim();
+    const baseMinutes = Number(req.body?.base_minutes ?? schedule.DEFAULT_BASE_MINUTES);
+    const messages = req.body?.messages;
+
+    if (!threadID) return res.status(400).json({ ok: false, error: "Choose a group chat first." });
+    const group = dashboardKnownGroups.get(threadID);
+    if (!group || group.is_group !== true || group.archived || group.left) {
+      return res.status(400).json({ ok: false, error: "Choose an active group from the dashboard group list." });
+    }
+    if (!Number.isFinite(baseMinutes) || baseMinutes < 0.001 || baseMinutes > 60) {
+      return res.status(400).json({ ok: false, error: "Base interval must be between 0.001 and 60 minutes." });
+    }
+
+    try {
+      if (Array.isArray(messages) && messages.length) {
+        schedule.enqueueItems(threadID, messages);
+      } else if (!schedule.getSessionStatus(threadID).pending) {
+        return res.status(400).json({ ok: false, error: "Enter at least one message to start a new schedule." });
+      }
+
+      const initial = schedule.getSessionStatus(threadID);
+      if (initial.active) return res.status(409).json({ ok: false, error: "A schedule is already running in this group." });
+
+      // startSession acquires its per-thread lock synchronously before yielding.
+      const run = schedule.startSession(api, threadID, {
+        baseMinutes,
+        sendMessage: (messenger, message, targetThreadID) =>
+          sendMessengerMessage(messenger, message, targetThreadID),
+      });
+      void run.then(result => {
+        pushDashboardEvent("scheduler", "Schedule batch finished for " + threadID + ".", result);
+      }).catch(error => {
+        console.error("[SCHEDULER] Dashboard batch failed:", error?.message || error);
+        pushDashboardEvent("error", "Schedule batch failed for " + threadID + ".");
+      });
+
+      return res.status(202).json({
+        ok: true,
+        started: true,
+        thread_id: threadID,
+        queued: schedule.getSessionStatus(threadID).pending,
+        max_batch: schedule.MAX_BATCH,
+      });
+    } catch (error) {
+      return res.status(400).json({ ok: false, error: String(error?.message || error) });
+    }
+  }
+);
+
+app.post(
+  "/api/dashboard/schedule/stop",
+  requireDashboardAccess,
+  (req, res) => {
+    const threadID = String(req.body?.thread_id || "").trim();
+    if (!threadID) return res.status(400).json({ ok: false, error: "thread_id is required." });
+    const stopped = schedule.stopSession(threadID);
+    return res.json({
+      ok: true,
+      stopped,
+      thread_id: threadID,
+      message: stopped
+        ? "Stop requested. The active delay was cancelled; an in-flight send may finish."
+        : "No active schedule exists for this group.",
+    });
+  }
+);
+
+app.get(
+  "/api/dashboard/schedule/status",
+  requireDashboardAccess,
+  (req, res) => {
+    const threadID = String(req.query.thread_id || "").trim();
+    if (!threadID) return res.status(400).json({ ok: false, error: "thread_id is required." });
+    try {
+      return res.json({ ok: true, status: schedule.getSessionStatus(threadID) });
+    } catch (error) {
+      return res.status(400).json({ ok: false, error: String(error?.message || error) });
+    }
+  }
+);
+
+
 const liveChat = createLiveChat({
   getApi: () => activeMessengerApi && activeListenerGeneration > 0 ? activeMessengerApi : null,
   log: console.log,
@@ -9384,12 +9478,8 @@ async function handleMessage(
       return;
     }
 
-    const allowedScheduleThread = String(process.env.ALLOWED_GC_ID || "").trim();
-    if (!allowedScheduleThread || threadId !== allowedScheduleThread) {
-      sendReplyWithTyping(api, "🔒 !schedule can only be used in the configured ALLOWED_GC_ID group.", threadID);
-      return;
-    }
-
+    // Emergency chat controls operate only on the thread receiving the command.
+    // Dashboard group selection is validated against the existing GC directory.
     const lines = originalText.split(/\r?\n/);
     const firstLine = String(lines.shift() || "").trim();
     const command = firstLine.match(/^!schedule\s+(start|stop|status)(?:\s+([0-9]+(?:\.[0-9]+)?))?\s*$/i);
@@ -9472,6 +9562,8 @@ async function handleMessage(
 
       void schedule.startSession(api, threadID, {
         baseMinutes,
+        sendMessage: (messenger, message, targetThreadID) =>
+          sendMessengerMessage(messenger, message, targetThreadID),
         onBeforeSend: async (_api, _threadID, text) => text,
       }).then(result => {
         console.log("[SCHEDULER] Batch finished:", JSON.stringify(result));
