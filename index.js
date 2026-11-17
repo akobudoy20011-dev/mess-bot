@@ -268,6 +268,7 @@ const {
 // ============================================================
 
 const { ADMIN_IDS, isAdmin, isOwner } = require("./permissions");
+const schedule = require("./scheduler");
 
 const RANDOM_ROAST_ENABLED =
   !/^(0|false|no|off)$/i.test(
@@ -9361,7 +9362,7 @@ async function handleMessage(
   // ==========================================================
 
   const adminControlAttempt =
-    /^(?:!owner(?:\s+(?:bot|automated|economy|rpg|music|moderation|system))?|!pause(?:\s+status)?|!resume|!(?:bot(?:\s+(?:off|on|status))?|shutdown|startup)|!watchdog(?:\s+(?:status|restart))?|!cleanup(?:\s+(?:status|disk|run|repair|optimize|full))?|!gcstatus|!broadcast(?:\s|$)|!game(?:\s+(?:on|off|status))?|!mod(?:\s|$)|!automod(?:\s|$)|!economy(?:\s|$)|!debug(?:\s|$)|!lucien(?:\s|$)|!warn(?:\s|$)|!ban(?:\s|$)|!kick(?:\s|$)|!unban(?:\s|$)|!modlog(?:\s|$)|!banat(?:\s|$)|!music\s+(?:pause|resume|play))$/i.test(originalText);  if (
+    /^(?:!owner(?:\s+(?:bot|automated|economy|rpg|music|moderation|system))?|!pause(?:\s+status)?|!resume|!(?:bot(?:\s+(?:off|on|status))?|shutdown|startup)|!watchdog(?:\s+(?:status|restart))?|!cleanup(?:\s+(?:status|disk|run|repair|optimize|full))?|!gcstatus|!broadcast(?:\s|$)|!schedule(?:\s|$)|!game(?:\s+(?:on|off|status))?|!mod(?:\s|$)|!automod(?:\s|$)|!economy(?:\s|$)|!debug(?:\s|$)|!lucien(?:\s|$)|!warn(?:\s|$)|!ban(?:\s|$)|!kick(?:\s|$)|!unban(?:\s|$)|!modlog(?:\s|$)|!banat(?:\s|$)|!music\s+(?:pause|resume|play))$/i.test(originalText);  if (
     adminControlAttempt &&
     !senderIsAdmin
   ) {
@@ -9374,6 +9375,116 @@ async function handleMessage(
     return;
   }
 
+  // ==========================================================
+  // ADMIN-ONLY SCHEDULER — LOCKED TO ALLOWED_GC_ID
+  // ==========================================================
+  if (/^!schedule(?:\s|$)/i.test(originalText)) {
+    if (!ADMIN_IDS.has(senderId)) {
+      sendReplyWithTyping(api, "🔒 !schedule is restricted to ADMIN_IDS.", threadID);
+      return;
+    }
+
+    const allowedScheduleThread = String(process.env.ALLOWED_GC_ID || "").trim();
+    if (!allowedScheduleThread || threadId !== allowedScheduleThread) {
+      sendReplyWithTyping(api, "🔒 !schedule can only be used in the configured ALLOWED_GC_ID group.", threadID);
+      return;
+    }
+
+    const lines = originalText.split(/\r?\n/);
+    const firstLine = String(lines.shift() || "").trim();
+    const command = firstLine.match(/^!schedule\s+(start|stop|status)(?:\s+([0-9]+(?:\.[0-9]+)?))?\s*$/i);
+
+    if (!command) {
+      sendReplyWithTyping(
+        api,
+        "Usage:\n!schedule start [baseMinutes]\nPaste one message per line after the start command.\n!schedule stop\n!schedule status",
+        threadID
+      );
+      return;
+    }
+
+    const action = command[1].toLowerCase();
+
+    if (action === "status") {
+      const status = schedule.getSessionStatus(threadID);
+      sendReplyWithTyping(
+        api,
+        [
+          "SCHEDULE STATUS",
+          "State · " + (status.active ? "RUNNING" : "IDLE"),
+          "Pending · " + status.pending,
+          "Sent · " + status.sent,
+          "Failed · " + status.failed,
+          "Batch limit · " + schedule.MAX_BATCH,
+          status.lastError ? "Last error · " + status.lastError : "",
+        ].filter(Boolean).join("\n"),
+        threadID
+      );
+      return;
+    }
+
+    if (action === "stop") {
+      const stopped = schedule.stopSession(threadID);
+      sendReplyWithTyping(
+        api,
+        stopped
+          ? "⏹ Schedule stop requested. Any active wait is cancelled immediately; an in-flight send may finish."
+          : "No active schedule batch. Pending messages are kept.",
+        threadID
+      );
+      return;
+    }
+
+    if (schedule.getSessionStatus(threadID).active) {
+      sendReplyWithTyping(api, "A schedule batch is already running. Use !schedule status or !schedule stop.", threadID);
+      return;
+    }
+
+    const messageLines = lines.map(line => line.trim()).filter(Boolean);
+    try {
+      if (messageLines.length) {
+        const queued = schedule.enqueueItems(threadID, messageLines);
+        sendReplyWithTyping(
+          api,
+          "Queued " + queued.added + " messages (" + queued.queued + " pending). Starting a batch of up to " + schedule.MAX_BATCH + ".",
+          threadID
+        );
+      } else {
+        const status = schedule.getSessionStatus(threadID);
+        if (!status.pending) {
+          sendReplyWithTyping(
+            api,
+            "Add messages after !schedule start. Use one message per line (up to " + schedule.MAX_QUEUE_ITEMS + ").",
+            threadID
+          );
+          return;
+        }
+        sendReplyWithTyping(
+          api,
+          "Resuming schedule: up to " + Math.min(schedule.MAX_BATCH, status.pending) + " messages in this batch.",
+          threadID
+        );
+      }
+
+      const baseMinutes = command[2] == null
+        ? schedule.DEFAULT_BASE_MINUTES
+        : Number(command[2]);
+
+      void schedule.startSession(api, threadID, {
+        baseMinutes,
+        onBeforeSend: async (_api, _threadID, text) => text,
+      }).then(result => {
+        console.log("[SCHEDULER] Batch finished:", JSON.stringify(result));
+      }).catch(error => {
+        console.warn("[SCHEDULER] Could not start batch:", error?.message || error);
+        sendReplyWithTyping(api, "Schedule could not start: " + String(error?.message || error), threadID);
+      });
+    } catch (error) {
+      sendReplyWithTyping(api, "Schedule error: " + String(error?.message || error), threadID);
+    }
+
+    return;
+  }
 
   // ==========================================================
   // TRAFFIC GOVERNOR — INCOMING COMMAND GUARD
