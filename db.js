@@ -3639,11 +3639,14 @@ async function getConfiguredDashboardGroupIds() {
     "raid_shield_approval_actions",
   ];
   const availableResult = await conn.query(
-    `SELECT table_name FROM information_schema.tables
+    `SELECT table_name, column_name FROM information_schema.columns
      WHERE table_schema = current_schema() AND table_name = ANY($1::text[])`,
     [optionalTables]
   );
   const available = new Set((availableResult.rows || []).map(row => String(row.table_name)));
+  const moderationColumns = new Set((availableResult.rows || [])
+    .filter(row => String(row.table_name) === "moderation_settings")
+    .map(row => String(row.column_name)));
 
   const queries = [
     `SELECT thread_id FROM thread_settings
@@ -3669,9 +3672,12 @@ async function getConfiguredDashboardGroupIds() {
     queries.push("SELECT thread_id FROM automod_spam_settings");
   }
   if (available.has("moderation_settings")) {
+    const overridePredicate = moderationColumns.has("customized_fields")
+      ? "COALESCE(array_length(customized_fields, 1), 0) > 0 OR "
+      : "";
     queries.push(`SELECT thread_id FROM moderation_settings
-      WHERE COALESCE(array_length(customized_fields, 1), 0) > 0
-         OR links_enabled IS DISTINCT FROM FALSE
+      WHERE ${overridePredicate}
+         links_enabled IS DISTINCT FROM FALSE
          OR spam_enabled IS DISTINCT FROM TRUE
          OR mentions_enabled IS DISTINCT FROM TRUE
          OR raid_enabled IS DISTINCT FROM TRUE
