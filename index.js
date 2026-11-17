@@ -9570,12 +9570,16 @@ async function handleMessage(
         );
       }
 
-      const baseMinutes = command[2] == null
-        ? schedule.DEFAULT_BASE_MINUTES
+      const maxMinutes = command[2] == null
+        ? schedule.DEFAULT_MAX_MINUTES
         : Number(command[2]);
+      if (!Number.isFinite(maxMinutes) || maxMinutes < 1 || maxMinutes > 10) {
+        sendReplyWithTyping(api, "Maximum interval must be between 1 and 10 minutes.", threadID);
+        return;
+      }
 
       void schedule.startSession(api, threadID, {
-        baseMinutes,
+        maxMinutes,
         sendMessage: (messenger, message, targetThreadID) =>
           sendMessengerMessage(messenger, message, targetThreadID),
         onBeforeSend: async (_api, _threadID, text) => text,
