@@ -48,9 +48,10 @@ function enqueueItems(threadID, items) {
   return { threadID: id, added: normalized.length, queued: state.items.length, pending: state.items.length };
 }
 
-function randomDelayMs(maxMinutes) {
-  const upper = maxMinutes * 60_000;
-  return Math.floor(MIN_DELAY_MS + Math.random() * (upper - MIN_DELAY_MS + 1));
+function randomDelayMs(maxMinutes, minimumMs = MIN_DELAY_MS, maximumMs = maxMinutes * 60_000) {
+  const lower = Math.max(1, Math.floor(minimumMs));
+  const upper = Math.max(lower, Math.floor(maximumMs));
+  return Math.floor(lower + Math.random() * (upper - lower + 1));
 }
 
 function formatManilaTime(date = new Date()) {
@@ -147,7 +148,7 @@ async function startSession(api, threadID, options = {}) {
       }
 
       if (session.stopped || session.sentThisBatch >= MAX_BATCH || !state.items.length) break;
-      const waited = await interruptibleSleep(session, randomDelayMs(maxMinutes));
+      const waited = await interruptibleSleep(session, randomDelayMs(maxMinutes, options.minDelayMs, options.maxDelayMs));
       if (!waited || session.stopped) break;
 
       // Time Check is optional and capped to one status post per bounded run.
