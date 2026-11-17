@@ -159,7 +159,6 @@ function createSpotifyListeningRooms({ db, auth } = {}) {
     const roomId = cleanText(req.params.room_id, 80);
     try {
       await ensureSchema();
-      await cleanupExpired();
       const room = await getRoom(roomId);
       if (!room) return res.status(404).json({ ok: false, error: "This listening room has expired or no longer exists." });
       const member = await db.query("SELECT 1 FROM eclipse_spotify_room_members WHERE room_id = $1 AND account_id = $2", [roomId, account.id]);
