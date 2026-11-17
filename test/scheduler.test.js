@@ -30,12 +30,12 @@ test("scheduler locks the selected group, routes sends through the supplied send
   assert.equal(scheduler.enqueueItems("group-a", messages).queued, 22);
 
   const firstRun = scheduler.startSession(api, "group-a", {
-    baseMinutes: 0.00001,
+    baseMinutes: 0.001,
     sendMessage: async (_api, text, threadID) => { sent.push({ text: text.toUpperCase(), threadID }); },
   });
 
   await assert.rejects(
-    scheduler.startSession(api, "group-a", { baseMinutes: 0.00001, sendMessage: async () => {} }),
+    scheduler.startSession(api, "group-a", { baseMinutes: 0.001, sendMessage: async () => {} }),
     /already active/
   );
 
@@ -49,7 +49,7 @@ test("scheduler locks the selected group, routes sends through the supplied send
   assert.ok(sent.every(item => item.threadID === "group-a"));
 
   const secondResult = await scheduler.startSession(api, "group-a", {
-    baseMinutes: 0.00001,
+    baseMinutes: 0.001,
     sendMessage: async (_api, text, threadID) => { sent.push({ text, threadID }); },
   });
   assert.equal(secondResult.sentThisBatch, 2);
