@@ -82,7 +82,7 @@ const { createJaidenTargetPersonalitySettings } = require("./jaidenTargetPersona
 const jaidenTargetRecords = require("./jaidenTargetRecords");
 const { registerGroupProfileRoutes, handleGroupProfileEvent, handleTargetedLaughReaction } = require("./groupProfileRoutes");
 const { resolveGroupMembers, noteEvent: noteMemberNameEvent } = require("./memberNameResolver");
-const { getThreadList: getSharedThreadList } = require("./messengerThreadList");
+const { getThreadList: getSharedThreadList, clearThreadListCache: clearSharedThreadListCache } = require("./messengerThreadList");
 const { createLiveChat } = require("./liveChat");
 const { registerModerationRoutes } = require("./dashboardModeration");
 const { registerTemporaryAdminRoutes } = require("./temporaryGroupAdmins");
@@ -5417,7 +5417,7 @@ function dashboardFetchThreadList(api, timeoutMs = 8000) {
   return getSharedThreadList(api, { timeoutMs });
 }
 
-const dashboardThreadLists = new WeakMap();
+let dashboardThreadLists = new WeakMap();
 
 function dashboardGetThreadList(api, timeoutMs = 8000) {
   if (!api || (typeof api !== "object" && typeof api !== "function")) {
@@ -5457,6 +5457,40 @@ function dashboardGetThreadList(api, timeoutMs = 8000) {
     .finally(() => { state.promise = null; });
   return state.promise;
 }
+
+app.post(
+  "/api/dashboard/groups/cache/clear",
+  requireDashboardAccess,
+  async (req, res) => {
+    // Clearing the live group directory can disrupt other dashboard users, so
+    // reserve it for the owner. Legacy shared-key sessions are owner-only.
+    if (req.dashboardAccount && req.dashboardAccount.role !== "owner") {
+      return res.status(403).json({ ok: false, error: "Owner access is required to clear the group cache." });
+    }
+    const api = activeMessengerApi;
+    if (!api || activeListenerGeneration <= 0) {
+      return res.status(409).json({ ok: false, error: "Connect the bot's Messenger account before clearing and reloading live groups." });
+    }
+
+    try {
+      clearSharedThreadListCache(api);
+      dashboardThreadLists = new WeakMap();
+      activeThreads.clear();
+      dashboardKnownGroups.clear();
+      console.info("[DASHBOARD] Owner cleared the live Messenger group cache; the next group refresh will fetch fresh data.");
+      return res.json({
+        ok: true,
+        cleared: true,
+        messenger_connected: true,
+        message: "Temporary group cache cleared. Loading fresh Messenger groups is now available.",
+      });
+    } catch (error) {
+      console.error("[DASHBOARD] Could not clear live group cache:", error?.message || error);
+      return res.status(503).json({ ok: false, error: "Could not clear the temporary group cache." });
+    }
+  }
+);
+
 
 function dashboardOwnerId() {
   const { ADMIN_IDS, isOwner } = require("./permissions");
