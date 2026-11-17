@@ -49,7 +49,7 @@ test("scheduler locks the selected group, routes sends through the supplied send
   assert.ok(sent.every(item => item.threadID === "group-a"));
 
   const secondResult = await scheduler.startSession(api, "group-a", {
-    baseMinutes: 0.001,
+    maxMinutes: 1, minDelayMs: 1, maxDelayMs: 1,
     sendMessage: async (_api, text, threadID) => { sent.push({ text, threadID }); },
   });
   assert.equal(secondResult.sentThisBatch, 2);
@@ -88,4 +88,25 @@ test("random delay stays within the configured 30-second to max-minute range", (
 test("Manila time formatter emits h:mm without an AM/PM suffix", () => {
   const formatted = scheduler.formatManilaTime(new Date("2026-11-17T10:59:00.000Z"));
   assert.match(formatted, /^6:59$/);
+});
+
+
+test("optional Time Check sends the Manila template at most once per run", async () => {
+  const sent = [];
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    scheduler.enqueueItems("group-time-check", ["announcement one", "announcement two"]);
+    const result = await scheduler.startSession({}, "group-time-check", {
+      maxMinutes: 1, minDelayMs: 1, maxDelayMs: 1, enableTimeCheck: true,
+      sendMessage: async (_api, text, threadID) => { sent.push({ text, threadID }); },
+    });
+    const checks = sent.filter(item => item.text.startsWith("time check: "));
+    assert.equal(checks.length, 1);
+    assert.match(checks[0].text, /^time check: \\d{1,2}:\\d{2}, wag sana d\\.o isa jan$/);
+    assert.equal(result.timeChecks, 1);
+    assert.equal(result.sentThisBatch, 2);
+  } finally {
+    Math.random = originalRandom;
+  }
 });
