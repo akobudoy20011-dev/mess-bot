@@ -3829,7 +3829,9 @@ app.post(
     if (!api) return res.status(409).json({ ok: false, error: "Messenger is not connected." });
 
     const threadID = String(req.body?.thread_id || "").trim();
-    const baseMinutes = Number(req.body?.base_minutes ?? schedule.DEFAULT_BASE_MINUTES);
+    const maxMinutes = Number(req.body?.max_minutes ?? schedule.DEFAULT_MAX_MINUTES);
+    const maxMessages = Number(req.body?.max_messages ?? schedule.MAX_QUEUE_ITEMS);
+    const enableTimeCheck = req.body?.enable_time_check === true;
     const messages = req.body?.messages;
 
     if (!threadID) return res.status(400).json({ ok: false, error: "Choose a group chat first." });
@@ -3837,8 +3839,14 @@ app.post(
     if (!group || group.is_group !== true || group.archived || group.left) {
       return res.status(400).json({ ok: false, error: "Choose an active group from the dashboard group list." });
     }
-    if (!Number.isFinite(baseMinutes) || baseMinutes < 0.001 || baseMinutes > 60) {
-      return res.status(400).json({ ok: false, error: "Base interval must be between 0.001 and 60 minutes." });
+    if (!Number.isInteger(maxMessages) || maxMessages < 1 || maxMessages > schedule.MAX_QUEUE_ITEMS) {
+      return res.status(400).json({ ok: false, error: "Queue limit must be between 1 and 700 items." });
+    }
+    if (!Number.isFinite(maxMinutes) || maxMinutes < 1 || maxMinutes > 10) {
+      return res.status(400).json({ ok: false, error: "Maximum interval must be between 1 and 10 minutes." });
+    }
+    if (Array.isArray(messages) && messages.length > maxMessages) {
+      return res.status(400).json({ ok: false, error: "This queue exceeds the selected item limit (" + maxMessages + ")." });
     }
 
     try {
@@ -3853,7 +3861,8 @@ app.post(
 
       // startSession acquires its per-thread lock synchronously before yielding.
       const run = schedule.startSession(api, threadID, {
-        baseMinutes,
+        maxMinutes,
+        enableTimeCheck,
         sendMessage: (messenger, message, targetThreadID) =>
           sendMessengerMessage(messenger, message, targetThreadID),
       });
@@ -3870,6 +3879,9 @@ app.post(
         thread_id: threadID,
         queued: schedule.getSessionStatus(threadID).pending,
         max_batch: schedule.MAX_BATCH,
+        max_queue_items: maxMessages,
+        max_minutes: maxMinutes,
+        enable_time_check: enableTimeCheck,
       });
     } catch (error) {
       return res.status(400).json({ ok: false, error: String(error?.message || error) });
@@ -9506,6 +9518,8 @@ async function handleMessage(
           "Sent · " + status.sent,
           "Failed · " + status.failed,
           "Batch limit · " + schedule.MAX_BATCH,
+          "Time Check · " + (status.timeCheckActive ? "ACTIVE" : "idle"),
+          "Time Checks · " + status.timeChecks,
           status.lastError ? "Last error · " + status.lastError : "",
         ].filter(Boolean).join("\n"),
         threadID
