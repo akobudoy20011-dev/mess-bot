@@ -5475,7 +5475,8 @@ app.post(
     try {
       clearSharedThreadListCache(api);
       dashboardThreadLists = new WeakMap();
-      activeThreads.clear();
+      // activeThreads is also used by runtime broadcast and activity tracking;
+      // do not clear it as part of the dashboard's display-cache reset.
       dashboardKnownGroups.clear();
       console.info("[DASHBOARD] Owner cleared the live Messenger group cache; the next group refresh will fetch fresh data.");
       return res.json({
