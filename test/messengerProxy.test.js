@@ -11,7 +11,7 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 test("Messenger login is gated on successful proxy verification", () => {
   const source = read("index.js");
 
-  assert.match(source, /const \{ verifyMessengerProxy, getMessengerProxyUrl \} = require\("\.\/messengerProxy"\)/);
+  assert.match(source, /verifyMessengerProxy, getMessengerProxyUrl, setMessengerProxyEnabled, isMessengerProxyEnabled/);
   assert.match(source, /let proxyGateVerified = false/);
   assert.match(source, /if \(!proxyGateVerified\)\s*\{[\s\S]*?verifyMessengerProxy\(\)\.then\(\(\) => \{[\s\S]*?proxyGateVerified = true;[\s\S]*?attemptLogin\(\);/);
   assert.match(source, /proxyGateRetryTimer = setTimeout/);
