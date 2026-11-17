@@ -3614,7 +3614,7 @@ async function setThreadSettings(threadId, fields) {
     SET ${setClause},
         customized_fields = ARRAY(
           SELECT DISTINCT tracked_field
-          FROM unnest(COALESCE(settings.customized_fields, '{}'::text[]) || ${customizedFieldsParam}::text[]) AS tracked(tracked_field)
+          FROM unnest(COALESCE(settings.customized_fields, '{}'::text[]) || $${customizedFieldsParam}::text[]) AS tracked(tracked_field)
         )
     WHERE settings.thread_id = $1
     `,
