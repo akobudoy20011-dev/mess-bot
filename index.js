@@ -5433,14 +5433,27 @@ let dashboardGroupPresenceSchemaPromise = null;
 
 async function ensureDashboardGroupPresenceTable() {
   if (!dashboardGroupPresenceSchemaPromise) {
-    dashboardGroupPresenceSchemaPromise = db.query(`
-      CREATE TABLE IF NOT EXISTS eclipse_dashboard_group_presence (
-        messenger_user_id TEXT NOT NULL,
-        thread_id TEXT NOT NULL,
-        last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (messenger_user_id, thread_id)
-      )
-    `).then(() => undefined).catch(error => {
+    dashboardGroupPresenceSchemaPromise = (async () => {
+      await ensureDashboardArchivedGroupsTable();
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS eclipse_dashboard_group_presence (
+          messenger_user_id TEXT NOT NULL,
+          thread_id TEXT NOT NULL,
+          last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (messenger_user_id, thread_id)
+        )
+      `);
+      // Preserve legacy archived groups for up to seven days based on their
+      // actual archive timestamp; do not treat old records as newly seen.
+      await db.query(`
+        INSERT INTO eclipse_dashboard_group_presence
+          (messenger_user_id, thread_id, last_seen_at)
+        SELECT messenger_user_id, thread_id, archived_at
+        FROM eclipse_dashboard_archived_groups
+        WHERE messenger_user_id IS NOT NULL AND messenger_user_id <> ''
+        ON CONFLICT (messenger_user_id, thread_id) DO NOTHING
+      `);
+    })().catch(error => {
       dashboardGroupPresenceSchemaPromise = null;
       throw error;
     });
