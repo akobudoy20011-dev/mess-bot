@@ -178,6 +178,8 @@ function createSpotifyListeningRooms({ db, auth } = {}) {
     const roomId = cleanText(req.params.room_id, 80);
     try {
       await ensureSchema();
+      const room = await getRoom(roomId);
+      if (!room) return res.status(404).json({ ok: false, error: "This listening room has expired or no longer exists." });
       const member = await db.query("UPDATE eclipse_spotify_room_members SET last_seen_at = NOW() WHERE room_id = $1 AND account_id = $2 RETURNING account_id", [roomId, account.id]);
       if (!member.rows?.length) return res.status(403).json({ ok: false, error: "You are no longer a member of this room." });
       await db.query("UPDATE eclipse_spotify_rooms SET updated_at = NOW(), expires_at = NOW() + INTERVAL '" + ROOM_TTL_HOURS + " hours' WHERE room_id = $1", [roomId]);
