@@ -5418,6 +5418,7 @@ function dashboardFetchThreadList(api, timeoutMs = 8000) {
 }
 
 let dashboardThreadLists = new WeakMap();
+let dashboardSavedGroupDirectoryCleared = false;
 
 function dashboardGetThreadList(api, timeoutMs = 8000) {
   if (!api || (typeof api !== "object" && typeof api !== "function")) {
@@ -5468,13 +5469,12 @@ app.post(
       return res.status(403).json({ ok: false, error: "Owner access is required to clear the group cache." });
     }
     const api = activeMessengerApi;
-    if (!api || activeListenerGeneration <= 0) {
-      return res.status(409).json({ ok: false, error: "Connect the bot's Messenger account before clearing and reloading live groups." });
-    }
-
     try {
-      clearSharedThreadListCache(api);
+      if (api) clearSharedThreadListCache(api);
       dashboardThreadLists = new WeakMap();
+      // Suppress only the synthetic offline "Saved group" placeholders. These
+      // rows are derived from persistent settings; never delete those settings.
+      dashboardSavedGroupDirectoryCleared = true;
       // activeThreads is also used by runtime broadcast and activity tracking;
       // do not clear it as part of the dashboard's display-cache reset.
       dashboardKnownGroups.clear();
@@ -5482,8 +5482,10 @@ app.post(
       return res.json({
         ok: true,
         cleared: true,
-        messenger_connected: true,
-        message: "Temporary group cache cleared. Loading fresh Messenger groups is now available.",
+        messenger_connected: Boolean(api && activeListenerGeneration > 0),
+        message: api && activeListenerGeneration > 0
+          ? "Temporary group cache cleared. Refresh to load fresh Messenger groups."
+          : "Saved offline group placeholders cleared. Connect Messenger to load current group chats.",
       });
     } catch (error) {
       console.error("[DASHBOARD] Could not clear live group cache:", error?.message || error);
@@ -5515,6 +5517,7 @@ app.get(
     } else {
       try {
       const inboxThreads = await dashboardGetThreadList(activeMessengerApi);
+      if (Array.isArray(inboxThreads) && inboxThreads.length) dashboardSavedGroupDirectoryCleared = false;
       for (const thread of inboxThreads) {
         const threadID = String(thread.threadID || thread.threadId || thread.thread_id || "").trim();
         if (!threadID) continue;
@@ -5610,7 +5613,7 @@ app.get(
       console.warn("[DASHBOARD] Could not load archived groups:", error?.message || error);
     }
 
-    if (!messengerConnected) {
+    if (!messengerConnected && !dashboardSavedGroupDirectoryCleared) {
       // Thread settings are already persisted per group. Use them as an offline
       // directory so operators can still inspect and manage saved controls.
       try {
@@ -7484,6 +7487,7 @@ function attemptLogin() {
       ) {
         activeThreads.clear();
         dashboardKnownGroups.clear();
+        dashboardSavedGroupDirectoryCleared = false;
         archivedDashboardGroups.clear();
         archivedDashboardGroupsLoadedAt = 0;
         console.log("[DASHBOARD] Messenger identity changed; cleared previous account's cached group discovery state.");
