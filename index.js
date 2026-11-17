@@ -5462,12 +5462,18 @@ async function recordDashboardGroupPresence(messengerUserId, threadIds) {
   const { rowCount } = await db.query(`
     INSERT INTO eclipse_dashboard_group_presence (messenger_user_id, thread_id, last_seen_at)
     SELECT $1, group_id, NOW()
-    FROM UNNEST($2::text[]) AS group_id
+    FROM UNNEST($2::text[]) AS groups(group_id)
     ON CONFLICT (messenger_user_id, thread_id)
     DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at
   `, [ownerId, ids]);
-  // Expired discovery history is physically removed, not merely hidden.
-  await db.query(`
+  return Number(rowCount) || 0;
+}
+
+async function pruneExpiredDashboardGroupPresence(messengerUserId) {
+  const ownerId = String(messengerUserId || "").trim();
+  if (!ownerId) return 0;
+  await ensureDashboardGroupPresenceTable();
+  const { rowCount } = await db.query(`
     DELETE FROM eclipse_dashboard_group_presence
     WHERE messenger_user_id = $1
       AND last_seen_at < NOW() - ($2::bigint * INTERVAL '1 millisecond')
@@ -5478,7 +5484,7 @@ async function recordDashboardGroupPresence(messengerUserId, threadIds) {
 async function getRecentDashboardGroupPresenceIds(messengerUserId) {
   const ownerId = String(messengerUserId || "").trim();
   if (!ownerId) return new Set();
-  await ensureDashboardGroupPresenceTable();
+  await pruneExpiredDashboardGroupPresence(ownerId);
   const { rows } = await db.query(`
     SELECT thread_id
     FROM eclipse_dashboard_group_presence
@@ -5639,8 +5645,9 @@ app.post(
       // Historical settings without a recent presence stamp are not eligible
       // to repopulate the Groups directory.
       await recordDashboardGroupPresence(messengerUserId, [...activeIds]);
+      const expiredPresenceCount = await pruneExpiredDashboardGroupPresence(messengerUserId);
       const recentGroupIds = await getRecentDashboardGroupPresenceIds(messengerUserId);
-      await pruneExpiredDashboardArchivedGroups(messengerUserId, [...recentGroupIds]);
+      const expiredArchivedCount = await pruneExpiredDashboardArchivedGroups(messengerUserId, [...recentGroupIds]);
 
       await ensureDashboardArchivedGroupsTable();
       const archivedResult = await db.query(
@@ -5688,6 +5695,7 @@ app.post(
       return res.json({
         ok: true,
         removedCount: cleanup.removedCount,
+        expiredCount: expiredPresenceCount + expiredArchivedCount,
         preservedCount: cleanup.preservedConfiguredCount,
         activeCount: activeIds.size,
         loadedCount,
