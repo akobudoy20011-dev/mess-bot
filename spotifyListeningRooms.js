@@ -42,7 +42,8 @@ function cleanState(value, previous = {}) {
   };
 }
 
-function createSpotifyListeningRooms({ db, auth } = {}) {
+function createSpotifyListeningRooms({ app, db, auth } = {}) {
+  if (!app || typeof app.post !== "function" || typeof app.get !== "function" || typeof app.put !== "function") throw new TypeError("An Express app is required.");
   if (!db || typeof db.query !== "function") throw new TypeError("A database query interface is required.");
   if (typeof auth !== "function") throw new TypeError("A dashboard authentication middleware is required.");
 
