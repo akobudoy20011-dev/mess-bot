@@ -19,6 +19,8 @@ function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+
+
 test("scheduler enforces the group lock and sends no more than MAX_BATCH per start", async () => {
   const sent = [];
   const api = createApi(sent);
@@ -59,6 +61,28 @@ test("scheduler enforces the group lock and sends no more than MAX_BATCH per sta
   assert.equal(secondResult.sentThisBatch, 2);
   assert.equal(secondResult.pending, 0);
 });
+
+test("stopSession interrupts the active delay and keeps unsent messages queued", async () => {
+  const sent = [];
+  const api = createApi(sent);
+
+  scheduler.enqueueItems("scheduler-test-thread", ["first", "second"]);
+  const run = scheduler.startSession(api, "scheduler-test-thread", {
+    baseMinutes: 1,
+  });
+
+  await wait(20);
+  assert.equal(scheduler.stopSession("scheduler-test-thread"), true);
+
+  const result = await run;
+  assert.equal(result.stopped, true);
+  assert.equal(result.sentThisBatch, 1);
+  assert.equal(result.pending, 1);
+  assert.equal(sent.length, 1);
+  assert.equal(scheduler.stopSession("scheduler-test-thread"), false);
+});
+
+
 
 test("stopSession interrupts the active delay and keeps unsent messages queued", async () => {
   const sent = [];
