@@ -310,10 +310,18 @@ async function isDashboardGroupArchived(threadID) {
   const now = Date.now();
   if (now - archivedDashboardGroupsLoadedAt > 30_000 && !archivedDashboardGroupsLoadPromise) {
     const archiveOwnerID = String(eclipseUserID || "").trim();
-    archivedDashboardGroupsLoadPromise = db.query(
-      "SELECT thread_id FROM eclipse_dashboard_archived_groups WHERE messenger_user_id = $1",
-      [archiveOwnerID]
-    ).then(result => {
+    archivedDashboardGroupsLoadPromise = (async () => {
+      await ensureDashboardGroupPresenceTable();
+      return db.query(`
+        SELECT archived.thread_id
+        FROM eclipse_dashboard_archived_groups AS archived
+        INNER JOIN eclipse_dashboard_group_presence AS presence
+          ON presence.messenger_user_id = archived.messenger_user_id
+         AND presence.thread_id = archived.thread_id
+        WHERE archived.messenger_user_id = $1
+          AND presence.last_seen_at >= NOW() - INTERVAL '7 days'
+      `, [archiveOwnerID]);
+    })().then(result => {
       if (archiveOwnerID !== String(eclipseUserID || "").trim()) return;
       archivedDashboardGroups.clear();
       for (const row of result.rows || []) {
@@ -5443,7 +5451,7 @@ async function ensureDashboardGroupPresenceTable() {
 function normalizeDashboardGroupIds(values) {
   return [...new Set((Array.isArray(values) ? values : [])
     .map(value => String(value || "").trim())
-    .filter(id => /^\\d{6,32}$/.test(id)))];
+    .filter(id => /^\d{6,32}$/.test(id)))];
 }
 
 async function recordDashboardGroupPresence(messengerUserId, threadIds) {
