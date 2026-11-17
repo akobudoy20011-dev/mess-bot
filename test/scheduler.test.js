@@ -19,7 +19,19 @@ function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-
+test("queue rejects more than 700 items and invalid message entries", () => {
+  assert.throws(
+    () => scheduler.enqueueItems(
+      "scheduler-test-thread",
+      Array.from({ length: 701 }, () => "message")
+    ),
+    /at most 700/
+  );
+  assert.throws(
+    () => scheduler.enqueueItems("scheduler-test-thread", ["valid", "  "]),
+    /empty or invalid/
+  );
+});
 
 test("scheduler enforces the group lock and sends no more than MAX_BATCH per start", async () => {
   const sent = [];
@@ -80,40 +92,4 @@ test("stopSession interrupts the active delay and keeps unsent messages queued",
   assert.equal(result.pending, 1);
   assert.equal(sent.length, 1);
   assert.equal(scheduler.stopSession("scheduler-test-thread"), false);
-});
-
-
-
-test("stopSession interrupts the active delay and keeps unsent messages queued", async () => {
-  const sent = [];
-  const api = createApi(sent);
-
-  scheduler.enqueueItems("scheduler-test-thread", ["first", "second"]);
-  const run = scheduler.startSession(api, "scheduler-test-thread", {
-    baseMinutes: 1,
-  });
-
-  await wait(20);
-  assert.equal(scheduler.stopSession("scheduler-test-thread"), true);
-
-  const result = await run;
-  assert.equal(result.stopped, true);
-  assert.equal(result.sentThisBatch, 1);
-  assert.equal(result.pending, 1);
-  assert.equal(sent.length, 1);
-  assert.equal(scheduler.stopSession("scheduler-test-thread"), false);
-});
-
-test("queue rejects more than 700 items and invalid message entries", () => {
-  assert.throws(
-    () => scheduler.enqueueItems(
-      "scheduler-test-thread",
-      Array.from({ length: 701 }, () => "message")
-    ),
-    /at most 700/
-  );
-  assert.throws(
-    () => scheduler.enqueueItems("scheduler-test-thread", ["valid", "  "]),
-    /empty or invalid/
-  );
 });
