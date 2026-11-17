@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { cleanTrack, cleanState } = require("../spotifyListeningRooms");
+const { createSpotifyListeningRooms, cleanTrack, cleanState } = require("../spotifyListeningRooms");
 
 test("cleanTrack accepts Spotify track URIs and strips untrusted fields", () => {
   const track = cleanTrack({
@@ -48,4 +48,42 @@ test("cleanState bounds progress and filters shared queue entries", () => {
 test("cleanState preserves the previous queue when no queue is supplied", () => {
   const state = cleanState({ progress_ms: 500 }, { queue: [{ uri: "spotify:track:keep" }] });
   assert.equal(state.queue[0].uri, "spotify:track:keep");
+});
+
+
+test("only the room host can publish shared playback state", async () => {
+  const routes = new Map();
+  const app = {
+    post(path, ...handlers) { routes.set("POST " + path, handlers[handlers.length - 1]); },
+    get(path, ...handlers) { routes.set("GET " + path, handlers[handlers.length - 1]); },
+    put(path, ...handlers) { routes.set("PUT " + path, handlers[handlers.length - 1]); },
+  };
+  const room = {
+    room_id: "ABCDEFGHIJKLMNOPQRSTUVWX",
+    host_account_id: "host-account",
+    host_name: "Host",
+    room_name: "Private room",
+    state: { track: null, is_playing: false, progress_ms: 0, duration_ms: 0, queue: [], version: 1 },
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  };
+  const db = {
+    async query(sql) {
+      if (sql.startsWith("SELECT room_id, host_account_id")) return { rows: [room] };
+      return { rows: [] };
+    },
+  };
+  createSpotifyListeningRooms({ app, db, auth: (_req, _res, next) => next() });
+  const handler = routes.get("PUT /api/spotify/rooms/:room_id/state");
+  assert.ok(handler);
+  const response = {
+    statusCode: 200,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.payload = payload; return this; },
+    setHeader() {},
+  };
+  await handler({ dashboardAccount: { id: "guest-account", email: "guest@example.com" }, params: { room_id: room.room_id }, body: { state: { is_playing: true } } }, response);
+  assert.equal(response.statusCode, 403);
+  assert.equal(response.payload.error, "Only the room host can update shared playback.");
 });
