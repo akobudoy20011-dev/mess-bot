@@ -151,7 +151,15 @@ const client = axios.create({
   const setProxyPattern = /function setProxy\(proxyUrl\) \{[\s\S]*?^\}/m;
   const newSetProxy = `function setProxy(proxyUrl) {
     if (!proxyUrl) {
-        throw new Error("Messenger proxy is required; refusing to restore direct HTTP or HTTPS transport.");
+        // Direct transport is permitted only when the application loaded an
+        // explicit, persisted owner setting before starting Messenger login.
+        if (process.env.ECLIPSE_MESSENGER_PROXY_MODE !== "direct") {
+            throw new Error("Messenger proxy is required; refusing an implicit direct-network fallback.");
+        }
+        client.defaults.httpAgent = new HttpCookieAgent({ cookies: { jar } });
+        client.defaults.httpsAgent = new HttpsCookieAgent({ cookies: { jar } });
+        proxyConfig = { proxy: false };
+        return;
     }
 
     let parsedProxy;
@@ -165,8 +173,7 @@ const client = axios.create({
     }
 
     // Use the authenticated CONNECT tunnel for BOTH protocols. This keeps
-    // accidental plain-HTTP Messenger requests inside the configured proxy
-    // instead of leaving HttpCookieAgent as a direct-network bypass.
+    // accidental plain-HTTP Messenger requests inside the configured proxy.
     const proxyAgent = new HttpsProxyCookieAgent(proxyUrl, { cookies: { jar } });
     client.defaults.httpAgent = proxyAgent;
     client.defaults.httpsAgent = proxyAgent;
