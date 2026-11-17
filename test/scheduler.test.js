@@ -39,7 +39,7 @@ test("scheduler locks the selected group, routes sends through the supplied send
     /already active/
   );
 
-  scheduler.enqueueItems("group-b", ["separate group"]);
+  scheduler.enqueueItems("group-c", ["separate group"]);
 
   const firstResult = await firstRun;
   assert.equal(firstResult.sentThisBatch, scheduler.MAX_BATCH);
