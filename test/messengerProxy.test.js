@@ -45,3 +45,25 @@ test("ws3-fca compatibility patch routes both HTTP and MQTT through proxy agents
   assert.match(source, /options\.wsOptions\.agent = new HttpsProxyAgent\(ctx\.globalOptions\.proxy\)/);
   assert.match(source, /refusing to patch/);
 });
+
+test("direct Messenger mode is available only through an explicit in-memory selection", async () => {
+  const { getMessengerProxyUrl, verifyMessengerProxy, setMessengerProxyEnabled, isMessengerProxyEnabled } = require("../messengerProxy");
+  const oldProxyUrl = process.env.PROXY_URL;
+  try {
+    delete process.env.PROXY_URL;
+    setMessengerProxyEnabled(true);
+    assert.equal(isMessengerProxyEnabled(), true);
+    assert.throws(() => getMessengerProxyUrl(), /PROXY_URL is required/);
+
+    setMessengerProxyEnabled(false);
+    assert.equal(isMessengerProxyEnabled(), false);
+    assert.equal(getMessengerProxyUrl(), null);
+    assert.deepEqual(await verifyMessengerProxy(), {
+      mode: "direct", provider: null, ip: null, country: null, city: null
+    });
+  } finally {
+    setMessengerProxyEnabled(true);
+    if (oldProxyUrl === undefined) delete process.env.PROXY_URL;
+    else process.env.PROXY_URL = oldProxyUrl;
+  }
+});
