@@ -3660,13 +3660,8 @@ async function getConfiguredDashboardGroupIds() {
         OR enabled IS DISTINCT FROM FALSE
         OR owner_away_timeout IS DISTINCT FROM 900000`,
     "SELECT thread_id FROM moderation_bans",
-    `SELECT thread_id FROM group_photo_guard
-     WHERE enabled IS TRUE
-        OR image_data IS NOT NULL
-        OR NULLIF(expected_image_url, '') IS NOT NULL
-        OR NULLIF(expected_title, '') IS NOT NULL
-        OR name_lock_enabled IS TRUE
-        OR COALESCE(jsonb_array_length(name_cycle_names), 0) > 0`,
+    // Rows in group_photo_guard are created only by explicit profile/name/photo settings.
+    "SELECT thread_id FROM group_photo_guard",
     "SELECT thread_id FROM bible_verse_settings WHERE enabled IS DISTINCT FROM TRUE",
   ];
 
