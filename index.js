@@ -5785,21 +5785,25 @@ app.get(
     // Presence is scoped to the authenticated Messenger identity. The
     // seven-day window is refreshed only by a verified live inbox observation.
     let recentGroupIds = new Set();
+    let groupPresenceAvailable = false;
     try {
       const messengerUserId = String(eclipseUserID || "").trim();
       if (messengerConnected && observedInboxGroupIds.size) {
         await recordDashboardGroupPresence(messengerUserId, [...observedInboxGroupIds]);
       }
       recentGroupIds = await getRecentDashboardGroupPresenceIds(messengerUserId);
+      groupPresenceAvailable = true;
       await pruneExpiredDashboardArchivedGroups(messengerUserId, [...recentGroupIds]);
     } catch (error) {
       console.warn("[DASHBOARD] Could not refresh seven-day group presence:", error?.message || error);
     }
 
-    // Drop stale offline in-memory entries as well; they must not bypass the
-    // same seven-day database retention rule.
-    for (const threadID of known.keys()) {
-      if (!recentGroupIds.has(String(threadID))) known.delete(threadID);
+    // Keep freshly verified live inbox groups even if the presence-table write
+    // is temporarily unavailable. Offline cached entries must pass the TTL.
+    if (!messengerConnected && groupPresenceAvailable) {
+      for (const threadID of known.keys()) {
+        if (!recentGroupIds.has(String(threadID))) known.delete(threadID);
+      }
     }
 
     // Archived groups remain available only while their account-scoped group
