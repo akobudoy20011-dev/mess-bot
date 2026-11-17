@@ -167,7 +167,8 @@ async function connect() {
       banat_link_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       banat_meme_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       slash_pool_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-      bot_enabled BOOLEAN NOT NULL DEFAULT TRUE
+      bot_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      customized_fields TEXT[] NOT NULL DEFAULT '{}'::text[]
     );
   `);
 
@@ -177,7 +178,8 @@ async function connect() {
       ADD COLUMN IF NOT EXISTS banat_link_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS banat_meme_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS slash_pool_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-      ADD COLUMN IF NOT EXISTS bot_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+      ADD COLUMN IF NOT EXISTS bot_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      ADD COLUMN IF NOT EXISTS customized_fields TEXT[] NOT NULL DEFAULT '{}'::text[];
   `);
 
   // Existing databases keep the old column default when ADD COLUMN IF NOT EXISTS
@@ -3605,16 +3607,53 @@ async function setThreadSettings(threadId, fields) {
 
   const values = safeFields.map((key) => fields[key]);
 
+  const customizedFieldsParam = safeFields.length + 2;
   await conn.query(
     `
-    UPDATE thread_settings
-    SET ${setClause}
-    WHERE thread_id = $1
-    `,
-    [id, ...values]
+    UPDATE thread_settings AS settings
+    SET ${setClause},
+        customized_fields = ARRAY(
+          SELECT DISTINCT tracked_field
+          FROM unnest(COALESCE(settings.customized_fields, '{}'::text[]) || $ ${customizedFieldsParam}::text[]) AS tracked(tracked_field)
+        )
+    WHERE settings.thread_id = $1
+    `.replace("$ $", "$"),
+    [id, ...values, safeFields]
   );
 
   return getThreadSettings(id);
+}
+
+async function getConfiguredDashboardGroupIds() {
+  const { rows } = await requireConn().query(`
+    SELECT thread_id FROM thread_settings
+    WHERE COALESCE(array_length(customized_fields, 1), 0) > 0
+       OR roast_enabled IS DISTINCT FROM TRUE
+       OR fun_enabled IS DISTINCT FROM TRUE
+       OR slash_pool_enabled IS DISTINCT FROM FALSE
+       OR bot_enabled IS DISTINCT FROM TRUE
+       OR banat_link_enabled IS DISTINCT FROM FALSE
+       OR banat_meme_enabled IS DISTINCT FROM FALSE
+    UNION
+    SELECT thread_id FROM banat_thread_targets
+    UNION
+    SELECT thread_id FROM automod_settings
+    UNION
+    SELECT thread_id FROM moderation_bans
+    UNION
+    SELECT thread_id FROM group_photo_guard
+    WHERE enabled IS TRUE
+       OR image_data IS NOT NULL
+       OR NULLIF(expected_image_url, '') IS NOT NULL
+       OR NULLIF(expected_title, '') IS NOT NULL
+       OR name_lock_enabled IS TRUE
+       OR COALESCE(jsonb_array_length(name_cycle_names), 0) > 0
+    UNION
+    SELECT thread_id FROM bible_verse_settings
+    WHERE enabled IS DISTINCT FROM TRUE
+    ORDER BY thread_id
+  `);
+  return (rows || []).map(row => String(row.thread_id || "").trim()).filter(Boolean);
 }
 
 
@@ -4392,6 +4431,7 @@ module.exports = {
   // Thread settings
   getThreadSettings,
   setThreadSettings,
+  getConfiguredDashboardGroupIds,
   getBanatThreadTarget,
   setBanatThreadTarget,
   clearBanatThreadTarget,
