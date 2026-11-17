@@ -30,7 +30,7 @@ test("scheduler locks the selected group, routes sends through the supplied send
   assert.equal(scheduler.enqueueItems("group-a", messages).queued, 22);
 
   const firstRun = scheduler.startSession(api, "group-a", {
-    baseMinutes: 0.001,
+    maxMinutes: 1, minDelayMs: 1, maxDelayMs: 1,
     sendMessage: async (_api, text, threadID) => { sent.push({ text: text.toUpperCase(), threadID }); },
   });
 
@@ -62,7 +62,7 @@ test("stopSession interrupts the active delay and keeps unsent messages queued",
 
   scheduler.enqueueItems("group-stop", ["first", "second"]);
   const run = scheduler.startSession(api, "group-stop", {
-    baseMinutes: 1,
+    maxMinutes: 1, minDelayMs: 1, maxDelayMs: 1,
   });
 
   await wait(20);
@@ -74,4 +74,18 @@ test("stopSession interrupts the active delay and keeps unsent messages queued",
   assert.equal(result.remaining, 1);
   assert.equal(sent.length, 1);
   assert.equal(scheduler.stopSession("group-stop"), false);
+});
+
+
+test("random delay stays within the configured 30-second to max-minute range", () => {
+  for (let index = 0; index < 100; index += 1) {
+    const delay = scheduler.randomDelayMs(5);
+    assert.ok(delay >= 30_000 && delay <= 300_000);
+  }
+  assert.equal(scheduler.randomDelayMs(1, 10, 10), 10);
+});
+
+test("Manila time formatter emits h:mm without an AM/PM suffix", () => {
+  const formatted = scheduler.formatManilaTime(new Date("2026-11-17T10:59:00.000Z"));
+  assert.match(formatted, /^6:59$/);
 });
