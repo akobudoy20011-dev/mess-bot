@@ -32,3 +32,17 @@ test("disconnect clears previous account group caches", () => {
   assert.match(body, /dashboardKnownGroups\.clear\(\)/);
 });
 
+
+
+test("owner group-cache reset clears only in-memory Messenger discovery state", () => {
+  const start = source.indexOf('app.post(\n  "/api/dashboard/groups/cache/clear"');
+  const end = source.indexOf('function dashboardOwnerId()', start);
+  const body = source.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(body, /req\.dashboardAccount\.role !== "owner"/);
+  assert.match(body, /clearSharedThreadListCache\(api\)/);
+  assert.match(body, /dashboardThreadLists = new WeakMap\(\)/);
+  assert.match(body, /activeThreads\.clear\(\)/);
+  assert.match(body, /dashboardKnownGroups\.clear\(\)/);
+  assert.doesNotMatch(body, /DELETE FROM|TRUNCATE TABLE/);
+});
