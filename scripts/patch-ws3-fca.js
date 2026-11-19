@@ -243,7 +243,7 @@ let mqttSource = fs.readFileSync(mqttPath, "utf8");
 if (!mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1")) {
   const oldAgentImport = 'const HttpsProxyAgent = require(\'https-proxy-agent\');';
   const newAgentImport = 'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));\nconst eclipseProxyUsage = require(require("node:path").join(process.cwd(), "messengerProxyUsage.js"));';
-  const oldAgentSetup = 'if (ctx.globalOptions.proxy) options.wsOptions.agent = eclipseProxyUsage.instrumentAgent(new HttpsProxyAgent(ctx.globalOptions.proxy));';
+  const oldAgentSetup = 'if (ctx.globalOptions.proxy) options.wsOptions.agent = new HttpsProxyAgent(ctx.globalOptions.proxy);';
   const newAgentSetup = `if (ctx.globalOptions.proxy) {
         const proxyUrl = new URL(ctx.globalOptions.proxy);
         if (!["http:", "https:"].includes(proxyUrl.protocol) || !proxyUrl.hostname || !proxyUrl.port) {
