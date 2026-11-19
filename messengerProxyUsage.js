@@ -109,6 +109,7 @@ function refreshMonthlyCycleIfNeeded() {
   blocked = true;
   cycleRefreshPromise = (async () => {
     await flushUsage();
+    if (!ready) throw new Error("Previous monthly proxy usage could not be persisted.");
     const result = await db.query(
       "SELECT uploaded_bytes, downloaded_bytes FROM eclipse_messenger_proxy_usage WHERE cycle_key = $1 LIMIT 1",
       [nextCycle]
