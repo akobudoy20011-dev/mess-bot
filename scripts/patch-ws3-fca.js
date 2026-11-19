@@ -210,6 +210,21 @@ if (axiosSource.includes(proxyPatchMarker) && axiosSource.includes("new HttpsPro
 
 
 
+// Upgrade cached ws3-fca agents so both HTTP and MQTT sockets feed the
+// persistent monthly bandwidth guard, even when Render reuses node_modules.
+if (axiosSource.includes(proxyPatchMarker) && !axiosSource.includes("messengerProxyUsage.js")) {
+  axiosSource = axiosSource.replace(
+    'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));',
+    'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));\\nconst eclipseProxyUsage = require(path.join(process.cwd(), "messengerProxyUsage.js"));'
+  );
+  axiosSource = axiosSource.replace(
+    'new HttpsProxyCookieAgent(proxyUrl, { cookies: { jar } })',
+    'eclipseProxyUsage.instrumentAgent(new HttpsProxyCookieAgent(proxyUrl, { cookies: { jar } }))'
+  );
+  fs.writeFileSync(axiosPath, axiosSource, "utf8");
+  console.log("[postinstall] Upgraded cached HTTP proxy agent with bandwidth accounting.");
+}
+
 // Upgrade an already-patched node_modules cache as well as fresh installs.
 // Render may reuse the generated axios.js containing the previous fail-closed
 // guard, so the explicit direct-mode branch must be migrated idempotently.
@@ -285,6 +300,19 @@ if (mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1") && mqttSourc
   mqttSource = mqttSource.replace(legacyMqttSetup, guardedMqttSetup);
   fs.writeFileSync(mqttPath, mqttSource, "utf8");
   console.log("[postinstall] Upgraded cached MQTT transport with a fail-closed proxy guard.");
+}
+
+if (mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1") && !mqttSource.includes("messengerProxyUsage.js")) {
+  mqttSource = mqttSource.replace(
+    'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));',
+    'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));\\nconst eclipseProxyUsage = require(require("node:path").join(process.cwd(), "messengerProxyUsage.js"));'
+  );
+  mqttSource = mqttSource.replace(
+    'options.wsOptions.agent = new HttpsProxyAgent(ctx.globalOptions.proxy);',
+    'options.wsOptions.agent = eclipseProxyUsage.instrumentAgent(new HttpsProxyAgent(ctx.globalOptions.proxy));'
+  );
+  fs.writeFileSync(mqttPath, mqttSource, "utf8");
+  console.log("[postinstall] Upgraded cached MQTT proxy agent with bandwidth accounting.");
 }
 
 // Guard GraphQL batch entries before ws3-fca dereferences response.errors.
