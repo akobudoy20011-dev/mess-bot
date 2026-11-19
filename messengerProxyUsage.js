@@ -15,6 +15,8 @@ let uploadedBytes = 0;
 let downloadedBytes = 0;
 let pendingUploadBytes = 0;
 let pendingDownloadBytes = 0;
+let inFlightUploadBytes = 0;
+let inFlightDownloadBytes = 0;
 let cycleKey = null;
 let sampleTimer = null;
 let flushTimer = null;
@@ -31,7 +33,7 @@ function currentCycleKey(now = new Date()) {
 }
 
 function totalBytes() {
-  return uploadedBytes + downloadedBytes + pendingUploadBytes + pendingDownloadBytes;
+  return uploadedBytes + downloadedBytes + pendingUploadBytes + pendingDownloadBytes + inFlightUploadBytes + inFlightDownloadBytes;
 }
 
 function getStatus() {
@@ -44,8 +46,8 @@ function getStatus() {
     allowance_gb: 2,
     used_bytes: used,
     used_gb: Number((used / 1_000_000_000).toFixed(3)),
-    uploaded_bytes: uploadedBytes + pendingUploadBytes,
-    downloaded_bytes: downloadedBytes + pendingDownloadBytes,
+    uploaded_bytes: uploadedBytes + pendingUploadBytes + inFlightUploadBytes,
+    downloaded_bytes: downloadedBytes + pendingDownloadBytes + inFlightDownloadBytes,
     remaining_bytes: Math.max(0, HARD_STOP_BYTES - used),
     hard_stop_bytes: HARD_STOP_BYTES,
     hard_stop_gb: 1.8,
@@ -151,6 +153,8 @@ async function flushUsage() {
   const download = pendingDownloadBytes;
   pendingUploadBytes = 0;
   pendingDownloadBytes = 0;
+  inFlightUploadBytes += upload;
+  inFlightDownloadBytes += download;
   try {
     await db.query(
       `INSERT INTO eclipse_messenger_proxy_usage (cycle_key, uploaded_bytes, downloaded_bytes, updated_at)
@@ -163,7 +167,11 @@ async function flushUsage() {
     );
     uploadedBytes += upload;
     downloadedBytes += download;
+    inFlightUploadBytes -= upload;
+    inFlightDownloadBytes -= download;
   } catch (error) {
+    inFlightUploadBytes -= upload;
+    inFlightDownloadBytes -= download;
     pendingUploadBytes += upload;
     pendingDownloadBytes += download;
     ready = false;
@@ -234,6 +242,7 @@ module.exports = {
   trackSocket,
   getStatus,
   sampleSockets,
+  flushUsage,
   isAllowed,
   constants: {
     MONTHLY_ALLOWANCE_BYTES,
