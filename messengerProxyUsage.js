@@ -20,6 +20,7 @@ let sampleTimer = null;
 let flushTimer = null;
 let onLimit = null;
 let lastAlert = "none";
+let cycleRefreshPromise = null;
 
 function currentCycleKey(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -66,6 +67,7 @@ function enforceLimit() {
     }
     sockets.clear();
     console.error("[PROXY USAGE] 1.8 GB safety cap reached. Messenger proxy sockets were closed; new proxy logins are blocked.");
+    void flushUsage();
     if (typeof onLimit === "function") {
       try { onLimit(getStatus()); } catch {}
     }
@@ -95,7 +97,36 @@ function trackSocket(socket) {
   return socket;
 }
 
+function refreshMonthlyCycleIfNeeded() {
+  const nextCycle = currentCycleKey();
+  if (!cycleKey || nextCycle === cycleKey || cycleRefreshPromise || !db) return;
+  ready = false;
+  blocked = true;
+  cycleRefreshPromise = (async () => {
+    await flushUsage();
+    const result = await db.query(
+      "SELECT uploaded_bytes, downloaded_bytes FROM eclipse_messenger_proxy_usage WHERE cycle_key = $1 LIMIT 1",
+      [nextCycle]
+    );
+    cycleKey = nextCycle;
+    uploadedBytes = Number(result.rows?.[0]?.uploaded_bytes || 0);
+    downloadedBytes = Number(result.rows?.[0]?.downloaded_bytes || 0);
+    pendingUploadBytes = 0;
+    pendingDownloadBytes = 0;
+    lastAlert = "none";
+    blocked = uploadedBytes + downloadedBytes >= HARD_STOP_BYTES;
+    ready = true;
+    enforceLimit();
+    console.log("[PROXY USAGE] Monthly bandwidth cycle changed to " + cycleKey + ".");
+  })().catch(error => {
+    ready = false;
+    blocked = true;
+    console.error("[PROXY USAGE] Monthly rollover could not be loaded; proxy logins remain blocked:", error?.message || error);
+  }).finally(() => { cycleRefreshPromise = null; });
+}
+
 function sampleSockets() {
+  refreshMonthlyCycleIfNeeded();
   for (const [socket, previous] of sockets) {
     if (socket.destroyed) {
       sockets.delete(socket);
