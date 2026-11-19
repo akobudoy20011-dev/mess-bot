@@ -56,7 +56,8 @@ async function loadMessengerProxyMode() {
     setMessengerProxyEnabled(enabled);
     process.env.ECLIPSE_MESSENGER_PROXY_MODE = enabled ? "proxy" : "direct";
     await messengerProxyUsage.initialize(db, {
-      onLimit: status => pushDashboardEvent("proxy", "Messenger proxy bandwidth safety cap reached. New logins are blocked until the next monthly cycle or owner review.", { failure_kind: "proxy_bandwidth_hard_stop", used_bytes: status.used_bytes })
+      onLimit: status => pushDashboardEvent("proxy", "Messenger proxy bandwidth safety cap reached. New logins are blocked until the next monthly cycle or owner review.", { failure_kind: "proxy_bandwidth_hard_stop", used_bytes: status.used_bytes }),
+      onWarning: (level, status) => pushDashboardEvent("proxy", level === "critical" ? "Messenger proxy bandwidth usage is critical (1.7 GB of 2 GB). New connections will stop at 1.8 GB." : "Messenger proxy bandwidth reached 1.4 GB of 2 GB.", { failure_kind: "proxy_bandwidth_" + level, used_bytes: status.used_bytes })
     });
     console.log("[PROXY] Active Messenger network mode: " + (enabled ? "PROXY" : "RENDER DIRECT"));
     return enabled;
