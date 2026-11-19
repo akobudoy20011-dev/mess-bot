@@ -215,7 +215,7 @@ if (axiosSource.includes(proxyPatchMarker) && axiosSource.includes("new HttpsPro
 if (axiosSource.includes(proxyPatchMarker) && !axiosSource.includes("messengerProxyUsage.js")) {
   axiosSource = axiosSource.replace(
     'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));',
-    'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));\\nconst eclipseProxyUsage = require(path.join(process.cwd(), "messengerProxyUsage.js"));'
+    'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));\nconst eclipseProxyUsage = require(path.join(process.cwd(), "messengerProxyUsage.js"));'
   );
   axiosSource = axiosSource.replace(
     'new HttpsProxyCookieAgent(proxyUrl, { cookies: { jar } })',
@@ -305,7 +305,7 @@ if (mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1") && mqttSourc
 if (mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1") && !mqttSource.includes("messengerProxyUsage.js")) {
   mqttSource = mqttSource.replace(
     'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));',
-    'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));\\nconst eclipseProxyUsage = require(require("node:path").join(process.cwd(), "messengerProxyUsage.js"));'
+    'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));\nconst eclipseProxyUsage = require(require("node:path").join(process.cwd(), "messengerProxyUsage.js"));'
   );
   mqttSource = mqttSource.replace(
     'options.wsOptions.agent = new HttpsProxyAgent(ctx.globalOptions.proxy);',
