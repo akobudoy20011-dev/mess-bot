@@ -249,6 +249,8 @@ if (!mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1")) {
             throw new Error("Invalid HTTP(S) proxy URL for Messenger MQTT transport.");
         }
         options.wsOptions.agent = new HttpsProxyAgent(ctx.globalOptions.proxy);
+    } else if (process.env.ECLIPSE_MESSENGER_PROXY_MODE !== "direct") {
+        throw new Error("Messenger MQTT proxy is required; refusing direct WebSocket transport.");
     }`;
   if (!mqttSource.includes(oldAgentImport) || !mqttSource.includes(oldAgentSetup)) {
     throw new Error("[postinstall] ws3-fca MQTT proxy setup did not match the verified 3.5.2 source; refusing to patch.");
@@ -263,6 +265,25 @@ if (!mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1")) {
   console.log("[postinstall] Routed ws3-fca MQTT through the root HTTPS proxy agent.");
 } else {
   console.log("[postinstall] Root HTTPS proxy agent already installed for ws3-fca MQTT.");
+}
+
+// Upgrade an already-patched Render node_modules cache: the original MQTT patch
+// only installed an agent when a proxy happened to be supplied, silently allowing
+// direct WebSocket traffic if ws3-fca lost the login proxy option.
+const legacyMqttSetup = 'if (ctx.globalOptions.proxy) {\n        const proxyUrl = new URL(ctx.globalOptions.proxy);\n        if (!["http:", "https:"].includes(proxyUrl.protocol) || !proxyUrl.hostname || !proxyUrl.port) {\n            throw new Error("Invalid HTTP(S) proxy URL for Messenger MQTT transport.");\n        }\n        options.wsOptions.agent = new HttpsProxyAgent(ctx.globalOptions.proxy);\n    }';
+const guardedMqttSetup = `if (ctx.globalOptions.proxy) {
+        const proxyUrl = new URL(ctx.globalOptions.proxy);
+        if (!["http:", "https:"].includes(proxyUrl.protocol) || !proxyUrl.hostname || !proxyUrl.port) {
+            throw new Error("Invalid HTTP(S) proxy URL for Messenger MQTT transport.");
+        }
+        options.wsOptions.agent = new HttpsProxyAgent(ctx.globalOptions.proxy);
+    } else if (process.env.ECLIPSE_MESSENGER_PROXY_MODE !== "direct") {
+        throw new Error("Messenger MQTT proxy is required; refusing direct WebSocket transport.");
+    }`;
+if (mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1") && mqttSource.includes(legacyMqttSetup)) {
+  mqttSource = mqttSource.replace(legacyMqttSetup, guardedMqttSetup);
+  fs.writeFileSync(mqttPath, mqttSource, "utf8");
+  console.log("[postinstall] Upgraded cached MQTT transport with a fail-closed proxy guard.");
 }
 
 // Guard GraphQL batch entries before ws3-fca dereferences response.errors.
