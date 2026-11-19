@@ -28,6 +28,10 @@ test("ws3-fca postinstall validates the pinned public API and guards the fb_dtsg
   assert.match(patchScript, /ECLIPSE_WS3_FCA_INVALID_THREAD_RESPONSE/);
   assert.match(patchScript, /formatThreadGraphQLResponse/);
   assert.match(patchScript, /new HttpsProxyAgent\(ctx\.globalOptions\.proxy\)/);
+  assert.match(patchScript, /Messenger MQTT proxy is required; refusing direct WebSocket transport/);
+  assert.match(patchScript, /ECLIPSE_MESSENGER_PROXY_MODE !== "direct"/);
+  assert.match(patchScript, /legacyMqttSetup/);
+  assert.match(patchScript, /Upgraded cached MQTT transport with a fail-closed proxy guard/);
   assert.match(patchScript, /responseKind:/);
   assert.match(patchScript, /twoFactorFormMarker:/);
   assert.match(patchScript, /checkpointPathMarker:/);
