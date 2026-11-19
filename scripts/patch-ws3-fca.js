@@ -249,7 +249,7 @@ if (!mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1")) {
         if (!["http:", "https:"].includes(proxyUrl.protocol) || !proxyUrl.hostname || !proxyUrl.port) {
             throw new Error("Invalid HTTP(S) proxy URL for Messenger MQTT transport.");
         }
-        options.wsOptions.agent = new HttpsProxyAgent(ctx.globalOptions.proxy);
+        options.wsOptions.agent = eclipseProxyUsage.instrumentAgent(new HttpsProxyAgent(ctx.globalOptions.proxy));
     } else if (process.env.ECLIPSE_MESSENGER_PROXY_MODE !== "direct") {
         throw new Error("Messenger MQTT proxy is required; refusing direct WebSocket transport.");
     }`;
