@@ -129,7 +129,8 @@ const proxyPatchMarker = "ECLIPSE_WS3_FCA_COOKIE_AWARE_PROXY_V1";
 if (!axiosSource.includes(proxyPatchMarker)) {
   const oldImport = 'const { wrapper } = require("axios-cookiejar-support");';
   const newImports = `const path = require("node:path");\nconst { HttpCookieAgent, HttpsCookieAgent, createCookieAgent } = require(require.resolve("http-cookie-agent/http", { paths: [path.dirname(require.resolve("axios-cookiejar-support"))] }));
-const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));`;
+const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));
+const eclipseProxyUsage = require(path.join(process.cwd(), "messengerProxyUsage.js"));`;
   if (!axiosSource.includes(oldImport)) {
     throw new Error("[postinstall] ws3-fca axios transport import did not match the verified cookie-jar implementation.");
   }
@@ -174,7 +175,7 @@ const client = axios.create({
 
     // Use the authenticated CONNECT tunnel for BOTH protocols. This keeps
     // accidental plain-HTTP Messenger requests inside the configured proxy.
-    const proxyAgent = new HttpsProxyCookieAgent(proxyUrl, { cookies: { jar } });
+    const proxyAgent = eclipseProxyUsage.instrumentAgent(new HttpsProxyCookieAgent(proxyUrl, { cookies: { jar } }));
     client.defaults.httpAgent = proxyAgent;
     client.defaults.httpsAgent = proxyAgent;
     proxyConfig = { proxy: false };
@@ -241,8 +242,8 @@ if (!fs.existsSync(mqttPath)) {
 let mqttSource = fs.readFileSync(mqttPath, "utf8");
 if (!mqttSource.includes("ECLIPSE_WS3_FCA_MQTT_ROOT_PROXY_AGENT_V1")) {
   const oldAgentImport = 'const HttpsProxyAgent = require(\'https-proxy-agent\');';
-  const newAgentImport = 'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));';
-  const oldAgentSetup = 'if (ctx.globalOptions.proxy) options.wsOptions.agent = new HttpsProxyAgent(ctx.globalOptions.proxy);';
+  const newAgentImport = 'const { HttpsProxyAgent } = require(require.resolve("https-proxy-agent", { paths: [process.cwd()] }));\nconst eclipseProxyUsage = require(require("node:path").join(process.cwd(), "messengerProxyUsage.js"));';
+  const oldAgentSetup = 'if (ctx.globalOptions.proxy) options.wsOptions.agent = eclipseProxyUsage.instrumentAgent(new HttpsProxyAgent(ctx.globalOptions.proxy));';
   const newAgentSetup = `if (ctx.globalOptions.proxy) {
         const proxyUrl = new URL(ctx.globalOptions.proxy);
         if (!["http:", "https:"].includes(proxyUrl.protocol) || !proxyUrl.hostname || !proxyUrl.port) {
