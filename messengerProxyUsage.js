@@ -21,6 +21,7 @@ let cycleKey = null;
 let sampleTimer = null;
 let flushTimer = null;
 let onLimit = null;
+let onWarning = null;
 let lastAlert = "none";
 let cycleRefreshPromise = null;
 
@@ -78,9 +79,11 @@ function enforceLimit() {
   if (used >= CRITICAL_BYTES && lastAlert !== "critical" && lastAlert !== "hard_stop") {
     lastAlert = "critical";
     console.warn("[PROXY USAGE] Critical: estimated Messenger proxy usage reached 1.7 GB of the 2 GB allowance.");
+    if (typeof onWarning === "function") { try { onWarning("critical", getStatus()); } catch {} }
   } else if (used >= WARNING_BYTES && lastAlert === "none") {
     lastAlert = "warning";
     console.warn("[PROXY USAGE] Warning: estimated Messenger proxy usage reached 1.4 GB of the 2 GB allowance.");
+    if (typeof onWarning === "function") { try { onWarning("warning", getStatus()); } catch {} }
   }
 }
 
@@ -188,6 +191,7 @@ async function flushUsage() {
 async function initialize(database, options = {}) {
   db = database;
   onLimit = typeof options.onLimit === "function" ? options.onLimit : null;
+  onWarning = typeof options.onWarning === "function" ? options.onWarning : null;
   cycleKey = currentCycleKey();
   await db.query(`
     CREATE TABLE IF NOT EXISTS eclipse_messenger_proxy_usage (
