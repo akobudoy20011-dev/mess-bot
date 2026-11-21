@@ -3872,6 +3872,10 @@ function allowPublicPhotoRequest(req, res) {
   const key = String(req.ip || req.socket?.remoteAddress || "unknown").slice(0, 128);
   let bucket = photoPublicRateBuckets.get(key);
   if (!bucket || now - bucket.startedAt >= PHOTO_PUBLIC_RATE_WINDOW_MS) {
+    if (!bucket && photoPublicRateBuckets.size >= 5000) {
+      const oldestKey = photoPublicRateBuckets.keys().next().value;
+      if (oldestKey !== undefined) photoPublicRateBuckets.delete(oldestKey);
+    }
     bucket = { startedAt: now, count: 0 };
     photoPublicRateBuckets.set(key, bucket);
   }
