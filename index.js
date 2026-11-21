@@ -3809,8 +3809,12 @@ app.use(express.json({
 
 const dashboardSecurity = createDashboardSecurity({
   apiKey: process.env.ECLIPSE_DASHBOARD_API_KEY,
+  // The custom domain is the canonical browser origin. Keep the historical
+  // Render origins available for direct dashboard access during migration.
   allowedOrigins: [
     process.env.ECLIPSE_DASHBOARD_ORIGIN,
+    "https://gmeetroom.pntr.dev",
+    "https://messenger-bot-admin-f4fu.onrender.com",
     "https://messenger-bot-admin-1.onrender.com",
     "https://messenger-bot-admin-6wlf.onrender.com",
   ].filter(Boolean).join(","),
