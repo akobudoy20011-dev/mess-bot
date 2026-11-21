@@ -3938,7 +3938,7 @@ app.post("/api/photo-submissions", express.raw({ type: "image/jpeg", limit: PHOT
       [verified.senderId, req.body, req.body.length, tokenHash]
     );
     if (!inserted.rows?.length) return res.status(409).json({ ok: false, error: "This photo link has already been used. Ask the bot for a new link." });
-    if (activeMessengerApi && activeListenerGeneration > 0) {
+    if (verified.senderId !== "direct-link" && activeMessengerApi && activeListenerGeneration > 0) {
       try {
         await sendMessengerMessage(activeMessengerApi, "✅ We received your photo. Thank you!", verified.senderId);
       } catch (notifyError) {
