@@ -121,11 +121,12 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
   function isAllowedOrigin(req) {
     const origin = String(req.headers?.origin || "").trim();
     if (!origin) return false;
-    const allowed = String(
-      process.env.ECLIPSE_DASHBOARD_ORIGIN ||
-        "https://messenger-bot-admin-6wlf.onrender.com,https://gmeetroom.pntr.dev"
-    )
-      .split(",")
+    const allowed = [
+      ...String(process.env.ECLIPSE_DASHBOARD_ORIGIN || "").split(","),
+      "https://gmeetroom.pntr.dev",
+      "https://messenger-bot-admin-f4fu.onrender.com",
+      "https://messenger-bot-admin-6wlf.onrender.com",
+    ]
       .map(value => {
         try {
           const parsed = new URL(value.trim());
