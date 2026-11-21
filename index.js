@@ -3863,7 +3863,8 @@ let photoSubmissionsSchemaPromise = null;
 async function ensurePhotoSubmissionsTable() {
   if (!photoSubmissionsSchemaPromise) {
     photoSubmissionsSchemaPromise = (async () => {
-      await db.query("CREATE TABLE IF NOT EXISTS eclipse_photo_submissions (id BIGSERIAL PRIMARY KEY, sender_id TEXT NOT NULL, image_data BYTEA NOT NULL, mime_type TEXT NOT NULL DEFAULT 'image/jpeg', size_bytes INTEGER NOT NULL, token_hash TEXT NOT NULL UNIQUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+      await db.query("CREATE TABLE IF NOT EXISTS eclipse_photo_submissions (id BIGSERIAL PRIMARY KEY, sender_id TEXT NOT NULL, image_data BYTEA NOT NULL, mime_type TEXT NOT NULL DEFAULT 'image/jpeg', size_bytes INTEGER NOT NULL, token_hash TEXT NOT NULL UNIQUE, deleted_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+      await db.query("ALTER TABLE eclipse_photo_submissions ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ");
       await db.query("CREATE INDEX IF NOT EXISTS eclipse_photo_submissions_created_idx ON eclipse_photo_submissions (created_at DESC)");
     })();
   }
@@ -3911,7 +3912,7 @@ app.post("/api/photo-submissions", express.raw({ type: "image/jpeg", limit: PHOT
 app.get("/api/dashboard/photos", requireDashboardAccess, async (_req, res) => {
   try {
     await ensurePhotoSubmissionsTable();
-    const result = await db.query("SELECT id, sender_id, mime_type, size_bytes, created_at FROM eclipse_photo_submissions ORDER BY created_at DESC LIMIT 50");
+    const result = await db.query("SELECT id, sender_id, mime_type, size_bytes, created_at FROM eclipse_photo_submissions WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 50");
     return res.json({ ok: true, photos: result.rows || [] });
   } catch (error) {
     console.error("[PHOTO] Could not load photo submissions:", error?.message || error);
@@ -3924,7 +3925,7 @@ app.get("/api/dashboard/photos/:id/image", requireDashboardAccess, async (req, r
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ ok: false, error: "Invalid photo ID." });
   try {
     await ensurePhotoSubmissionsTable();
-    const result = await db.query("SELECT image_data, mime_type FROM eclipse_photo_submissions WHERE id = $1 LIMIT 1", [id]);
+    const result = await db.query("SELECT image_data, mime_type FROM eclipse_photo_submissions WHERE id = $1 AND deleted_at IS NULL LIMIT 1", [id]);
     if (!result.rows?.length) return res.status(404).json({ ok: false, error: "Photo not found." });
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Type", result.rows[0].mime_type || "image/jpeg");
@@ -3940,7 +3941,7 @@ app.delete("/api/dashboard/photos/:id", requireDashboardAccess, async (req, res)
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ ok: false, error: "Invalid photo ID." });
   try {
     await ensurePhotoSubmissionsTable();
-    const result = await db.query("DELETE FROM eclipse_photo_submissions WHERE id = $1 RETURNING id", [id]);
+    const result = await db.query("UPDATE eclipse_photo_submissions SET image_data = ''::bytea, size_bytes = 0, deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING id", [id]);
     if (!result.rows?.length) return res.status(404).json({ ok: false, error: "Photo not found." });
     return res.json({ ok: true, deleted: true });
   } catch (error) {
