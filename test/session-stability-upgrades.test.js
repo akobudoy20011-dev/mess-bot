@@ -40,7 +40,7 @@ assert.match(source, /if\s*\(\s*!messengerConnectionHealthy\s*\)\s*\{[\s\S]*?wat
 assert.doesNotMatch(source, /api\.logout\s*\(/);
 
 assert.match(source, /watchdogMessengerConnected\s*\|\|\s*\([\s\S]*?WATCHDOG_MESSENGER_TIMEOUT_MS/);
+assert.doesNotMatch(source, /!watchdogMessengerEverConnected\s*\|\|/);
 assert.match(source, /watchdogMessengerConnected \? "Healthy" : "Reconnecting"/);
-assert.doesNotMatch(source, /api\.logout\s*\(/);
 
 console.log("Messenger session stability upgrade invariants passed.");
