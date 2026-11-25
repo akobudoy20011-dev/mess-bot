@@ -481,7 +481,6 @@ let watchdogEventLoopFailures = 0;
 let watchdogMessengerConnected =
   false;
 
-
 let watchdogMessengerDisconnectedAt =
   Date.now();
 
