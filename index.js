@@ -821,6 +821,11 @@ function runWatchdogCheck() {
     console.error(
       `[WATCHDOG] Failure ${watchdogConsecutiveFailures}/${WATCHDOG_FAILURE_LIMIT}`
     );
+
+    // Keep the failure count across watchdog ticks. Falling through to the
+    // shared healthy path below would reset it to zero on every disconnect,
+    // preventing the configured failure limit from ever being reached.
+    return;
   } else if (
     !eventLoopHealthy
   ) {
