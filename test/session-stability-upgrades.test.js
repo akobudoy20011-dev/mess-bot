@@ -39,4 +39,8 @@ assert.match(source, /Automatic MQTT reattach is paused/);
 assert.match(source, /if\s*\(\s*!messengerConnectionHealthy\s*\)\s*\{[\s\S]*?watchdogConsecutiveFailures\+\+[\s\S]*?Failure \$\{watchdogConsecutiveFailures\}\/\$\{WATCHDOG_FAILURE_LIMIT\}[\s\S]*?watchdogConsecutiveFailures\s*>=\s*WATCHDOG_FAILURE_LIMIT[\s\S]*?process\.exit\(1\)[\s\S]*?return;[\s\S]*?\}\s*else if\s*\(\s*!eventLoopHealthy/);
 assert.doesNotMatch(source, /api\.logout\s*\(/);
 
+assert.match(source, /watchdogMessengerConnected\s*\|\|\s*\([\s\S]*?WATCHDOG_MESSENGER_TIMEOUT_MS/);
+assert.match(source, /watchdogMessengerConnected \? "Healthy" : "Reconnecting"/);
+assert.doesNotMatch(source, /api\.logout\s*\(/);
+
 console.log("Messenger session stability upgrade invariants passed.");
