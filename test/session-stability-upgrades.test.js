@@ -34,6 +34,9 @@ assert.match(source, /MQTT_RECONNECT_BASE_DELAY_MS = 10_000/);
 assert.match(source, /MQTT_RECONNECT_MAX_DELAY_MS = 60_000/);
 assert.match(source, /activeMqttStopHandle/);
 assert.match(source, /Automatic MQTT reattach is paused/);
+// A disconnected Messenger tick must return before the common healthy reset;
+// otherwise the watchdog logs Failure 1/3 forever and never reaches its limit.
+assert.match(source, /if \(!messengerConnectionHealthy\) \{[\s\S]*?watchdogConsecutiveFailures\+\+[\s\S]*?Failure \$\{watchdogConsecutiveFailures\}\/\$\{WATCHDOG_FAILURE_LIMIT\}[\s\S]*?return;[\s\S]*?\} else if \([\s\S]*?!eventLoopHealthy/);
 assert.doesNotMatch(source, /api\.logout\s*\(/);
 
 console.log("Messenger session stability upgrade invariants passed.");
