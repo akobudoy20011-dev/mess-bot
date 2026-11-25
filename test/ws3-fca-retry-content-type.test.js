@@ -32,7 +32,7 @@ test("retry content-type detection does not misclassify ordinary form requests",
 });
 
 test("clients patch is exact, guarded, and idempotent", () => {
-  const source = 'function parse(data) {\n  if (data.request.headers["content-type"].split(";")[0] === "multipart/form-data") {\n    return true;\n  }\n}\n';
+  const source = '\"use strict\";\\nfunction parse(data) {\n  if (data.request.headers["content-type"].split(";")[0] === "multipart/form-data") {\n    return true;\n  }\n}\n';
   const patched = patchClientsSource(source);
   assert.match(patched, new RegExp(PATCH_MARKER));
   assert.match(patched, /eclipseIsMultipartRetryRequest\(data\)/);
