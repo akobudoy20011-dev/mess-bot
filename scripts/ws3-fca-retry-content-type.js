@@ -41,10 +41,16 @@ function patchClientsSource(source) {
 
   const guardFunction = isMultipartRetryRequest.toString();
   const replacement = "if (eclipseIsMultipartRetryRequest(data)) {";
-  const patched = source.replace(ORIGINAL_RETRY_CHECK, replacement);
-  return "// " + PATCH_MARKER + "\n" +
+  const strictDirective = /^("use strict";\\s*)/;
+  if (!strictDirective.test(source)) {
+    throw new Error("ws3-fca clients.js strict-mode header did not match; refusing to patch.");
+  }
+  const withGuard = source.replace(strictDirective, (_match, directive) =>
+    directive + "\\n// " + PATCH_MARKER + "\\n" +
     guardFunction.replace("isMultipartRetryRequest", "eclipseIsMultipartRetryRequest") +
-    "\n\n" + patched;
+    "\\n\\n"
+  );
+  return withGuard.replace(ORIGINAL_RETRY_CHECK, replacement);
 }
 
 module.exports = { PATCH_MARKER, isMultipartRetryRequest, patchClientsSource };
