@@ -102,6 +102,17 @@ function getThreadList(api, options = {}) {
 
       if (error) {
         logOpaqueErrorShape(error);
+        // Preserve the actionable stack for parser/API failures without logging
+        // response bodies, request headers, cookies, or Messenger identifiers.
+        const errorName = String(error?.name || "Error").replace(/[^A-Za-z0-9_]/g, "").slice(0, 40) || "Error";
+        const errorCode = String(error?.code || "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40);
+        const errorMessage = String(error?.message || error).replace(/[\\r\\n]+/g, " ").slice(0, 180);
+        const stackLines = typeof error?.stack === "string"
+          ? error.stack.split("\\n").slice(1, 6).map(line => line.trim().slice(0, 180))
+          : [];
+        console.warn("[THREAD-LIST-GATE] failure detail:", JSON.stringify({
+          name: errorName, code: errorCode || undefined, message: errorMessage, stack: stackLines
+        }));
         const rateLimited = isRateLimit(error);
         state.blockedUntil = Date.now() + (rateLimited ? RATE_LIMIT_COOLDOWN_MS : DEFAULT_COOLDOWN_MS);
         if (Date.now() - state.lastErrorLogAt > 30_000) {
