@@ -795,8 +795,10 @@ function runWatchdogCheck() {
     elapsedSinceTick <=
     WATCHDOG_EVENT_LOOP_TIMEOUT_MS;
 
+  // A never-connected session is not healthy forever. The startup grace
+  // above protects initial login; after that, the same bounded reconnect
+  // window applies whether or not Messenger has ever connected.
   const messengerConnectionHealthy =
-    !watchdogMessengerEverConnected ||
     watchdogMessengerConnected ||
     (
       !watchdogMessengerDisconnectedAt ||
