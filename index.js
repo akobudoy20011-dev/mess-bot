@@ -481,8 +481,6 @@ let watchdogEventLoopFailures = 0;
 let watchdogMessengerConnected =
   false;
 
-let watchdogMessengerEverConnected =
-  false;
 
 let watchdogMessengerDisconnectedAt =
   Date.now();
@@ -535,7 +533,6 @@ function watchdogSetMessengerConnected(
   watchdogMessengerConnected = next;
 
   if (next) {
-    watchdogMessengerEverConnected = true;
     watchdogMessengerDisconnectedAt = 0;
     watchdogHeartbeat();
   } else if (!watchdogMessengerDisconnectedAt) {
