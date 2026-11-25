@@ -476,6 +476,7 @@ let watchdogLastHealthyAt =
   Date.now();
 
 let watchdogConsecutiveFailures = 0;
+let watchdogEventLoopFailures = 0;
 
 let watchdogMessengerConnected =
   false;
@@ -612,8 +613,8 @@ let watchdogMode = "normal"; // normal | degraded | critical
 
 function watchdogRecomputeMode() {
   if (
-    watchdogConsecutiveFailures >=
-    WATCHDOG_FAILURE_LIMIT - 1
+    watchdogConsecutiveFailures >= WATCHDOG_FAILURE_LIMIT - 1 ||
+    watchdogEventLoopFailures >= WATCHDOG_FAILURE_LIMIT - 1
   ) {
     watchdogMode = "critical";
     return;
@@ -626,6 +627,7 @@ function watchdogRecomputeMode() {
 
   if (
     watchdogConsecutiveFailures > 0 ||
+    watchdogEventLoopFailures > 0 ||
     eventLoopAgeMs >
       WATCHDOG_EVENT_LOOP_TIMEOUT_MS / 2
   ) {
@@ -811,70 +813,43 @@ function runWatchdogCheck() {
       ? now - watchdogLastListenerActivityAt
       : 0;
 
-  if (
-    !messengerConnectionHealthy
-  ) {
-    watchdogConsecutiveFailures++;
-
+  // Event-loop failure is a process-level fault: restart only after
+  // repeated stalls. Keep this counter separate from Messenger failures so
+  // a long Messenger outage cannot cause an immediate unrelated restart.
+  if (!eventLoopHealthy) {
+    watchdogEventLoopFailures++;
     watchdogRecomputeMode();
-
-    console.error(
-      `[WATCHDOG] Messenger connection unavailable for ${now - watchdogMessengerDisconnectedAt}ms`
-    );
-
-    console.error(
-      `[WATCHDOG] Failure ${watchdogConsecutiveFailures}/${WATCHDOG_FAILURE_LIMIT}`
-    );
-
-    // Keep the failure count across watchdog ticks. Falling through to the
-    // shared healthy path below would reset it to zero on every disconnect,
-    // preventing the configured failure limit from ever being reached.
-    if (
-      watchdogConsecutiveFailures >=
-      WATCHDOG_FAILURE_LIMIT
-    ) {
-      console.error(
-        "[WATCHDOG] Messenger connection remained unavailable."
-      );
-
-      console.error(
-        "[WATCHDOG] Exiting with code 1 so Render can restart the process."
-      );
-
-      process.exit(1);
-    }
-
-    return;
-  } else if (
-    !eventLoopHealthy
-  ) {
-    watchdogConsecutiveFailures++;
-
-    watchdogRecomputeMode();
-
     console.error(
       `[WATCHDOG] Event-loop stall detected: ${eventLoopDelay}ms`
     );
-
     console.error(
-      `[WATCHDOG] Failure ${watchdogConsecutiveFailures}/${WATCHDOG_FAILURE_LIMIT}`
+      `[WATCHDOG] Event-loop failure ${watchdogEventLoopFailures}/${WATCHDOG_FAILURE_LIMIT}`
     );
-
-    if (
-      watchdogConsecutiveFailures >=
-      WATCHDOG_FAILURE_LIMIT
-    ) {
-      console.error(
-        "[WATCHDOG] ECLIPSE appears unhealthy."
-      );
-
-      console.error(
-        "[WATCHDOG] Exiting with code 1 so Render can restart the process."
-      );
-
+    if (watchdogEventLoopFailures >= WATCHDOG_FAILURE_LIMIT) {
+      console.error("[WATCHDOG] Event loop remained unhealthy.");
+      console.error("[WATCHDOG] Exiting with code 1 so Render can restart the process.");
       process.exit(1);
     }
+    return;
+  }
+  watchdogEventLoopFailures = 0;
 
+  if (!messengerConnectionHealthy) {
+    watchdogConsecutiveFailures++;
+    watchdogRecomputeMode();
+    console.error(
+      `[WATCHDOG] Messenger connection unavailable for ${now - watchdogMessengerDisconnectedAt}ms`
+    );
+    console.error(
+      `[WATCHDOG] Messenger failure ${watchdogConsecutiveFailures}/${WATCHDOG_FAILURE_LIMIT}`
+    );
+    if (watchdogConsecutiveFailures >= WATCHDOG_FAILURE_LIMIT) {
+      console.error(
+        "[WATCHDOG] Messenger remains unavailable; keeping the dashboard online while the login-retry path recovers it."
+      );
+    }
+    // Messenger-only failures are recovered by the existing login retry
+    // flow. Do not exit the whole Render process or create a restart loop.
     return;
   }
 
@@ -973,6 +948,7 @@ function startWatchdog() {
 
   watchdogConsecutiveFailures =
     0;
+  watchdogEventLoopFailures = 0;
 
   watchdogLastLogAt =
     Date.now();
