@@ -825,6 +825,21 @@ function runWatchdogCheck() {
     // Keep the failure count across watchdog ticks. Falling through to the
     // shared healthy path below would reset it to zero on every disconnect,
     // preventing the configured failure limit from ever being reached.
+    if (
+      watchdogConsecutiveFailures >=
+      WATCHDOG_FAILURE_LIMIT
+    ) {
+      console.error(
+        "[WATCHDOG] Messenger connection remained unavailable."
+      );
+
+      console.error(
+        "[WATCHDOG] Exiting with code 1 so Render can restart the process."
+      );
+
+      process.exit(1);
+    }
+
     return;
   } else if (
     !eventLoopHealthy
