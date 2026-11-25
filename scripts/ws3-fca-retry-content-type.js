@@ -39,18 +39,14 @@ function patchClientsSource(source) {
     throw new Error("ws3-fca clients.js retry content-type seam did not match exactly once; refusing to patch.");
   }
 
-  const guardFunction = isMultipartRetryRequest.toString();
-  const replacement = "if (eclipseIsMultipartRetryRequest(data)) {";
-  const strictDirective = /^("use strict";\s*)/;
-  if (!strictDirective.test(source)) {
-    throw new Error("ws3-fca clients.js strict-mode header did not match; refusing to patch.");
-  }
-  const withGuard = source.replace(strictDirective, (_match, directive) =>
-    directive + "\n// " + PATCH_MARKER + "\n" +
-    guardFunction.replace("isMultipartRetryRequest", "eclipseIsMultipartRetryRequest") +
-    "\n\n"
-  );
-  return withGuard.replace(ORIGINAL_RETRY_CHECK, replacement);
+  const guardFunction = isMultipartRetryRequest.toString()
+    .replace("isMultipartRetryRequest", "eclipseIsMultipartRetryRequest");
+  const replacement = "// " + PATCH_MARKER + "\n" +
+    guardFunction + "\n\nif (eclipseIsMultipartRetryRequest(data)) {";
+
+  // Inject the helper at the actual retry condition instead of assuming any
+  // particular module header, strict-mode directive, or source-file layout.
+  return source.replace(ORIGINAL_RETRY_CHECK, replacement);
 }
 
 module.exports = { PATCH_MARKER, isMultipartRetryRequest, patchClientsSource };
