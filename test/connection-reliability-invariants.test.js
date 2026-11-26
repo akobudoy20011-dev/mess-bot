@@ -21,7 +21,6 @@ test("array-wrapped ws3-fca listener errors are normalized before classification
   assert.ok(index.includes("normalizedListenerError = getFacebookLoginErrorMessage(listenError)"));
   assert.ok(index.includes("classifyListenerError(listenerErrorText)"));
   assert.deepEqual(policy.classifyListenerError("MQTT error 1675004"), {
-    temporaryBlocked: false,
     authRejected: false,
     rateLimited: true,
   });
