@@ -108,3 +108,43 @@ test("monthly rollover persists pending previous-cycle usage before loading the 
   assert.equal(meter.getStatus().ready, true);
   socket.destroy();
 });
+
+
+test("monthly rollover retries safely after a transient previous-cycle persistence failure", async () => {
+  const meterPath = require.resolve("../messengerProxyUsage");
+  delete require.cache[meterPath];
+  const meter = require(meterPath);
+  let now = new Date("2026-11-30T15:59:00.000Z");
+  let insertAttempts = 0;
+  const db = {
+    async query(sql, params = []) {
+      if (/SELECT uploaded_bytes/.test(sql)) return { rows: [] };
+      if (/INSERT INTO eclipse_messenger_proxy_usage/.test(sql)) {
+        insertAttempts += 1;
+        if (insertAttempts === 1) throw new Error("temporary database outage");
+      }
+      return { rows: [] };
+    },
+  };
+  await meter.initialize(db, { now: () => now });
+  const socket = new EventEmitter();
+  socket.bytesRead = 0;
+  socket.bytesWritten = 0;
+  socket.destroyed = false;
+  socket.destroy = function destroy() { this.destroyed = true; this.emit("close"); };
+  meter.trackSocket(socket);
+  socket.bytesWritten = 1_000;
+  meter.sampleSockets();
+  now = new Date("2026-11-30T16:00:00.000Z");
+
+  await meter.refreshMonthlyCycleIfNeeded();
+  assert.equal(meter.getStatus().cycle, "2026-11");
+  assert.equal(meter.getStatus().ready, false);
+  assert.equal(meter.getStatus().blocked, true);
+
+  await meter.refreshMonthlyCycleIfNeeded();
+  assert.equal(insertAttempts, 2);
+  assert.equal(meter.getStatus().cycle, "2026-12");
+  assert.equal(meter.getStatus().ready, true);
+  assert.equal(meter.getStatus().blocked, false);
+});
