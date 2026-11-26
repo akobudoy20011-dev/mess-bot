@@ -51,8 +51,9 @@ test("proxy bandwidth policy reserves 10 percent of the 2 GB allowance", () => {
 
 
 test("monthly rollover succeeds when the previous cycle has no pending usage", async () => {
-  const meter = require("../messengerProxyUsage");
-  await meter.flushUsage();
+  const meterPath = require.resolve("../messengerProxyUsage");
+  delete require.cache[meterPath];
+  const meter = require(meterPath);
   let now = new Date("2026-11-30T15:59:00.000Z");
   const selectedCycles = [];
   const db = {
@@ -77,8 +78,9 @@ test("monthly rollover succeeds when the previous cycle has no pending usage", a
 });
 
 test("monthly rollover persists pending previous-cycle usage before loading the next cycle", async () => {
-  const meter = require("../messengerProxyUsage");
-  await meter.flushUsage();
+  const meterPath = require.resolve("../messengerProxyUsage");
+  delete require.cache[meterPath];
+  const meter = require(meterPath);
   let now = new Date("2026-11-30T15:59:00.000Z");
   const writes = [];
   const db = {
