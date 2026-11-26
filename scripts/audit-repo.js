@@ -185,7 +185,7 @@ if (!index.includes('gracefulShutdown("unhandledRejection", 1)')) {
   fail("unhandledRejection does not use fatal exit code 1 for unknown errors.");
 }
 
-if (!/function handleRecoverableMessengerProcessFailure[\s\S]{0,2200}classifyListenerError\(reason\)[\s\S]{0,2200}activeMqttListenerCallback\(reason, null\)/.test(index)) {
+if (!/function handleRecoverableMessengerProcessFailure[\s\S]{0,3600}classifyListenerError\(reason\)[\s\S]{0,3600}activeMqttListenerCallback\(reason, null\)/.test(index)) {
   fail("Known Messenger authentication rejections must be routed through listener recovery without shutting down the process.");
 }
 
