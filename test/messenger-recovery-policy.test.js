@@ -10,14 +10,27 @@ const {
 
 test("listener errors distinguish authentication rejection from rate limiting", () => {
   assert.deepEqual(classifyListenerError("Facebook checkpoint required"), {
+    temporaryBlocked: false,
     authRejected: true,
     rateLimited: false,
   });
   assert.deepEqual(classifyListenerError("MQTT error 1675004: rate limit"), {
+    temporaryBlocked: false,
     authRejected: false,
     rateLimited: true,
   });
   assert.deepEqual(classifyListenerError("temporary socket timeout"), {
+    temporaryBlocked: false,
+    authRejected: false,
+    rateLimited: false,
+  });
+  assert.deepEqual(classifyListenerError({
+    error: 3252001,
+    errorSummary: "You’re Temporarily Blocked",
+    errorDescription: "You were misusing this feature by going too fast.",
+    blockedAction: true,
+  }), {
+    temporaryBlocked: true,
     authRejected: false,
     rateLimited: false,
   });
@@ -25,10 +38,12 @@ test("listener errors distinguish authentication rejection from rate limiting", 
 
 test("Facebook blocked-login and ws3-fca user-ID failures are recoverable auth rejections", () => {
   assert.deepEqual(classifyListenerError(new Error("Facebook blocked the login")), {
+    temporaryBlocked: false,
     authRejected: true,
     rateLimited: false,
   });
   assert.deepEqual(classifyListenerError("Error retrieving userID. Not logged in."), {
+    temporaryBlocked: false,
     authRejected: true,
     rateLimited: false,
   });
@@ -67,6 +82,7 @@ test("hostile or nonnumeric values fall back to bounded retry delays", () => {
   assert.equal(getLoginRetryDelayMs(hostileNumber), 2_000);
   assert.equal(getLoginRetryDelayMs(2, Symbol("bad")), 4_000);
   assert.deepEqual(classifyListenerError(hostileText), {
+    temporaryBlocked: false,
     authRejected: false,
     rateLimited: false,
   });
