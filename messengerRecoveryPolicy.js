@@ -27,8 +27,9 @@ function classifyListenerError(value) {
   } catch {
     // Third-party errors may have hostile accessors or coercion hooks.
   }
+  const temporaryBlocked = /(?:you'?re|you are) temporarily blocked|temporarily blocked from using (?:this|the) feature|misusing this feature by going too fast|blockedAction\s*[:=]\s*true/i.test(text);
   return {
-    temporaryBlocked: /(?:you'?re|you are) temporarily blocked|temporarily blocked from using (?:this|the) feature|misusing this feature by going too fast|blockedAction\s*[:=]\s*true/i.test(text),
+    ...(temporaryBlocked ? { temporaryBlocked: true } : {}),
     authRejected: /checkpoint|two.factor|2fa|invalid cookie|cookie.*(?:invalid|expired|rejected)|session.*(?:expired|invalid|rejected)|not logged in|login required|authentication failed|account disabled|confirm your identity|facebook blocked the login|error retrieving user.?id/i.test(text),
     rateLimited: /1675004|rate.?limit|too many requests/i.test(text),
   };
