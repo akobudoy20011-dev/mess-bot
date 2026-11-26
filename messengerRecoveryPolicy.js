@@ -17,12 +17,18 @@ function toFiniteNumber(value, fallback) {
 function classifyListenerError(value) {
   let text = "";
   try {
-    text = String(value ?? "");
+    const safeParts = [];
+    for (const key of ["message", "errorSummary", "errorDescription", "error_user_title", "error_user_msg"]) {
+      const field = value && typeof value === "object" ? value[key] : undefined;
+      if (typeof field === "string") safeParts.push(field.slice(0, 500));
+    }
+    try { safeParts.push(JSON.stringify(value).slice(0, 3000)); } catch {}
+    text = [String(value ?? ""), ...safeParts].join(" ");
   } catch {
-    // Error objects supplied by third-party libraries can have hostile or
-    // broken coercion hooks. Classification should fail closed to transient.
+    // Third-party errors may have hostile accessors or coercion hooks.
   }
   return {
+    temporaryBlocked: /(?:you'?re|you are) temporarily blocked|temporarily blocked from using (?:this|the) feature|misusing this feature by going too fast|blockedAction\s*[:=]\s*true/i.test(text),
     authRejected: /checkpoint|two.factor|2fa|invalid cookie|cookie.*(?:invalid|expired|rejected)|session.*(?:expired|invalid|rejected)|not logged in|login required|authentication failed|account disabled|confirm your identity|facebook blocked the login|error retrieving user.?id/i.test(text),
     rateLimited: /1675004|rate.?limit|too many requests/i.test(text),
   };
