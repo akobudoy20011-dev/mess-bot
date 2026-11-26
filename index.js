@@ -8870,6 +8870,7 @@ async function handleMessage(
   api,
   event
 ) {
+  if (shuttingDown) return;
   assertTrafficGovernorApi(api, "MESSAGE ROUTER");
   watchdogHeartbeat();
 
