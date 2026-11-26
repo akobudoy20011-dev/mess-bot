@@ -24,6 +24,8 @@ let onLimit = null;
 let onWarning = null;
 let lastAlert = "none";
 let cycleRefreshPromise = null;
+let flushPromise = null;
+let nowProvider = () => new Date();
 
 function currentCycleKey(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -103,13 +105,20 @@ function trackSocket(socket) {
 }
 
 function refreshMonthlyCycleIfNeeded() {
-  const nextCycle = currentCycleKey();
+  const nextCycle = currentCycleKey(nowProvider());
   if (!cycleKey || nextCycle === cycleKey || cycleRefreshPromise || !db) return;
+  const wasReady = ready;
   ready = false;
   blocked = true;
   cycleRefreshPromise = (async () => {
-    await flushUsage();
-    if (!ready) throw new Error("Previous monthly proxy usage could not be persisted.");
+    if (!wasReady) throw new Error("Proxy usage meter was not ready before monthly rollover.");
+    let persisted = await flushUsage();
+    while (persisted && (pendingUploadBytes || pendingDownloadBytes || inFlightUploadBytes || inFlightDownloadBytes)) {
+      persisted = await flushUsage();
+    }
+    if (!persisted || pendingUploadBytes || pendingDownloadBytes || inFlightUploadBytes || inFlightDownloadBytes) {
+      throw new Error("Previous monthly proxy usage could not be persisted.");
+    }
     const result = await db.query(
       "SELECT uploaded_bytes, downloaded_bytes FROM eclipse_messenger_proxy_usage WHERE cycle_key = $1 LIMIT 1",
       [nextCycle]
@@ -129,10 +138,12 @@ function refreshMonthlyCycleIfNeeded() {
     blocked = true;
     console.error("[PROXY USAGE] Monthly rollover could not be loaded; proxy logins remain blocked:", error?.message || error);
   }).finally(() => { cycleRefreshPromise = null; });
+  return cycleRefreshPromise;
 }
 
 function sampleSockets() {
   refreshMonthlyCycleIfNeeded();
+  if (cycleRefreshPromise) return;
   for (const [socket, previous] of sockets) {
     if (socket.destroyed) {
       sockets.delete(socket);
@@ -152,48 +163,65 @@ function sampleSockets() {
 }
 
 async function flushUsage() {
-  if (!db || !cycleKey || (!pendingUploadBytes && !pendingDownloadBytes)) return;
+  if (flushPromise) return flushPromise;
+  if (!db || !cycleKey) return false;
+  if (!pendingUploadBytes && !pendingDownloadBytes) {
+    return inFlightUploadBytes === 0 && inFlightDownloadBytes === 0;
+  }
   const upload = pendingUploadBytes;
   const download = pendingDownloadBytes;
   pendingUploadBytes = 0;
   pendingDownloadBytes = 0;
   inFlightUploadBytes += upload;
   inFlightDownloadBytes += download;
-  try {
-    await db.query(
-      `INSERT INTO eclipse_messenger_proxy_usage (cycle_key, uploaded_bytes, downloaded_bytes, updated_at)
-       VALUES ($1, $2, $3, NOW())
-       ON CONFLICT (cycle_key) DO UPDATE SET
-         uploaded_bytes = eclipse_messenger_proxy_usage.uploaded_bytes + EXCLUDED.uploaded_bytes,
-         downloaded_bytes = eclipse_messenger_proxy_usage.downloaded_bytes + EXCLUDED.downloaded_bytes,
-         updated_at = NOW()`,
-      [cycleKey, upload, download]
-    );
-    uploadedBytes += upload;
-    downloadedBytes += download;
-    inFlightUploadBytes -= upload;
-    inFlightDownloadBytes -= download;
-  } catch (error) {
-    inFlightUploadBytes -= upload;
-    inFlightDownloadBytes -= download;
-    pendingUploadBytes += upload;
-    pendingDownloadBytes += download;
-    ready = false;
-    blocked = true;
-    console.error("[PROXY USAGE] Could not persist bandwidth usage; fail-closed proxy login protection activated:", error?.message || error);
-    for (const socket of sockets.keys()) {
-      try { socket.destroy(new Error("ECLIPSE proxy usage storage unavailable.")); } catch {}
+
+  const operation = (async () => {
+    try {
+      await db.query(
+        `INSERT INTO eclipse_messenger_proxy_usage (cycle_key, uploaded_bytes, downloaded_bytes, updated_at)
+         VALUES ($1, $2, $3, NOW())
+         ON CONFLICT (cycle_key) DO UPDATE SET
+           uploaded_bytes = eclipse_messenger_proxy_usage.uploaded_bytes + EXCLUDED.uploaded_bytes,
+           downloaded_bytes = eclipse_messenger_proxy_usage.downloaded_bytes + EXCLUDED.downloaded_bytes,
+           updated_at = NOW()`,
+        [cycleKey, upload, download]
+      );
+      uploadedBytes += upload;
+      downloadedBytes += download;
+      inFlightUploadBytes -= upload;
+      inFlightDownloadBytes -= download;
+      enforceLimit();
+      return true;
+    } catch (error) {
+      inFlightUploadBytes -= upload;
+      inFlightDownloadBytes -= download;
+      pendingUploadBytes += upload;
+      pendingDownloadBytes += download;
+      ready = false;
+      blocked = true;
+      console.error("[PROXY USAGE] Could not persist bandwidth usage; fail-closed proxy login protection activated:", error?.message || error);
+      for (const socket of sockets.keys()) {
+        try { socket.destroy(new Error("ECLIPSE proxy usage storage unavailable.")); } catch {}
+      }
+      sockets.clear();
+      return false;
     }
-    sockets.clear();
+  })();
+
+  flushPromise = operation;
+  try {
+    return await operation;
+  } finally {
+    if (flushPromise === operation) flushPromise = null;
   }
-  enforceLimit();
 }
 
 async function initialize(database, options = {}) {
   db = database;
+  nowProvider = typeof options.now === "function" ? options.now : () => new Date();
   onLimit = typeof options.onLimit === "function" ? options.onLimit : null;
   onWarning = typeof options.onWarning === "function" ? options.onWarning : null;
-  cycleKey = currentCycleKey();
+  cycleKey = currentCycleKey(nowProvider());
   await db.query(`
     CREATE TABLE IF NOT EXISTS eclipse_messenger_proxy_usage (
       cycle_key TEXT PRIMARY KEY,
@@ -247,6 +275,7 @@ module.exports = {
   trackSocket,
   getStatus,
   sampleSockets,
+  refreshMonthlyCycleIfNeeded,
   flushUsage,
   isAllowed,
   constants: {
