@@ -78,6 +78,7 @@ test("monthly rollover succeeds when the previous cycle has no pending usage", a
 
 test("monthly rollover persists pending previous-cycle usage before loading the next cycle", async () => {
   const meter = require("../messengerProxyUsage");
+  await meter.flushUsage();
   let now = new Date("2026-11-30T15:59:00.000Z");
   const writes = [];
   const db = {
