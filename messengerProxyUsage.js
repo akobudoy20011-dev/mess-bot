@@ -107,11 +107,9 @@ function trackSocket(socket) {
 function refreshMonthlyCycleIfNeeded() {
   const nextCycle = currentCycleKey(nowProvider());
   if (!cycleKey || nextCycle === cycleKey || cycleRefreshPromise || !db) return;
-  const wasReady = ready;
   ready = false;
   blocked = true;
   cycleRefreshPromise = (async () => {
-    if (!wasReady) throw new Error("Proxy usage meter was not ready before monthly rollover.");
     let persisted = await flushUsage();
     while (persisted && (pendingUploadBytes || pendingDownloadBytes || inFlightUploadBytes || inFlightDownloadBytes)) {
       persisted = await flushUsage();
