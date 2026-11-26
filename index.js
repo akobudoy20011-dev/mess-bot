@@ -15034,7 +15034,12 @@ function handleRecoverableMessengerProcessFailure(kind, reason) {
     dashboardLoginError = "Messenger is temporarily blocked by Facebook. Pause Messenger activity and wait for the restriction to clear before reconnecting.";
     try {
       if (activeMessengerApi && typeof activeMessengerApi.stopListenMqtt === "function") {
-        activeMessengerApi.stopListenMqtt();
+        const stopResult = activeMessengerApi.stopListenMqtt();
+        if (stopResult && typeof stopResult.then === "function") {
+          stopResult.catch((stopError) => {
+            console.warn("[SYSTEM] Messenger listener stop rejected:", stopError?.message || stopError);
+          });
+        }
       }
     } catch (stopError) {
       console.warn("[SYSTEM] Could not stop Messenger listener after temporary block:", stopError?.message || stopError);
