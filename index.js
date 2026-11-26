@@ -15017,12 +15017,39 @@ async function gracefulShutdown(
 }
 
 function handleRecoverableMessengerProcessFailure(kind, reason) {
-  const { authRejected } = classifyListenerError(reason);
-  if (!authRejected) return false;
+  const { authRejected, temporaryBlocked } = classifyListenerError(reason);
+  if (!authRejected && !temporaryBlocked) return false;
 
   const detail = String(reason?.message || reason || "Facebook rejected the Messenger session.")
     .slice(0, 240);
   console.error("[SYSTEM] Recoverable Messenger " + kind + ":", detail);
+
+  if (temporaryBlocked) {
+    // Facebook's temporary feature block is a safety signal: do not immediately
+    // reconnect/retry the Messenger listener, and never let this rejection
+    // trigger a whole-process shutdown. Leave dashboard and independent services
+    // running while Messenger remains paused for manual revalidation.
+    watchdogSetMessengerConnected(false);
+    dashboardLastDisconnectedAt = new Date().toISOString();
+    dashboardLoginError = "Messenger is temporarily blocked by Facebook. Pause Messenger activity and wait for the restriction to clear before reconnecting.";
+    try {
+      if (activeMessengerApi && typeof activeMessengerApi.stopListenMqtt === "function") {
+        activeMessengerApi.stopListenMqtt();
+      }
+    } catch (stopError) {
+      console.warn("[SYSTEM] Could not stop Messenger listener after temporary block:", stopError?.message || stopError);
+    }
+    try {
+      pushDashboardEvent("login-failed", "Facebook temporarily blocked Messenger activity; Messenger has been paused and the dashboard remains online.", {
+        detail,
+        failure_kind: "messenger_temporary_block",
+      });
+    } catch (eventError) {
+      console.warn("[SYSTEM] Could not publish temporary-block event:", eventError?.message || eventError);
+    }
+    console.warn("[SYSTEM] Messenger temporarily blocked; no reconnect retry will be started automatically.");
+    return true;
+  }
 
   // ws3-fca 3.5.2 can reject internal MQTT delivery/thread-info promises
   // after Facebook invalidates the session. Route that failure through the
