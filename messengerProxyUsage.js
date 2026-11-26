@@ -190,8 +190,6 @@ async function flushUsage() {
       downloadedBytes += download;
       inFlightUploadBytes -= upload;
       inFlightDownloadBytes -= download;
-      enforceLimit();
-      return true;
     } catch (error) {
       inFlightUploadBytes -= upload;
       inFlightDownloadBytes -= download;
@@ -206,6 +204,8 @@ async function flushUsage() {
       sockets.clear();
       return false;
     }
+    enforceLimit();
+    return true;
   })();
 
   flushPromise = operation;
