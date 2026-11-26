@@ -5091,7 +5091,8 @@ app.get(
       generated_at: new Date().toISOString(),
     })}\n\n`);
 
-    req.on("close", () => dashboardEventClients.remove(res));
+    // The incoming GET request can complete while its SSE response stays open.
+    // Track the response lifecycle, not the request-body lifecycle.
     res.on("close", () => dashboardEventClients.remove(res));
   }
 );
