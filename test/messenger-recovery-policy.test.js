@@ -12,14 +12,17 @@ test("listener errors distinguish authentication rejection from rate limiting", 
   assert.deepEqual(classifyListenerError("Facebook checkpoint required"), {
     authRejected: true,
     rateLimited: false,
+    temporaryBlocked: false,
   });
   assert.deepEqual(classifyListenerError("MQTT error 1675004: rate limit"), {
     authRejected: false,
     rateLimited: true,
+    temporaryBlocked: false,
   });
   assert.deepEqual(classifyListenerError("temporary socket timeout"), {
     authRejected: false,
     rateLimited: false,
+    temporaryBlocked: false,
   });
 });
 
@@ -27,10 +30,12 @@ test("Facebook blocked-login and ws3-fca user-ID failures are recoverable auth r
   assert.deepEqual(classifyListenerError(new Error("Facebook blocked the login")), {
     authRejected: true,
     rateLimited: false,
+    temporaryBlocked: false,
   });
   assert.deepEqual(classifyListenerError("Error retrieving userID. Not logged in."), {
     authRejected: true,
     rateLimited: false,
+    temporaryBlocked: false,
   });
 });
 
@@ -69,6 +74,7 @@ test("hostile or nonnumeric values fall back to bounded retry delays", () => {
   assert.deepEqual(classifyListenerError(hostileText), {
     authRejected: false,
     rateLimited: false,
+    temporaryBlocked: false,
   });
 });
 
@@ -89,4 +95,27 @@ test("malformed listener recovery options fail safely without throwing", () => {
   assert.equal(getListenerRecoveryDelayMs(null), 30_000);
   assert.equal(getListenerRecoveryDelayMs("invalid"), 30_000);
   assert.equal(getListenerRecoveryDelayMs(hostileOptions), 30_000);
+});
+
+
+test("Facebook temporary-block metadata is classified without treating it as an auth rejection", () => {
+  const error = {
+    code: 3252001,
+    errorSummary: "You're Temporarily Blocked",
+    errorDescription: "You were misusing this feature by going too fast.",
+    blockedAction: true,
+  };
+  assert.deepEqual(classifyListenerError(error), {
+    authRejected: false,
+    rateLimited: false,
+    temporaryBlocked: true,
+  });
+});
+
+test("nested Facebook temporary-block metadata and primitive errors are handled safely", () => {
+  assert.equal(classifyListenerError({
+    response: { data: { error_user_title: "You're Temporarily Blocked", error_code: 3252001 } },
+  }).temporaryBlocked, true);
+  assert.equal(classifyListenerError("temporary socket timeout").temporaryBlocked, false);
+  assert.equal(classifyListenerError(new Error("Facebook checkpoint required")).authRejected, true);
 });
