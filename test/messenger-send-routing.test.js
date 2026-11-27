@@ -4,15 +4,15 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { invokeMessengerSend, resolveMessengerIsGroup } = require("../messengerSendRouting");
 
-test("private send uses 3.5.2 MQTT signature and bridges Promise result to callback", async () => {
+test("private send uses the standard 3.5.2 sender with single-user mode", async () => {
   const calls = [];
   const result = { threadID: "1234567890123456", messageID: "pm-message-1" };
   const api = {
-    sendMessage: () => { throw new Error("standard send path must not be used for explicit PM"); },
-    sendMessageMqtt: (...args) => {
+    sendMessage: (...args) => {
       calls.push(args);
       return Promise.resolve(result);
     },
+    sendMessageMqtt: () => { throw new Error("private send must not use MQTT publisher"); },
   };
   let callbackCount = 0;
   const returned = invokeMessengerSend(api, {
@@ -27,7 +27,7 @@ test("private send uses 3.5.2 MQTT signature and bridges Promise result to callb
   });
 
   assert.deepEqual(await returned, result);
-  assert.deepEqual(calls, [["hello", "1234567890123456", "reply-1"]]);
+  assert.deepEqual(calls, [["hello", "1234567890123456", "reply-1", true]]);
   assert.equal(callbackCount, 1);
 });
 
@@ -53,7 +53,7 @@ test("group send stays on standard 3.5.2 sendMessage path", async () => {
   assert.deepEqual(callbackResult, { error: null, info: result });
 });
 
-test("explicit private send falls back to standard sender with isSingleUser=true", async () => {
+test("explicit private send uses standard sender with isSingleUser=true", async () => {
   const calls = [];
   const api = {
     sendMessage: (...args) => {
