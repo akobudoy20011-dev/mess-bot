@@ -42,7 +42,7 @@ function invokeMessengerSend(api, job, callback) {
     // private-thread fallback only when callers supplied no classification.
     const threadKey = String(job.threadID == null ? "" : job.threadID);
     const legacyPrivateFallback =
-      job.isGroup == null && /^\\d{6,15}$/.test(threadKey);
+      job.isGroup == null && /^\d{6,15}$/.test(threadKey);
     const isSingleUser = job.isGroup === false || legacyPrivateFallback;
     result = api.sendMessage(
       job.message,
