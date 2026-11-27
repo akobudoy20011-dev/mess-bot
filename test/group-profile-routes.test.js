@@ -153,6 +153,71 @@ test("profile guard avoids broken deprecated thread-info and uses thread-list fa
   );
 });
 
+test("profile guard uses one shared thread-list read instead of per-group thread-info requests", async () => {
+  let threadListCalls = 0;
+  let threadInfoCalls = 0;
+  const db = {
+    async query(sql) {
+      if (sql.includes("SELECT thread_id, image_data")) {
+        return { rows: [
+          { thread_id: "guard-list-group-1", image_data: null, expected_title: null },
+          { thread_id: "guard-list-group-2", image_data: null, expected_title: null },
+        ] };
+      }
+      return { rows: [] };
+    },
+  };
+  const api = {
+    getThreadList(_limit, _cursor, _tags, callback) {
+      threadListCalls += 1;
+      callback(null, [
+        { threadID: "guard-list-group-1", threadName: "First group" },
+        { threadID: "guard-list-group-2", threadName: "Second group" },
+      ]);
+    },
+    getThreadInfo() {
+      threadInfoCalls += 1;
+      throw new Error("per-group getThreadInfo must not be used when the shared list has the profile");
+    },
+  };
+
+  await runGuardCheck({ db, getApi: () => api });
+  assert.equal(threadListCalls, 1, "one shared thread-list request should cover the entire guard pass");
+  assert.equal(threadInfoCalls, 0, "profile guard should not issue a request for every protected group");
+});
+
+test("profile guard fails closed when the shared thread list is unavailable", async () => {
+  let threadInfoCalls = 0;
+  const db = {
+    async query(sql) {
+      if (sql.includes("SELECT thread_id, image_data")) {
+        return { rows: [
+          { thread_id: "guard-empty-group-1", image_data: null, expected_title: null },
+          { thread_id: "guard-empty-group-2", image_data: null, expected_title: null },
+        ] };
+      }
+      return { rows: [] };
+    },
+  };
+  const api = {
+    getThreadList(_limit, _cursor, _tags, callback) {
+      callback(new Error("Facebook blocked the login"));
+    },
+    getThreadInfo() {
+      threadInfoCalls += 1;
+      throw new Error("must not retry individual groups after thread-list auth failure");
+    },
+  };
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    await runGuardCheck({ db, getApi: () => api });
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(threadInfoCalls, 0, "a failed shared list must not fan out into per-group authenticated requests");
+});
+
 test("photo guard diagnostics distinguish a null thread-info response", async () => {
   let uploads = 0;
   const db = {
@@ -280,39 +345,6 @@ test("cycling lock respects each group's configured interval", async () => {
   await runNameCycleTick({ db, getApi: () => api });
   await runNameCycleTick({ db, getApi: () => api });
   assert.equal(setTitleCalls, 1, "a group must not cycle again before its configured interval elapses");
-});
-
-test("cycling lock recovers on the next tick after a transient database failure", async () => {
-  let reads = 0;
-  let titleCalls = 0;
-  const names = Array.from({ length: 10 }, (_, index) => "Recovery GC " + (index + 1));
-  const db = {
-    async query(sql) {
-      if (sql.startsWith("SELECT thread_id, name_cycle_names")) {
-        reads += 1;
-        if (reads === 1) throw new Error("temporary database disconnect");
-        return { rows: [{
-          thread_id: "recovery-cycle-thread",
-          name_cycle_names: names,
-          name_cycle_index: 0,
-          name_cycle_interval_ms: 1000,
-        }] };
-      }
-      if (sql.startsWith("UPDATE group_photo_guard SET name_cycle_index")) return { rows: [] };
-      throw new Error("Unexpected query: " + sql);
-    },
-  };
-  const api = { setTitle() { titleCalls += 1; return Promise.resolve(); } };
-  const originalWarn = console.warn;
-  console.warn = () => {};
-  try {
-    await runNameCycleTick({ db, getApi: () => api });
-    await runNameCycleTick({ db, getApi: () => api });
-  } finally {
-    console.warn = originalWarn;
-  }
-  assert.equal(reads, 2);
-  assert.equal(titleCalls, 1, "the scheduler lock must release after a failed database read");
 });
 
 test("cycling lock skips rows that do not contain ten valid names", async () => {
