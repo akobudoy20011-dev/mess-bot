@@ -7,13 +7,36 @@
 const DEFAULT_FALLBACK_NAME = "target";
 const MAX_NAME_LENGTH = 80;
 
+function normalizeLineKey(line) {
+  return String(line || "")
+    .normalize("NFKC")
+    .replace(/\\s+/g, " ")
+    .trim()
+    .toLocaleLowerCase("en");
+}
+
+function uniqueLines(values, limit = Infinity) {
+  const lines = [];
+  const seen = new Set();
+  for (const value of values) {
+    const line = String(value || "").replace(/\\s+/g, " ").trim();
+    const key = normalizeLineKey(line);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    lines.push(line);
+    if (lines.length >= limit) break;
+  }
+  return lines;
+}
+
 function buildLinePool(existing, openings, endings) {
-  const lines = existing.slice();
-  const seen = new Set(lines);
+  const lines = uniqueLines(existing);
+  const seen = new Set(lines.map(normalizeLineKey));
   for (const opening of openings) {
     for (const ending of endings) {
       const line = opening + " " + ending;
-      if (!seen.has(line)) { seen.add(line); lines.push(line); }
+      const key = normalizeLineKey(line);
+      if (key && !seen.has(key)) { seen.add(key); lines.push(line); }
       if (lines.length === 100) return Object.freeze(lines);
     }
   }
@@ -237,7 +260,7 @@ function setJaidenAutoTargetConfiguration(configuration = {}) {
   for (const name of Object.keys(LINE_POOLS)) {
     const candidate = configuration.lines && configuration.lines[name];
     const lines = Array.isArray(candidate)
-      ? candidate.map((line) => String(line || "").trim()).filter(Boolean)
+      ? uniqueLines(candidate)
       : LINE_POOLS[name].slice();
     nextPools[name] = Object.freeze(lines.length ? lines : LINE_POOLS[name].slice());
     nextEnabled[name] = typeof configuration.enabledCategories?.[name] === "boolean"
