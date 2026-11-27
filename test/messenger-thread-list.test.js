@@ -81,3 +81,34 @@ test("manual cache clear forces the next lookup to fetch fresh Messenger groups"
   assert.equal(second[0].threadName, "New GC");
   assert.equal(calls, 2);
 });
+
+
+test("thread-list parser errors fail closed without crashing the listener caller", async () => {
+  const parserError = new TypeError("Cannot read properties of undefined (reading 'split')");
+  parserError.code = "ERR_INVALID_RESPONSE";
+  const api = {
+    getThreadList(_limit, _timestamp, _tags, callback) {
+      callback(parserError);
+    }
+  };
+
+  assert.deepEqual(await getThreadList(api), []);
+});
+
+
+test("thread-list diagnostics tolerate Messenger errors with throwing accessors", async () => {
+  const hostileError = {};
+  for (const key of ["name", "code", "message"]) {
+    Object.defineProperty(hostileError, key, {
+      enumerable: true,
+      get() { throw new Error("hostile " + key + " getter"); },
+    });
+  }
+  const api = {
+    getThreadList(_limit, _timestamp, _tags, callback) {
+      callback(hostileError);
+    },
+  };
+
+  assert.deepEqual(await getThreadList(api), []);
+});

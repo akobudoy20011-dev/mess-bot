@@ -37,31 +37,26 @@ function isRateLimit(error) {
 
 const loggedOpaqueErrors = new WeakSet();
 
+function readSafeErrorField(error, key, maxLength = 300) {
+  try {
+    const value = error?.[key];
+    if (typeof value === "string" || typeof value === "number") {
+      return String(value).slice(0, maxLength);
+    }
+  } catch {
+    // Third-party error objects may expose throwing property accessors.
+  }
+  return "";
+}
+
 function logOpaqueErrorShape(error) {
   if (!error || typeof error !== "object" || loggedOpaqueErrors.has(error)) return;
-
-  const message = String(error?.message || "");
-  if (!/\[object Object\]/i.test(message)) return;
-
   loggedOpaqueErrors.add(error);
-
-  try {
-    const names = Object.getOwnPropertyNames(error);
-    console.warn("[THREAD-LIST-GATE] Opaque error props:", names);
-    console.warn(
-      "[THREAD-LIST-GATE] Opaque error stack:",
-      String(error.stack || "").split("\n").slice(0, 4).join(" | ")
-    );
-    console.warn(
-      "[THREAD-LIST-GATE] Opaque error JSON:",
-      JSON.stringify(error, names).slice(0, 400)
-    );
-  } catch (e) {
-    console.warn(
-      "[THREAD-LIST-GATE] Could not inspect error:",
-      String(e?.message || e).slice(0, 120)
-    );
-  }
+  // Never log error properties, messages, serialized payloads, or raw stacks:
+  // third-party Messenger errors may contain account and session data.
+  const name = (readSafeErrorField(error, "name", 80) || "Error")
+    .replace(/[^A-Za-z0-9_]/g, "").slice(0, 40) || "Error";
+  console.warn("[THREAD-LIST-GATE] opaque Messenger error type:", name);
 }
 
 function getThreadList(api, options = {}) {
@@ -102,13 +97,25 @@ function getThreadList(api, options = {}) {
 
       if (error) {
         logOpaqueErrorShape(error);
+        // Log only a fixed diagnostic category and sanitized error class.
+        // Raw messages/stacks can contain Messenger identifiers or response data.
+        const errorName = (readSafeErrorField(error, "name", 80) || "Error")
+          .replace(/[^A-Za-z0-9_]/g, "").slice(0, 40) || "Error";
+        const errorCode = readSafeErrorField(error, "code", 80)
+          .replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 40);
+        const errorMessage = readSafeErrorField(error, "message", 300);
+        const splitFailure = errorName === "TypeError" &&
+          /Cannot read properties of undefined.*split/i.test(errorMessage);
+        console.warn("[THREAD-LIST-GATE] failure detail:", JSON.stringify({
+          name: errorName, code: errorCode || undefined,
+          category: splitFailure ? "undefined_split_parser_failure" : "thread_list_request_failure"
+        }));
         const rateLimited = isRateLimit(error);
         state.blockedUntil = Date.now() + (rateLimited ? RATE_LIMIT_COOLDOWN_MS : DEFAULT_COOLDOWN_MS);
         if (Date.now() - state.lastErrorLogAt > 30_000) {
           state.lastErrorLogAt = Date.now();
           console.warn("[THREAD-LIST-GATE] getThreadList failed; cooling down for " +
-            Math.round((rateLimited ? RATE_LIMIT_COOLDOWN_MS : DEFAULT_COOLDOWN_MS) / 1000) +
-            "s. " + String(error?.message || error).replace(/[\r\n]+/g, " ").slice(0, 160));
+            Math.round((rateLimited ? RATE_LIMIT_COOLDOWN_MS : DEFAULT_COOLDOWN_MS) / 1000) + "s.");
         }
         resolve(state.value || []);
         return;

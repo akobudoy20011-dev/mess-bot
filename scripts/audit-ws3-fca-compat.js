@@ -30,6 +30,7 @@ const checks = [
   ["Auto Welcome user lookup accepts Promise results", /api\.getUserInfo\(id,[\s\S]*result\.then\(/.test(read("autoWelcome.js"))],
   ["Games user lookup accepts Promise results", /api\.getUserInfo\(userID, finish\)[\s\S]*result\.then\(/.test(read("games.js"))],
   ["Reply trigger user lookup accepts Promise results", /api\.getUserInfo\(String\(id\),finish\)[\s\S]*result\.then\(/.test(read("triggers.js"))],
+  ["postinstall guards the ws3-fca retry content-type header and multipart fallback", /ECLIPSE_WS3_FCA_RETRY_CONTENT_TYPE_GUARD_V1/.test(read("scripts/ws3-fca-retry-content-type.js")) && /retryContentType\.patchClientsSource/.test(read("scripts/patch-ws3-fca.js"))],
   ["thread-list adapter accepts Promise results", /api\.getThreadList\(1000, null, \[\], finish\)[\s\S]*result\.then\(/.test(read("messengerThreadList.js"))],
   ["moderation thread-info/list lookups accept Promise results", /api\.getThreadInfo\(threadID,[\s\S]*result\.then\(/.test(read("moderation.js")) && /api\.getThreadList\(1000, null, \[\], finish\)[\s\S]*result\.then\(/.test(read("moderation.js"))],
   ["group-admin verification lookup accepts callback and Promise APIs", /function invokeCallbackOrPromise\([\s\S]*result\.then\(value => finish\(null, value\)/.test(read("messengerApiCompat.js")) && /changeGroupAdminStatus\(api, "demote"/.test(read("antiSpam.js"))],

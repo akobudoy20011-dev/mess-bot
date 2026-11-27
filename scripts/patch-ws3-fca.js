@@ -26,6 +26,23 @@ if (!entry.startsWith(packageRoot + path.sep) || !fs.existsSync(entry + ".js") &
   throw new Error("[postinstall] ws3-fca 3.5.2 main entry could not be resolved.");
 }
 
+// Repair the retry path in ws3-fca@3.5.2. Its upstream code assumes a
+// lower-case content-type header, but Axios may expose the original-cased
+// header (or omit it on an error response). Patch only the exact verified seam.
+const retryClientsPath = path.join(packageRoot, "src", "utils", "clients.js");
+if (!fs.existsSync(retryClientsPath)) {
+  throw new Error("[postinstall] ws3-fca clients.js was not found; refusing an unverified retry patch.");
+}
+const retryContentType = require("./ws3-fca-retry-content-type");
+const retryClientsSource = fs.readFileSync(retryClientsPath, "utf8");
+const patchedRetryClientsSource = retryContentType.patchClientsSource(retryClientsSource);
+if (patchedRetryClientsSource !== retryClientsSource) {
+  fs.writeFileSync(retryClientsPath, patchedRetryClientsSource, "utf8");
+  console.log("[postinstall] Patched ws3-fca retry content-type detection.");
+} else {
+  console.log("[postinstall] ws3-fca retry content-type detection already patched.");
+}
+
 const client = require(packageRoot);
 if (!client || typeof client.login !== "function") {
   throw new Error("[postinstall] ws3-fca 3.5.2 does not expose the expected login() API.");
