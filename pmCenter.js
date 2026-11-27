@@ -40,8 +40,8 @@ function safePmSendDiagnostic(error) {
   const sanitize = value => {
     if (!["string", "number", "boolean"].includes(typeof value)) return "";
     return String(value).trim()
-      .replace(/(["']?(?:password|passwd|cookie|appstate|access[_-]?token|refresh[_-]?token|authorization|fb_dtsg|jazoest)["']?\s*[:=]\s*)[^,;\s}]+/gi, "$1[redacted]")
       .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+      .replace(/(["']?(?:password|passwd|cookie|appstate|access[_-]?token|refresh[_-]?token|authorization|fb_dtsg|jazoest)["']?\s*[:=]\s*)[^,;\s}]+/gi, "$1[redacted]")
       .replace(/https?:\/\/[^/\s:@]+:[^/\s@]+@/gi, "http://[redacted]@")
       .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted email]")
       .slice(0, 400);
