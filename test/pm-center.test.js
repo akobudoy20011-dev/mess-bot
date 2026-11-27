@@ -122,7 +122,7 @@ test("PM send diagnostics expose upstream status without leaking credentials or 
 
   assert.equal(res.statusCode, 502);
   assert.equal(res.payload.diagnostic.upstream_code, "WS3_HTTP_STATUS");
-  assert.match(res.payload.diagnostic.detail, /Bearer \[redacted\]/);
+  assert.match(res.payload.diagnostic.detail, /authorization=\[redacted\]/);
   assert.doesNotMatch(JSON.stringify(res.payload), /top-secret-token|session-secret|nested-session-secret/);
 });
 
