@@ -8,9 +8,9 @@ const path = require("node:path");
 const index = fs.readFileSync(path.join(__dirname, "..", "index.js"), "utf8");
 
 test("listener staleness recovery remains opt-in to avoid restarting quiet healthy groups", () => {
-  assert.match(index, /const WATCHDOG_LISTENER_STALE_ENABLED =\s*\/\^\(1\|true\|yes\|on\)\$\/i\.test\(/);
-  assert.match(index, /process\.env\.ECLIPSE_WATCHDOG_LISTENER_STALE_ENABLED/);
-  assert.match(index, /watchdogMessengerConnected\s*\?\s*now\s*-\s*watchdogLastListenerActivityAt\s*:\s*0/);
+  assert.match(index, /const WATCHDOG_LISTENER_STALE_ENABLED =\\s*\\/\\^\\(1\\|true\\|yes\\|on\\)\\$\\/i\\.test\\(/);
+  assert.match(index, /process\\.env\\.ECLIPSE_WATCHDOG_LISTENER_STALE_ENABLED/);
+  assert.match(index, /watchdogMessengerConnected\\s*\\?\\s*now\\s*-\\s*watchdogLastListenerActivityAt\\s*:\\s*0/);
 });
 
 test("array-wrapped ws3-fca listener errors are normalized before classification", () => {
@@ -19,18 +19,19 @@ test("array-wrapped ws3-fca listener errors are normalized before classification
   assert.ok(index.includes("Array.isArray(value)"));
   assert.ok(index.includes("visit(item, depth + 1)"));
   assert.ok(index.includes("normalizedListenerError = getFacebookLoginErrorMessage(listenError)"));
-  assert.ok(index.includes("classifyListenerError(listenerErrorText)"));
+  assert.ok(index.includes("classifyListenerError(listenError)"));
   assert.deepEqual(policy.classifyListenerError("MQTT error 1675004"), {
     authRejected: false,
     rateLimited: true,
+    temporaryBlocked: false,
   });
 });
 
 test("known Messenger process-level auth failures use listener recovery", () => {
   assert.match(index, /function handleRecoverableMessengerProcessFailure/);
-  assert.match(index, /const \{ authRejected \} = classifyListenerError\(reason\)/);
-  assert.match(index, /activeMqttListenerCallback\(reason, null\)/);
-  assert.match(index, /process\.on\("unhandledRejection"/);
+  assert.match(index, /const \\{ authRejected, temporaryBlocked \\} = classifyListenerError\\(reason\\)/);
+  assert.match(index, /activeMqttListenerCallback\\(reason, null\\)/);
+  assert.match(index, /process\\.on\\("unhandledRejection"/);
 });
 
 test("transient listener errors use escalating rate-limit backoff", () => {
@@ -42,7 +43,7 @@ test("transient listener errors use escalating rate-limit backoff", () => {
   assert.equal(policy.getListenerRecoveryDelayMs({ rateLimited: true, failureCount: 50 }), 900_000);
   assert.equal(policy.getListenerRecoveryDelayMs({ rateLimited: false, failureCount: 50 }), 30_000);
   assert.match(index, /retrying the saved session in 30 seconds/i);
-  assert.match(index, /rateLimitFailureCount\+\+/);
+  assert.match(index, /rateLimitFailureCount\\+\\+/);
   assert.match(index, /rateLimitFailureCount = 0/);
 });
 test("listener auth rejection permits one delayed saved-session revalidation, then fails closed", () => {
@@ -52,24 +53,24 @@ test("listener auth rejection permits one delayed saved-session revalidation, th
   assert.ok(start >= 0 && end > start, "auth rejection handler should exist");
   assert.match(rejectionBlock, /authRejectionRetryUsed/);
   assert.match(rejectionBlock, /const retryDelayMs = 30_000/);
-  assert.match(rejectionBlock, /attemptLogin\(\)/);
+  assert.match(rejectionBlock, /attemptLogin\\(\\)/);
   assert.match(rejectionBlock, /activeListenerGeneration <= 0/);
-  assert.match(index, /Saved-session revalidation was rejected\. Automatic retries are paused/);
+  assert.match(index, /Saved-session revalidation was rejected\\. Automatic retries are paused/);
   assert.match(index, /authRejectionRetryUsed = false/);
 });
 
 test("stale listener generations cannot process events or attach duplicate listeners", () => {
   assert.match(index, /thisGeneration !== activeListenerGeneration/);
-  assert.match(index, /listenerStartedApis\.has\(rawApiForListener\)/);
-  assert.equal((index.match(/\bapi\.listenMqtt\s*\(/g) || []).length, 1);
+  assert.match(index, /listenerStartedApis\\.has\\(rawApiForListener\\)/);
+  assert.equal((index.match(/\\bapi\\.listenMqtt\\s*\\(/g) || []).length, 1);
 });
 
 test("login callback and invocation failures share the same bounded backoff policy", () => {
   assert.equal(
-    (index.match(/getLoginRetryDelayMs\(loginAttempt, MAX_LOGIN_BACKOFF_MS\)/g) || []).length,
+    (index.match(/getLoginRetryDelayMs\\(loginAttempt, MAX_LOGIN_BACKOFF_MS\\)/g) || []).length,
     2
   );
-  assert.doesNotMatch(index, /Math\.min\(\s*2 \*\* loginAttempt \* 1000/);
+  assert.doesNotMatch(index, /Math\\.min\\(\\s*2 \\*\\* loginAttempt \\* 1000/);
 });
 
 test("login rate-limit failures use the longer escalating cooldown in both failure paths", () => {
