@@ -34,6 +34,19 @@ assert.match(source, /MQTT_RECONNECT_BASE_DELAY_MS = 10_000/);
 assert.match(source, /MQTT_RECONNECT_MAX_DELAY_MS = 60_000/);
 assert.match(source, /activeMqttStopHandle/);
 assert.match(source, /Automatic MQTT reattach is paused/);
+// A disconnected Messenger tick must return before the common healthy reset;
+// otherwise the watchdog logs Failure 1/3 forever and never reaches its limit.
+const messengerFailureBlock = source.match(/if \(!messengerConnectionHealthy\) \{([\s\S]*?)\n  \}\n\n  \/\/ Facebook/);
+assert.ok(messengerFailureBlock, "Messenger outage branch must exist");
+assert.match(messengerFailureBlock[1], /watchdogConsecutiveFailures\+\+/);
+assert.match(messengerFailureBlock[1], /keeping the dashboard online/);
+assert.doesNotMatch(messengerFailureBlock[1], /process\.exit\s*\(/);
+assert.match(source, /if \(!eventLoopHealthy\) \{[\s\S]*?watchdogEventLoopFailures\+\+[\s\S]*?process\.exit\(1\)/);
+assert.match(source, /watchdogEventLoopFailures = 0/);
 assert.doesNotMatch(source, /api\.logout\s*\(/);
+
+assert.match(source, /watchdogMessengerConnected\s*\|\|\s*\([\s\S]*?WATCHDOG_MESSENGER_TIMEOUT_MS/);
+assert.doesNotMatch(source, /!watchdogMessengerEverConnected\s*\|\|/);
+assert.match(source, /watchdogMessengerConnected \? "Healthy" : "Reconnecting"/);
 
 console.log("Messenger session stability upgrade invariants passed.");
