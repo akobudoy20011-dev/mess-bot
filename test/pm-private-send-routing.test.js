@@ -22,13 +22,15 @@ test("unknown thread IDs retain the caller's unresolved state", () => {
   assert.equal(resolveMessengerIsGroup("1234567890123456", null, new Map()), null);
 });
 
-test("PM routing uses the 3.5.2 MQTT sender and its reply-ID argument position", async () => {
+test("PM routing uses Promise-based sendMessage with isSingleUser=true", async () => {
   let received;
   const api = {
-    sendMessage() { throw new Error("standard sender must not handle explicit PM"); },
-    sendMessageMqtt(...args) {
+    sendMessage(...args) {
       received = args;
       return Promise.resolve({ messageID: "pm-1" });
+    },
+    sendMessageMqtt() {
+      throw new Error("PM must not depend on the MQTT publisher");
     },
   };
   let callbackInfo;
@@ -39,19 +41,18 @@ test("PM routing uses the 3.5.2 MQTT sender and its reply-ID argument position",
     isGroup: false,
   }, (error, info) => { callbackInfo = { error, info }; });
 
-  assert.deepEqual(received, ["hello", "123456789012345678", undefined]);
+  assert.deepEqual(received, ["hello", "123456789012345678", undefined, true]);
   assert.equal(callbackInfo.error, null);
   assert.equal(callbackInfo.info.messageID, "pm-1");
 });
 
-test("reply sends retain the reply ID in the 3.5.2 MQTT signature", async () => {
+test("PM replies retain the reply ID and single-user flag", async () => {
   let received;
   const api = {
-    sendMessageMqtt(...args) {
+    sendMessage(...args) {
       received = args;
       return Promise.resolve({ messageID: "reply-1" });
     },
-    sendMessage() { throw new Error("standard sender must not handle explicit PM"); },
   };
 
   await invokeMessengerSend(api, {
@@ -61,7 +62,7 @@ test("reply sends retain the reply ID in the 3.5.2 MQTT signature", async () => 
     isGroup: false,
   }, () => {});
 
-  assert.deepEqual(received, ["reply", "123456789012345678", "mid.123"]);
+  assert.deepEqual(received, ["reply", "123456789012345678", "mid.123", true]);
 });
 
 test("unknown short numeric thread IDs retain legacy private routing", async () => {
