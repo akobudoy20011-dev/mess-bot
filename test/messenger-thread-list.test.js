@@ -94,3 +94,21 @@ test("thread-list parser errors fail closed without crashing the listener caller
 
   assert.deepEqual(await getThreadList(api), []);
 });
+
+
+test("thread-list diagnostics tolerate Messenger errors with throwing accessors", async () => {
+  const hostileError = {};
+  for (const key of ["name", "code", "message"]) {
+    Object.defineProperty(hostileError, key, {
+      enumerable: true,
+      get() { throw new Error("hostile " + key + " getter"); },
+    });
+  }
+  const api = {
+    getThreadList(_limit, _timestamp, _tags, callback) {
+      callback(hostileError);
+    },
+  };
+
+  assert.deepEqual(await getThreadList(api), []);
+});
