@@ -24,13 +24,23 @@ function readSection(name, fallback = {}) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : fallback;
 }
 
+function writeJsonAtomically(targetPath, content) {
+  const temporary = targetPath + "." + process.pid + "." + require("crypto").randomUUID() + ".tmp";
+  try {
+    fs.writeFileSync(temporary, content, { encoding: "utf8", flag: "wx" });
+    fs.renameSync(temporary, targetPath);
+  } finally {
+    try { fs.unlinkSync(temporary); } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+    }
+  }
+}
+
 function writeSection(name, value) {
   fs.mkdirSync(STATE_DIR, { recursive: true });
   const all = readAll();
   all[name] = value && typeof value === "object" ? value : {};
-  const temporary = STATE_FILE + ".tmp";
-  fs.writeFileSync(temporary, JSON.stringify(all, null, 2), "utf8");
-  fs.renameSync(temporary, STATE_FILE);
+  writeJsonAtomically(STATE_FILE, JSON.stringify(all, null, 2));
 }
 
-module.exports = { readSection, writeSection, STATE_FILE };
+module.exports = { readSection, writeSection, writeJsonAtomically, STATE_FILE };
