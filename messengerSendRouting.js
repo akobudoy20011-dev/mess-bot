@@ -14,13 +14,12 @@ function resolveMessengerIsGroup(threadID, requestedIsGroup, knownGroupIds) {
 }
 
 /**
- * ws3-fca 3.5.2 exposes Promise-based sendMessage and sendMessageMqtt.
+ * ws3-fca 3.5.2's sendMessage supports both group and single-user delivery:
+ * sendMessage(message, threadID, replyToMessage, isSingleUser).
  *
- * sendMessage(msg, threadID, replyToMessage, isSingleUser)
- * sendMessageMqtt(msg, threadID, replyToMessage, callback?)
- *
- * The Traffic Governor still uses an error-first callback contract. Bridge the
- * Promise result exactly once so its queue records the real rejection/result.
+ * Do not route private messages through sendMessageMqtt. That path depends on
+ * an initialized MQTT publisher and can throw when its publish client is absent.
+ * The standard sender is Promise-based and works for both delivery types.
  */
 function invokeMessengerSend(api, job, callback) {
   if (!api || typeof api.sendMessage !== "function") {
@@ -39,28 +38,18 @@ function invokeMessengerSend(api, job, callback) {
 
   let result;
   try {
-    if (job.isGroup === false && typeof api.sendMessageMqtt === "function") {
-      // In 3.5.2 the third parameter is replyToMessage, not callback.
-      result = api.sendMessageMqtt(
-        job.message,
-        job.threadID,
-        job.replyToMessageID || undefined
-      );
-    } else {
-      // Keep group sends on the standard sendMessage path. Preserve the
-      // legacy <=15-digit private-thread fallback only when callers supplied
-      // no explicit classification; known groups and explicit intent win.
-      const threadKey = String(job.threadID == null ? "" : job.threadID);
-      const legacyPrivateFallback =
-        job.isGroup == null && /^\d{6,15}$/.test(threadKey);
-      const isSingleUser = job.isGroup === false || legacyPrivateFallback;
-      result = api.sendMessage(
-        job.message,
-        job.threadID,
-        job.replyToMessageID || undefined,
-        isSingleUser
-      );
-    }
+    // Keep group sends on the standard path. Preserve the legacy <=15-digit
+    // private-thread fallback only when callers supplied no classification.
+    const threadKey = String(job.threadID == null ? "" : job.threadID);
+    const legacyPrivateFallback =
+      job.isGroup == null && /^\d{6,15}$/.test(threadKey);
+    const isSingleUser = job.isGroup === false || legacyPrivateFallback;
+    result = api.sendMessage(
+      job.message,
+      job.threadID,
+      job.replyToMessageID || undefined,
+      isSingleUser
+    );
   } catch (error) {
     finish(error);
     return undefined;

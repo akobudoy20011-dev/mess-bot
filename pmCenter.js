@@ -22,6 +22,61 @@ function diagnosticError(diagnostic) {
   return diagnostic.reason + " Diagnostic: " + diagnostic.code + " at " + diagnostic.stage + "." + detail;
 }
 
+function safePmSendDiagnostic(error) {
+  const read = (target, key) => {
+    let current = target;
+    for (let depth = 0; current && depth < 4; depth++) {
+      let descriptor;
+      try { descriptor = Object.getOwnPropertyDescriptor(current, key); } catch { return undefined; }
+      if (descriptor) {
+        return Object.prototype.hasOwnProperty.call(descriptor, "value")
+          ? descriptor.value
+          : undefined;
+      }
+      try { current = Object.getPrototypeOf(current); } catch { return undefined; }
+    }
+    return undefined;
+  };
+  const sanitize = value => {
+    if (!["string", "number", "boolean"].includes(typeof value)) return "";
+    return String(value).trim()
+      .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+      .replace(/(["']?(?:password|passwd|cookie|appstate|access[_-]?token|refresh[_-]?token|authorization|fb_dtsg|jazoest)["']?\s*[:=]\s*)[^,;\s}]+/gi, "$1[redacted]")
+      .replace(/https?:\/\/[^/\s:@]+:[^/\s@]+@/gi, "http://[redacted]@")
+      .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[redacted email]")
+      .slice(0, 400);
+  };
+  const keys = [
+    "message", "name", "code", "errorCode", "errorSubcode", "error_subcode",
+    "status", "statusCode", "errorDescription", "error_description",
+    "errorSummary", "error_user_title", "error_user_msg", "responseSummary",
+  ];
+  const fields = {};
+  for (const key of keys) {
+    const value = sanitize(read(error, key));
+    if (value) fields[key] = value;
+  }
+  for (const parent of ["error", "cause", "response", "data"]) {
+    const nested = read(error, parent);
+    if (!nested || typeof nested !== "object" || Array.isArray(nested)) continue;
+    for (const key of keys) {
+      const value = sanitize(read(nested, key));
+      if (value) fields["nested_" + parent + "_" + key] = value;
+    }
+    const nestedData = read(nested, "data");
+    if (nestedData && typeof nestedData === "object" && !Array.isArray(nestedData)) {
+      for (const key of keys) {
+        const value = sanitize(read(nestedData, key));
+        if (value) fields["nested_" + parent + "_data_" + key] = value;
+      }
+    }
+  }
+  const code = fields.code || fields.errorCode || fields.nested_response_code || fields.name || "MESSENGER_SEND_FAILED";
+  const detail = fields.message || fields.errorDescription || fields.error_description ||
+    fields.errorSummary || fields.responseSummary || JSON.stringify(fields) || "Structured Messenger error";
+  return { code: String(code).slice(0, 80), detail: String(detail).slice(0, 400) };
+}
+
 function createPmCenter({ getApi, isKnownGroup, resolveMembers, send, now = Date.now } = {}) {
   if (typeof getApi !== "function" || typeof isKnownGroup !== "function" ||
       typeof resolveMembers !== "function" || typeof send !== "function") {
@@ -88,7 +143,9 @@ function createPmCenter({ getApi, isKnownGroup, resolveMembers, send, now = Date
           },
         });
       } catch (error) {
-        const diagnostic = makeDiagnostic(stage, "MEMBER_LOOKUP_FAILED", "PM Mode could not retrieve this group's participants. Check Messenger connectivity, group access, and the underlying API response.", error?.message || error);
+        const upstream = safePmSendDiagnostic(error);
+        const diagnostic = makeDiagnostic(stage, "MEMBER_LOOKUP_FAILED", "PM Mode could not retrieve this group's participants. Check Messenger connectivity, group access, and the underlying API response.", upstream.detail);
+        diagnostic.upstream_code = upstream.code;
         console.warn("[PM-CENTER] Member lookup failed:", JSON.stringify({ threadId, diagnostic }));
         return res.status(502).json({ ok: false, error: diagnostic.reason, diagnostic });
       }
@@ -158,7 +215,9 @@ function createPmCenter({ getApi, isKnownGroup, resolveMembers, send, now = Date
           throw error;
         }
       } catch (error) {
-        const diagnostic = makeDiagnostic(stage, "PM_OPERATION_FAILED", "PM sending failed at the " + stage + " stage. Check the diagnostic detail and bot service logs.", error?.message || error);
+        const upstream = safePmSendDiagnostic(error);
+        const diagnostic = makeDiagnostic(stage, "PM_OPERATION_FAILED", "PM sending failed at the " + stage + " stage. Check the diagnostic detail and bot service logs.", upstream.detail);
+        diagnostic.upstream_code = upstream.code;
         console.warn("[PM-CENTER] Send failed:", JSON.stringify({ threadId, recipientId: userId, diagnostic }));
         return res.status(502).json({ ok: false, error: diagnostic.reason, diagnostic });
       }

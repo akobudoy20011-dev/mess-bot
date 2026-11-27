@@ -94,3 +94,63 @@ test("PM rejects oversized message and does not send", async () => {
   assert.equal(res.statusCode, 400);
   assert.equal(h.sent.length, 0);
 });
+
+
+test("PM send diagnostics expose upstream status without leaking credentials or session values", async () => {
+  const routes = new Map();
+  const app = {
+    get(path, auth, handler) { routes.set("GET " + path, handler); },
+    post(path, auth, handler) { routes.set("POST " + path, handler); },
+  };
+  const failure = new Error("Request rejected authorization=Bearer top-secret-token; cookie=session-secret");
+  failure.code = "WS3_HTTP_STATUS";
+  failure.response = {
+    statusCode: 500,
+    data: { error: "Temporary failure", cookie: "nested-session-secret" },
+  };
+  const center = createPmCenter({
+    getApi: () => ({}),
+    isKnownGroup: id => id === "1234567890123456",
+    resolveMembers: async () => ({ members: [{ user_id: "1111111111111111", name: "Member One" }] }),
+    send: async () => { throw failure; },
+  });
+  center.registerRoutes(app, (_req, _res, next) => next());
+  const res = response();
+  await routes.get("POST /api/dashboard/pm/send")({
+    body: { confirmed: true, thread_id: "1234567890123456", user_id: "1111111111111111", message: "Hello" },
+  }, res);
+
+  assert.equal(res.statusCode, 502);
+  assert.equal(res.payload.diagnostic.upstream_code, "WS3_HTTP_STATUS");
+  assert.match(res.payload.diagnostic.detail, /authorization=\[redacted\]/);
+  assert.doesNotMatch(JSON.stringify(res.payload), /top-secret-token|session-secret|nested-session-secret/);
+});
+
+test("PM send diagnostics tolerate third-party errors with throwing getters", async () => {
+  const routes = new Map();
+  const app = {
+    get(path, auth, handler) { routes.set("GET " + path, handler); },
+    post(path, auth, handler) { routes.set("POST " + path, handler); },
+  };
+  const failure = {};
+  for (const key of ["message", "name", "code", "response"]) {
+    Object.defineProperty(failure, key, {
+      enumerable: true,
+      get() { throw new Error("hostile " + key + " getter"); },
+    });
+  }
+  const center = createPmCenter({
+    getApi: () => ({}),
+    isKnownGroup: id => id === "1234567890123456",
+    resolveMembers: async () => ({ members: [{ user_id: "1111111111111111", name: "Member One" }] }),
+    send: async () => { throw failure; },
+  });
+  center.registerRoutes(app, (_req, _res, next) => next());
+  const res = response();
+  await routes.get("POST /api/dashboard/pm/send")({
+    body: { confirmed: true, thread_id: "1234567890123456", user_id: "1111111111111111", message: "Hello" },
+  }, res);
+
+  assert.equal(res.statusCode, 502);
+  assert.equal(res.payload.diagnostic.upstream_code, "MESSENGER_SEND_FAILED");
+});
