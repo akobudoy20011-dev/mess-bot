@@ -19,16 +19,17 @@ test("array-wrapped ws3-fca listener errors are normalized before classification
   assert.ok(index.includes("Array.isArray(value)"));
   assert.ok(index.includes("visit(item, depth + 1)"));
   assert.ok(index.includes("normalizedListenerError = getFacebookLoginErrorMessage(listenError)"));
-  assert.ok(index.includes("classifyListenerError(listenerErrorText)"));
+  assert.ok(index.includes("classifyListenerError(listenError)"));
   assert.deepEqual(policy.classifyListenerError("MQTT error 1675004"), {
     authRejected: false,
     rateLimited: true,
+    temporaryBlocked: false,
   });
 });
 
 test("known Messenger process-level auth failures use listener recovery", () => {
   assert.match(index, /function handleRecoverableMessengerProcessFailure/);
-  assert.match(index, /const \{ authRejected \} = classifyListenerError\(reason\)/);
+  assert.match(index, /const \{ authRejected, temporaryBlocked \} = classifyListenerError\(reason\)/);
   assert.match(index, /activeMqttListenerCallback\(reason, null\)/);
   assert.match(index, /process\.on\("unhandledRejection"/);
 });

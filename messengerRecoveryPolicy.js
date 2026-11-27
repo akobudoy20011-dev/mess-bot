@@ -14,17 +14,39 @@ function toFiniteNumber(value, fallback) {
   }
 }
 
-function classifyListenerError(value) {
-  let text = "";
-  try {
-    text = String(value ?? "");
-  } catch {
-    // Error objects supplied by third-party libraries can have hostile or
-    // broken coercion hooks. Classification should fail closed to transient.
+function collectListenerErrorText(value, visited = new Set(), depth = 0) {
+  if (value === null || value === undefined || depth > 6) return "";
+  if (["string", "number", "boolean"].includes(typeof value)) return String(value);
+  if (typeof value !== "object" || visited.has(value)) return "";
+  visited.add(value);
+  const parts = [];
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const text = collectListenerErrorText(item, visited, depth + 1);
+      if (text) parts.push(text);
+    }
+    return parts.join(" | ");
   }
+  const keys = ["name", "message", "code", "errorCode", "error_code", "type", "errorSummary", "error_summary", "errorDescription", "error_description", "error_user_title", "error_user_msg", "description", "reason", "blockedAction", "isTemporaryBlocked", "cause", "error", "data", "response", "body"];
+  for (const key of keys) {
+    try {
+      if (!(key in value)) continue;
+      const text = collectListenerErrorText(value[key], visited, depth + 1);
+      if (text) parts.push(key + ": " + text);
+    } catch {
+      // Third-party error objects may expose throwing accessors.
+    }
+  }
+  return parts.join(" | ");
+}
+
+function classifyListenerError(value) {
+  const text = collectListenerErrorText(value);
+  const temporaryBlocked = /3252001|you(?:'|’)re temporarily blocked|you are temporarily blocked|temporarily blocked|blockedaction\s*:\s*true|istemporaryblocked\s*:\s*true/i.test(text);
   return {
-    authRejected: /checkpoint|two.factor|2fa|invalid cookie|cookie.*(?:invalid|expired|rejected)|session.*(?:expired|invalid|rejected)|not logged in|login required|authentication failed|account disabled|confirm your identity|facebook blocked the login|error retrieving user.?id/i.test(text),
+    authRejected: !temporaryBlocked && /checkpoint|two.factor|2fa|invalid cookie|cookie.*(?:invalid|expired|rejected)|session.*(?:expired|invalid|rejected)|not logged in|login required|authentication failed|account disabled|confirm your identity|facebook blocked the login|error retrieving user.?id/i.test(text),
     rateLimited: /1675004|rate.?limit|too many requests/i.test(text),
+    temporaryBlocked,
   };
 }
 
@@ -54,6 +76,7 @@ function getLoginRetryDelayMs(attempt, maxDelayMs = DEFAULT_LOGIN_RETRY_CAP_MS) 
 }
 
 module.exports = {
+  collectListenerErrorText,
   classifyListenerError,
   getListenerRecoveryDelayMs,
   getLoginRetryDelayMs,

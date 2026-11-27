@@ -99,6 +99,7 @@ const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
 const { createDashboardSecurity } = require("./dashboardSecurity");
+const { createDashboardSseClients } = require("./dashboardSseClients");
 const { createDashboardAccessRoutes } = require("./dashboardAccessRoutes");
 const { createSpotifyListeningRooms } = require("./spotifyListeningRooms");
 const { login } = require("ws3-fca");
@@ -4927,7 +4928,7 @@ if (
 // ============================================================
 
 const dashboardEventBuffer = [];
-const dashboardEventClients = new Set();
+const dashboardEventClients = createDashboardSseClients();
 const DASHBOARD_EVENT_LIMIT = 150;
 
 function pushDashboardEvent(type, message, meta = {}) {
@@ -4945,13 +4946,7 @@ function pushDashboardEvent(type, message, meta = {}) {
   }
 
   const payload = `data: ${JSON.stringify(event)}\n\n`;
-  for (const client of dashboardEventClients) {
-    try {
-      client.write(payload);
-    } catch {
-      dashboardEventClients.delete(client);
-    }
-  }
+  dashboardEventClients.broadcast(payload);
 
   return event;
 }
@@ -5088,19 +5083,17 @@ app.get(
       try { res.write(`: heartbeat ${Date.now()}\n\n`); } catch {}
     };
 
-    dashboardEventClients.add(res);
+    const heartbeatTimer = setInterval(heartbeat, 20_000);
+    heartbeatTimer.unref?.();
+    dashboardEventClients.add(res, heartbeatTimer);
     res.write(`event: ready\ndata: ${JSON.stringify({
       ok: true,
       generated_at: new Date().toISOString(),
     })}\n\n`);
 
-    const heartbeatTimer = setInterval(heartbeat, 20_000);
-    heartbeatTimer.unref?.();
-
-    req.on("close", () => {
-      clearInterval(heartbeatTimer);
-      dashboardEventClients.delete(res);
-    });
+    // The incoming GET request can complete while its SSE response stays open.
+    // Track the response lifecycle, not the request-body lifecycle.
+    res.on("close", () => dashboardEventClients.remove(res));
   }
 );
 
@@ -7651,10 +7644,18 @@ function getFacebookLoginErrorMessage(error) {
         "message",
         "errorDescription",
         "error_description",
+        "errorSummary",
+        "error_summary",
+        "error_user_title",
+        "error_user_msg",
         "description",
         "reason",
         "error",
         "code",
+        "errorCode",
+        "error_code",
+        "blockedAction",
+        "isTemporaryBlocked",
         "type",
       ]
     ) {
@@ -8559,7 +8560,7 @@ function attemptLogin() {
             console.error("[LISTENER] ws3-fca reported a listener error:", listenError);
 
             const listenerErrorText = normalizedListenerError + " " + String(listenErrorSummary.code || "");
-            const { authRejected, rateLimited } = classifyListenerError(listenerErrorText);
+            const { authRejected, rateLimited, temporaryBlocked } = classifyListenerError(listenError);
 
             // Invalidate this listener generation before detaching the API so
             // late callbacks from the dead MQTT client cannot process messages.
@@ -8587,8 +8588,29 @@ function attemptLogin() {
               }
             }
 
-            if (authRejected) {
+            if (temporaryBlocked) {
+              // Facebook's 3252001 restriction is not a transient socket error.
+              // Repeated logins can prolong the restriction, so pause Messenger
+              // and leave the dashboard/independent services online.
               mqttReconnectFatal = true;
+              if (mqttReconnectTimer) {
+                clearTimeout(mqttReconnectTimer);
+                mqttReconnectTimer = null;
+              }
+              if (loginRetryTimer) {
+                clearTimeout(loginRetryTimer);
+                loginRetryTimer = null;
+              }
+              dashboardLoginError = "Facebook temporarily blocked this Messenger action. Automatic retries are paused; wait for the restriction to clear before reconnecting.";
+              pushDashboardEvent("login-failed", "Facebook temporarily blocked a Messenger action; automatic reconnects are paused.", {
+                detail: listenerErrorText.slice(0, 240),
+                failure_kind: "messenger_temporary_block",
+              });
+              console.warn("[AUTH] Facebook temporary block detected; Messenger retries are paused to avoid extending the restriction.");
+              return;
+            }
+
+            if (authRejected) {
               if (mqttReconnectTimer) {
                 clearTimeout(mqttReconnectTimer);
                 mqttReconnectTimer = null;
@@ -14982,6 +15004,10 @@ async function gracefulShutdown(
     );
   }
 
+  // End long-lived dashboard event streams before server.close(). Otherwise
+  // open SSE responses can keep Node's HTTP server alive through SIGTERM.
+  dashboardEventClients.closeAll();
+
   // Do NOT call Messenger logout during process shutdown.
   // Render sends SIGTERM for normal deploys/restarts. Explicitly logging
   // out here invalidates the Facebook session every time the process is
@@ -15016,11 +15042,10 @@ async function gracefulShutdown(
 }
 
 function handleRecoverableMessengerProcessFailure(kind, reason) {
-  const { authRejected } = classifyListenerError(reason);
-  if (!authRejected) return false;
+  const { authRejected, temporaryBlocked } = classifyListenerError(reason);
+  if (!authRejected && !temporaryBlocked) return false;
 
-  const detail = String(reason?.message || reason || "Facebook rejected the Messenger session.")
-    .slice(0, 240);
+  const detail = getFacebookLoginErrorMessage(reason).slice(0, 240);
   console.error("[SYSTEM] Recoverable Messenger " + kind + ":", detail);
 
   // ws3-fca 3.5.2 can reject internal MQTT delivery/thread-info promises
@@ -15046,14 +15071,28 @@ function handleRecoverableMessengerProcessFailure(kind, reason) {
   // A second rejection may arrive after the first one detached the listener.
   // Keep the process alive and leave Messenger paused; the existing login
   // flow owns retries and will require a fresh session after its one recheck.
+  if (temporaryBlocked) {
+    mqttReconnectFatal = true;
+    if (mqttReconnectTimer) {
+      clearTimeout(mqttReconnectTimer);
+      mqttReconnectTimer = null;
+    }
+    if (loginRetryTimer) {
+      clearTimeout(loginRetryTimer);
+      loginRetryTimer = null;
+    }
+  }
   watchdogSetMessengerConnected(false);
   dashboardLastDisconnectedAt = new Date().toISOString();
-  dashboardLoginError =
-    "Facebook rejected the Messenger session. Upload a fresh session from the dashboard if revalidation does not recover it.";
+  dashboardLoginError = temporaryBlocked
+    ? "Facebook temporarily blocked this Messenger action. ECLIPSE has paused Messenger retries; wait for Facebook's restriction to clear before reconnecting."
+    : "Facebook rejected the Messenger session. Upload a fresh session from the dashboard if revalidation does not recover it.";
   try {
-    pushDashboardEvent("login-failed", "Messenger authentication was rejected; the dashboard remains online.", {
+    pushDashboardEvent("login-failed", temporaryBlocked
+      ? "Facebook temporarily blocked a Messenger action; automatic retries are paused and the dashboard remains online."
+      : "Messenger authentication was rejected; the dashboard remains online.", {
       detail,
-      failure_kind: "messenger_auth_rejected",
+      failure_kind: temporaryBlocked ? "messenger_temporary_block" : "messenger_auth_rejected",
     });
   } catch (eventError) {
     console.warn("[SYSTEM] Could not publish Messenger auth failure event:", eventError?.message || eventError);
