@@ -43,4 +43,4 @@ function writeSection(name, value) {
   writeJsonAtomically(STATE_FILE, JSON.stringify(all, null, 2));
 }
 
-module.exports = { readSection, writeSection, STATE_FILE };
+module.exports = { readSection, writeSection, writeJsonAtomically, STATE_FILE };
