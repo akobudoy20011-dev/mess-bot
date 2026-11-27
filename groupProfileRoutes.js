@@ -6,7 +6,7 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
-const { getThreadList: getSharedThreadList } = require("./messengerThreadList");
+const { getThreadList: getGatedThreadList } = require("./messengerThreadList");
 const { canSetGroupTitle, canChangeGroupImage, setGroupTitle, changeGroupImage: changeGroupImageCompat, setMessageReactionMqtt } = require("./messengerApiCompat");
 
 const COOLDOWN_MS = 10 * 60 * 1000;
@@ -130,6 +130,15 @@ function getImageUrl(info) {
   return normalizePhotoUrl(info?.imageSrc || info?.imageUrl || info?.threadPictureUrl || null);
 }
 
+function hasUsefulThreadProfileFields(value) {
+  return Boolean(value && typeof value === "object" && (
+    getImageUrl(value) ||
+    ["threadName", "name", "title", "thread_name"].some(key =>
+      typeof value[key] === "string" && value[key].trim()
+    )
+  ));
+}
+
 function getPhotoUrlDiagnostic(info) {
   if (info == null) return "thread-info-null";
   if (typeof info !== "object") return "thread-info-unexpected-type";
@@ -198,7 +207,7 @@ async function restoreSavedPhoto(api, db, row) {
 // Share thread-list results across guard passes. A failed request is also
 // cooled down so a Messenger outage/rate limit cannot trigger a request storm.
 const sharedThreadLists = new WeakMap();
-async function getGatedThreadList(api) {
+async function getSharedThreadList(api) {
   if (!api || (typeof api !== "object" && typeof api !== "function")) return null;
   let state = sharedThreadLists.get(api);
   if (!state) {
@@ -209,7 +218,7 @@ async function getGatedThreadList(api) {
   if (state.value && now < state.expiresAt) return state.value;
   if (state.promise) return state.promise;
   if (now < state.failedUntil) return state.value;
-  state.promise = getSharedThreadList(api, { timeoutMs: 10_000 })
+  state.promise = getGatedThreadList(api, { timeoutMs: 10_000 })
     .then(value => {
       if (Array.isArray(value) && value.length) {
         state.value = value;
@@ -229,39 +238,39 @@ async function getGatedThreadList(api) {
 }
 
 async function getThreadInfoWithFallback(api, threadId, threadListState) {
-  const hasUsefulFields = value => Boolean(value && typeof value === "object" && (
-    getImageUrl(value) ||
-    ["threadName", "name", "title", "thread_name"].some(key =>
-      typeof value[key] === "string" && value[key].trim()
-    )
-  ));
-
-  // Prefer the shared inbox list: it is currently the reliable source for
-  // group metadata, while ws3-fca getThreadInfo frequently receives an empty
-  // Mercury/GraphQL response. Avoid repeatedly hitting that failing endpoint.
-  if (typeof api?.getThreadList === "function") {
-    try {
-      if (!threadListState.promise) threadListState.promise = getGatedThreadList(api);
-      const threads = await threadListState.promise;
-      const listed = Array.isArray(threads) ? threads.find(item =>
-        String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? "") === String(threadId)
-      ) : null;
-      if (hasUsefulFields(listed)) return listed;
-    } catch (error) {
-      console.warn("[PROFILE-GUARD] thread-list lookup failed for " + threadId + ": " + String(error?.message || error).slice(0, 120));
-    }
-  }
-
-  // Use getThreadInfo only when the list does not contain the required
-  // display/profile fields. It remains a fallback, not an authorization source.
+  let info = null;
   try {
-    const info = await withTimeout(callApi(api, "getThreadInfo", [threadId]), 10_000);
-    if (hasUsefulFields(info)) return info;
-    return info;
+    info = await withTimeout(callApi(api, "getThreadInfo", [threadId]), 10_000);
   } catch (error) {
     console.warn("[PROFILE-GUARD] getThreadInfo failed for " + threadId + ": " + String(error?.message || error).slice(0, 120));
-    return null;
   }
+  if (hasUsefulThreadProfileFields(info)) return info;
+
+  // Do not call getThreadInfoDeprecated here. In the current ws3-fca
+  // runtime it throws internally when Messenger omits the expected Mercury
+  // payload, producing repeated errors for every protected group. Prefer the
+  // supported thread-list fallback; if it is unavailable, fail closed by
+  // skipping this pass rather than invoking the broken legacy method.
+
+  // If thread info omits the group, fetch the thread list only once per guard
+  // pass and reuse the matching group record for the remaining rows.
+  if (typeof api?.getThreadList === "function") {
+    try {
+      if (!threadListState.promise) {
+        threadListState.promise = getSharedThreadList(api);
+      }
+      const threads = await threadListState.promise;
+      if (Array.isArray(threads)) {
+        const listed = threads.find(item =>
+          String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? "") === String(threadId)
+        );
+        if (hasUsefulThreadProfileFields(listed)) return listed;
+      }
+    } catch (error) {
+      console.warn("[PROFILE-GUARD] thread-list fallback failed for " + threadId + ": " + String(error?.message || error).slice(0, 120));
+    }
+  }
+  return info;
 }
 
 function getGroupTitle(info) {
@@ -274,9 +283,29 @@ function getGroupTitle(info) {
 async function runGuardCheck({ db, getApi, audit = () => {}, immediateThreadId = null }) {
   if (guardRunning) return;
   const api = getApi();
-  if (!api || typeof api.getThreadInfo !== "function") return;
+  if (!api || (typeof api.getThreadInfo !== "function" && typeof api.getThreadList !== "function")) return;
   guardRunning = true;
   try {
+    // The profile guard can cover hundreds of groups. Prefer one shared
+    // thread-list read for the entire pass instead of issuing getThreadInfo
+    // once per row. When Messenger rejects or cannot return the list, fail
+    // closed for this pass; do not turn one auth failure into a request storm.
+    const canUseThreadList = typeof api.getThreadList === "function";
+    let guardThreadList = null;
+    if (canUseThreadList) {
+      try {
+        guardThreadList = await getSharedThreadList(api);
+      } catch (error) {
+        console.warn("[PROFILE-GUARD] Thread list unavailable; skipping this pass without per-group retries: " +
+          String(error?.message || error).replace(/[\\r\\n]+/g, " ").slice(0, 140));
+        return;
+      }
+      if (!Array.isArray(guardThreadList) || guardThreadList.length === 0) {
+        console.warn("[PROFILE-GUARD] Thread list unavailable or empty; skipping this pass without per-group retries.");
+        return;
+      }
+    }
+
     const result = await db.query(
       "SELECT thread_id, image_data, image_mime, expected_image_url, expected_title, last_restore_at, " +
       "name_lock_enabled, name_lock_mode, name_cycle_names, name_cycle_index " +
@@ -289,7 +318,14 @@ async function runGuardCheck({ db, getApi, audit = () => {}, immediateThreadId =
       const threadId = String(row.thread_id);
       let info;
       try {
-        info = await getThreadInfoWithFallback(api, threadId, threadListState);
+        if (canUseThreadList) {
+          const listed = guardThreadList.find(item =>
+            String(item?.threadID ?? item?.threadId ?? item?.thread_id ?? "") === threadId
+          );
+          info = hasUsefulThreadProfileFields(listed) ? listed : null;
+        } else {
+          info = await getThreadInfoWithFallback(api, threadId, threadListState);
+        }
       } catch (error) {
         console.warn("[PROFILE-GUARD] Info check failed for " + threadId + ": " + String(error?.message || error).slice(0, 140));
         continue;
@@ -387,10 +423,10 @@ async function runNameCycleTick({ db, getApi, audit = () => {} }) {
   if (!canSetGroupTitle(api) || (api?.ctx && !api.ctx.mqttClient)) return;
   nameCycleRunning = true;
   try {
-    const result = await withTimeout(db.query(
+    const result = await db.query(
       "SELECT thread_id, name_cycle_names, name_cycle_index, name_cycle_interval_ms FROM group_photo_guard " +
       "WHERE name_lock_enabled = TRUE AND name_lock_mode = 'cycle' ORDER BY updated_at ASC LIMIT 100"
-    ), API_TIMEOUT_MS);
+    );
     for (const row of result.rows || []) {
       const threadId = String(row.thread_id);
       const names = Array.isArray(row.name_cycle_names) ? row.name_cycle_names : [];
