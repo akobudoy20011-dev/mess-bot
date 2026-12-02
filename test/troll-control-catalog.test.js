@@ -62,3 +62,56 @@ test("dashboard catalog route is authenticated and read-only", () => {
   assert.equal(statusBody.status.active_count, 0);
   assert.deepEqual(statusBody.status.active_runs, []);
 });
+
+
+test("group profiles are owner-only, group-scoped, and do not alter runtime", async () => {
+  const routes = { get: {}, put: {} };
+  const db = {
+    async query(sql, params) {
+      if (String(sql).includes("RETURNING thread_id")) {
+        return { rows: [{ thread_id: params[0], mode_id: params[1], updated_at: "2026-12-02T00:00:00.000Z" }] };
+      }
+      return { rows: [] };
+    },
+  };
+  const service = createBurstRoastSettings({ db, isKnownGroup: id => id === "known-group" });
+  const app = {
+    get(path, ...handlers) { routes.get[path] = handlers; },
+    put(path, ...handlers) { routes.put[path] = handlers; },
+    post() {},
+  };
+  service.registerRoutes(app, (_req, _res, next) => next());
+
+  const putHandlers = routes.put["/api/dashboard/troll-control/profiles/:threadId"];
+  assert.equal(typeof putHandlers[putHandlers.length - 1], "function");
+  const ownerGate = putHandlers[1];
+  let deniedStatus;
+  ownerGate({ dashboardAccount: { role: "operator" } }, {
+    status(code) { deniedStatus = code; return this; },
+    json() {},
+  }, () => assert.fail("operator must not pass the owner-only profile gate"));
+  assert.equal(deniedStatus, 403);
+
+  let response;
+  await putHandlers[putHandlers.length - 1]({
+    params: { threadId: "known-group" },
+    body: { mode_id: "banat" },
+  }, {
+    status(code) { this.statusCode = code; return this; },
+    json(value) { response = value; },
+  });
+  assert.equal(response.ok, true);
+  assert.equal(response.runtime_changed, false);
+  assert.equal(response.profile.thread_id, "known-group");
+  assert.equal(response.profile.mode_id, "banat");
+
+  let invalidResponse;
+  await putHandlers[putHandlers.length - 1]({
+    params: { threadId: "known-group" },
+    body: { mode_id: "quiet" },
+  }, {
+    status(code) { this.statusCode = code; return this; },
+    json(value) { invalidResponse = value; },
+  });
+  assert.equal(invalidResponse.ok, false);
+});
