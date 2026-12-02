@@ -14978,6 +14978,12 @@ async function gracefulShutdown(
   }
 
   try {
+    stopBibleVerseScheduler();
+  } catch (error) {
+    console.error("[SYSTEM] Bible verse scheduler shutdown failed:", error);
+  }
+
+  try {
     stopCleanupScheduler();
   } catch (error) {
     console.error("[SYSTEM] Cleanup scheduler shutdown failed:", error);
