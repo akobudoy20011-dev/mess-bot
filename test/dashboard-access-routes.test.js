@@ -316,7 +316,7 @@ test("Troll Control profile management is owner-only while catalogue and status 
       method, path,
       headers: {
         origin: "https://dashboard.example",
-        authorization: "Bearer session-token",
+        authorization: "Bearer " + "a".repeat(43),
         cookie: "eclipse_dashboard_session=" + "a".repeat(43),
       },
     });
