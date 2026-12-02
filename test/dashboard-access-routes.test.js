@@ -305,7 +305,7 @@ test("Troll Control profile management is owner-only while catalogue and status 
   try {
     const db = {
       query: async sql => {
-        if (/SELECT a\\.id, a\\.email, a\\.role, a\\.status, s\\.id AS session_id/.test(sql)) {
+        if (/SELECT a\.id, a\.email, a\.role, a\.status, s\.id AS session_id/.test(sql)) {
           return { rows: [{ id: 7, email: "operator@example.com", role, status: "active", session_id: 9 }], rowCount: 1 };
         }
         return { rows: [], rowCount: 1 };
