@@ -38,8 +38,11 @@ assert.match(source, /Automatic MQTT reattach is paused/);
 // otherwise the watchdog logs Failure 1/3 forever and never reaches its limit.
 const messengerFailureBlock = source.match(/if \(!messengerConnectionHealthy\) \{([\s\S]*?)\n  \}\n\n  \/\/ Facebook/);
 assert.ok(messengerFailureBlock, "Messenger outage branch must exist");
-assert.match(messengerFailureBlock[1], /watchdogConsecutiveFailures\+\+/);
+assert.match(messengerFailureBlock[1], /watchdogConsecutiveFailures = Math\.min\([\s\S]*?WATCHDOG_FAILURE_LIMIT/);
+assert.match(messengerFailureBlock[1], /else if \(!watchdogMessengerUnavailableAnnounced\)/);
+assert.match(messengerFailureBlock[1], /watchdogMessengerUnavailableAnnounced = true/);
 assert.match(messengerFailureBlock[1], /keeping the dashboard online/);
+assert.match(source, /watchdogMessengerUnavailableAnnounced = false/);
 assert.doesNotMatch(messengerFailureBlock[1], /process\.exit\s*\(/);
 assert.match(source, /if \(!eventLoopHealthy\) \{[\s\S]*?watchdogEventLoopFailures\+\+[\s\S]*?process\.exit\(1\)/);
 assert.match(source, /watchdogEventLoopFailures = 0/);
