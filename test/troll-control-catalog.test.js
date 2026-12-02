@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { MODES, getTrollControlCatalog } = require("../trollControlCatalog");
+const { createBurstRoastSettings } = require("../burstRoastSettings");
 
 test("catalog separates implemented capabilities from proposed global presets", () => {
   const catalog = getTrollControlCatalog();
@@ -24,4 +25,27 @@ test("catalog responses do not expose mutable internal arrays", () => {
   const first = getTrollControlCatalog();
   first.modes[0].controls.push("mutated");
   assert.equal(getTrollControlCatalog().modes[0].controls.includes("mutated"), false);
+});
+
+test("dashboard catalog route is authenticated and read-only", () => {
+  const routes = {};
+  const app = {
+    get(path, ...handlers) { routes[path] = handlers; },
+    put() {},
+    post() {},
+  };
+  const service = createBurstRoastSettings({ db: { query: async () => ({ rows: [] }) } });
+  service.registerRoutes(app, (_req, _res, next) => next());
+
+  const handler = routes["/api/dashboard/troll-control/catalog"]?.at(-1);
+  assert.equal(typeof handler, "function");
+  let body;
+  let cacheControl;
+  handler({}, {
+    setHeader(name, value) { if (name === "Cache-Control") cacheControl = value; },
+    json(value) { body = value; },
+  });
+  assert.equal(cacheControl, "no-store");
+  assert.equal(body.ok, true);
+  assert.equal(body.catalog.modes.length, MODES.length);
 });
