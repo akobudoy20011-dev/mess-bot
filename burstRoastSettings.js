@@ -114,7 +114,7 @@ function reactLaugh(api, messageID) {
     console.warn("[BURST-ROAST] Auto-laugh reaction failed:", error?.message || error);
   });
 }
-function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () => false, send = null, random = Math.random, getNow = () => new Date() }) {
+function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () => false, send = null, random = Math.random, getNow = () => new Date(), applyGroupSettings = (threadId, updates) => db.setThreadSettings(threadId, updates) }) {
   let settings = { ...DEFAULTS };
   let initialized = false;
   const lastRunAt = new Map();
