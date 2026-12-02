@@ -194,9 +194,12 @@ const { handleDebateCommand, initDebate } = debateFeature;
 // ECLIPSE INVESTIGATIONS
 // ============================================================
 
-const {
-  handleInvestigationCommand,
-} = require("./investigations");
+const investigationsFeature = loadOptionalFeature(
+  "Investigations",
+  () => require("./investigations"),
+  { handleInvestigationCommand: async () => false }
+);
+const { handleInvestigationCommand } = investigationsFeature;
 
 const { handleRpgCommand } = require("./rpg");
 
