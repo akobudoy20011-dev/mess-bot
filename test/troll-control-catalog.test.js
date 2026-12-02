@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { MODES, getTrollControlCatalog } = require("../trollControlCatalog");
+const { MODES, GROUP_PRESETS, getTrollControlCatalog } = require("../trollControlCatalog");
 const { createBurstRoastSettings } = require("../burstRoastSettings");
 
 test("catalog separates implemented capabilities from proposed global presets", () => {
@@ -64,8 +64,8 @@ test("dashboard catalog route is authenticated and read-only", () => {
 });
 
 
-test("group profiles are owner-only, group-scoped, and do not alter runtime", async () => {
-  const routes = { get: {}, put: {} };
+test("group profiles accept only known groups and supported presets without applying them", async () => {
+  const routes = { get: {}, put: {}, post: {} };
   const db = {
     async query(sql, params) {
       if (String(sql).includes("RETURNING thread_id")) {
@@ -78,24 +78,17 @@ test("group profiles are owner-only, group-scoped, and do not alter runtime", as
   const app = {
     get(path, ...handlers) { routes.get[path] = handlers; },
     put(path, ...handlers) { routes.put[path] = handlers; },
-    post() {},
+    post(path, ...handlers) { routes.post[path] = handlers; },
   };
-  service.registerRoutes(app, (_req, _res, next) => next());
+  const auth = (_req, _res, next) => next();
+  service.registerRoutes(app, auth);
 
   const putHandlers = routes.put["/api/dashboard/troll-control/profiles/:threadId"];
-  assert.equal(typeof putHandlers[putHandlers.length - 1], "function");
-  const ownerGate = putHandlers[1];
-  let deniedStatus;
-  ownerGate({ dashboardAccount: { role: "operator" } }, {
-    status(code) { deniedStatus = code; return this; },
-    json() {},
-  }, () => assert.fail("operator must not pass the owner-only profile gate"));
-  assert.equal(deniedStatus, 403);
-
+  assert.equal(putHandlers[0], auth, "central dashboard role middleware must protect profile writes");
   let response;
-  await putHandlers[putHandlers.length - 1]({
+  await putHandlers.at(-1)({
     params: { threadId: "known-group" },
-    body: { mode_id: "banat" },
+    body: { mode_id: "quiet" },
   }, {
     status(code) { this.statusCode = code; return this; },
     json(value) { response = value; },
@@ -103,15 +96,93 @@ test("group profiles are owner-only, group-scoped, and do not alter runtime", as
   assert.equal(response.ok, true);
   assert.equal(response.runtime_changed, false);
   assert.equal(response.profile.thread_id, "known-group");
-  assert.equal(response.profile.mode_id, "banat");
+  assert.equal(response.profile.mode_id, "quiet");
 
   let invalidResponse;
-  await putHandlers[putHandlers.length - 1]({
+  await putHandlers.at(-1)({
     params: { threadId: "known-group" },
-    body: { mode_id: "quiet" },
+    body: { mode_id: "dogmode" },
   }, {
     status(code) { this.statusCode = code; return this; },
     json(value) { invalidResponse = value; },
   });
   assert.equal(invalidResponse.ok, false);
+
+  let unknownGroupResponse;
+  await putHandlers.at(-1)({
+    params: { threadId: "unknown-group" },
+    body: { mode_id: "normal" },
+  }, {
+    status(code) { this.statusCode = code; return this; },
+    json(value) { unknownGroupResponse = value; },
+  });
+  assert.equal(unknownGroupResponse.ok, false);
+});
+
+test("applying a saved preset changes only group switches and rollback restores the exact previous values", async () => {
+  const routes = { get: {}, put: {}, post: {} };
+  const previousSettings = { bot_enabled: true, roast_enabled: true, slash_pool_enabled: true, fun_enabled: false };
+  let currentSettings = { ...previousSettings };
+  let savedPrevious = null;
+  let savedMode = "quiet";
+  const db = {
+    async getThreadSettings() { return { ...currentSettings }; },
+    async query(sql, params = []) {
+      const query = String(sql);
+      if (query.includes("SELECT mode_id, previous_settings")) {
+        return { rows: [{ mode_id: savedMode, previous_settings: savedPrevious }] };
+      }
+      if (query.includes("SELECT previous_settings")) {
+        return { rows: [{ previous_settings: savedPrevious }] };
+      }
+      if (query.includes("COALESCE(previous_settings")) {
+        savedPrevious = JSON.parse(params[1]);
+        return { rows: [] };
+      }
+      if (query.includes("SET previous_settings = NULL")) {
+        savedPrevious = null;
+        return { rows: [] };
+      }
+      return { rows: [] };
+    },
+  };
+  const service = createBurstRoastSettings({
+    db,
+    isKnownGroup: id => id === "known-group",
+    applyGroupSettings: async (_threadId, updates) => {
+      currentSettings = { ...currentSettings, ...updates };
+      return { ...currentSettings };
+    },
+  });
+  const app = {
+    get(path, ...handlers) { routes.get[path] = handlers; },
+    put(path, ...handlers) { routes.put[path] = handlers; },
+    post(path, ...handlers) { routes.post[path] = handlers; },
+  };
+  service.registerRoutes(app, (_req, _res, next) => next());
+
+  let applied;
+  await routes.post["/api/dashboard/troll-control/profiles/:threadId/apply"].at(-1)({
+    params: { threadId: "known-group" }, body: {},
+  }, {
+    setHeader() {},
+    status(code) { this.statusCode = code; return this; },
+    json(value) { applied = value; },
+  });
+  assert.equal(applied.ok, true);
+  assert.equal(applied.rollback_available, true);
+  assert.deepEqual(currentSettings, { bot_enabled: true, roast_enabled: false, slash_pool_enabled: false, fun_enabled: true });
+
+  let rolledBack;
+  await routes.post["/api/dashboard/troll-control/profiles/:threadId/rollback"].at(-1)({
+    params: { threadId: "known-group" }, body: {},
+  }, {
+    setHeader() {},
+    status(code) { this.statusCode = code; return this; },
+    json(value) { rolledBack = value; },
+  });
+  assert.equal(rolledBack.ok, true);
+  assert.equal(rolledBack.restored, true);
+  assert.deepEqual(currentSettings, previousSettings);
+  assert.equal(savedPrevious, null);
 });
