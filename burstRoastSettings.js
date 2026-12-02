@@ -5,7 +5,7 @@ const { startTyping, stopTyping } = require("./typingIndicator");
 const { sendGroupMessage, setMessageReaction } = require("./messengerApiCompat");
 const DOGMODE_BANATS = require("./dogmodeBanats");
 const NORMAL_SPAM_BANATS = require("./normalSpamBanats");
-const { MODES, getTrollControlCatalog } = require("./trollControlCatalog");
+const { GROUP_PRESETS, getTrollControlCatalog } = require("./trollControlCatalog");
 
 const DEFAULTS = Object.freeze({
   messages_per_burst: 700,
@@ -157,18 +157,12 @@ function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () =
         },
       });
     });
-    const requireOwner = (req, res, next) => {
-      if (req.dashboardAccount?.role !== "owner") {
-        return res.status(403).json({ ok: false, error: "Owner access is required." });
-      }
-      return next();
-    };
     const ensureProfilesTable = () => db.query(`CREATE TABLE IF NOT EXISTS eclipse_troll_control_profiles (
       thread_id TEXT PRIMARY KEY,
       mode_id TEXT NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
-    app.get("/api/dashboard/troll-control/profiles", auth, requireOwner, async (_req, res) => {
+    app.get("/api/dashboard/troll-control/profiles", auth, async (_req, res) => {
       try {
         await ensureProfilesTable();
         const { rows } = await db.query(
@@ -180,7 +174,7 @@ function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () =
         res.status(500).json({ ok: false, error: "Could not load Troll Control profiles." });
       }
     });
-    app.put("/api/dashboard/troll-control/profiles/:threadId", auth, requireOwner, express.json({ limit: "2kb" }), async (req, res) => {
+    app.put("/api/dashboard/troll-control/profiles/:threadId", auth, express.json({ limit: "2kb" }), async (req, res) => {
       const threadId = String(req.params?.threadId || "").trim();
       const modeId = String(req.body?.mode_id || "").trim();
       if (!threadId || !isKnownGroup(threadId)) {
