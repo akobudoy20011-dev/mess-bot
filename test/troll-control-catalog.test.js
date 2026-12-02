@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const { MODES, GROUP_PRESETS, getTrollControlCatalog } = require("../trollControlCatalog");
 const { createBurstRoastSettings } = require("../burstRoastSettings");
 
-test("catalog separates implemented capabilities from proposed global presets", () => {
+test("catalog separates implemented features from selectable per-group presets", () => {
   const catalog = getTrollControlCatalog();
   const byId = new Map(catalog.modes.map(mode => [mode.id, mode]));
 
@@ -14,10 +14,12 @@ test("catalog separates implemented capabilities from proposed global presets", 
   for (const id of ["banat", "normal-spam", "dogmode", "custom-text", "burst", "roast", "jaiden-target", "pm-center", "pm-battles", "social-chaos-games"]) {
     assert.equal(byId.get(id)?.status, "available", id + " should be backed by an existing feature");
   }
-  for (const id of ["quiet", "peace", "chaos", "global-off"]) {
-    assert.equal(byId.get(id)?.status, "planned", id + " must not be advertised as an existing global mode");
-    assert.equal(byId.get(id)?.surface, null);
+  for (const id of ["normal", "quiet", "peace", "off"]) {
+    assert.equal(byId.get(id)?.status, "available", id + " should be an implemented group preset");
+    assert.equal(byId.get(id)?.surface, "Group settings");
   }
+  assert.equal(byId.get("chaos")?.status, "planned", "Chaos must not be exposed as an automated global mode");
+  assert.deepEqual(catalog.group_presets.map(preset => preset.id), GROUP_PRESETS.map(preset => preset.id));
   assert.equal(MODES.length, catalog.modes.length);
 });
 
