@@ -113,7 +113,8 @@ function createLicenseClient(options = {}) {
           installation_id: id,
           repository: process.env.ECLIPSE_FORK_REPOSITORY || process.env.GITHUB_REPOSITORY || "akobudoy20011-dev/mess-bot",
           fork_repository: process.env.ECLIPSE_FORK_REPOSITORY || process.env.GITHUB_REPOSITORY || "",
-          version: process.env.npm_package_version || "unknown"
+          version: process.env.npm_package_version || "unknown",
+          activation_code: String(process.env.ECLIPSE_ACTIVATION_CODE || "").trim()
         }),
         signal: AbortSignal.timeout(requestTimeoutMs)
       });
