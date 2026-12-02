@@ -26,7 +26,10 @@ test("catalog separates implemented features from selectable per-group presets",
 test("catalog responses do not expose mutable internal arrays", () => {
   const first = getTrollControlCatalog();
   first.modes[0].controls.push("mutated");
-  assert.equal(getTrollControlCatalog().modes[0].controls.includes("mutated"), false);
+  first.group_presets[0].settings.bot_enabled = false;
+  const fresh = getTrollControlCatalog();
+  assert.equal(fresh.modes[0].controls.includes("mutated"), false);
+  assert.equal(fresh.group_presets[0].settings.bot_enabled, true);
 });
 
 test("dashboard catalog route is authenticated and read-only", () => {
