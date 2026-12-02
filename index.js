@@ -477,6 +477,7 @@ let watchdogLastHealthyAt =
   Date.now();
 
 let watchdogConsecutiveFailures = 0;
+let watchdogMessengerUnavailableAnnounced = false;
 let watchdogEventLoopFailures = 0;
 
 let watchdogMessengerConnected =
@@ -534,6 +535,7 @@ function watchdogSetMessengerConnected(
 
   if (next) {
     watchdogMessengerDisconnectedAt = 0;
+    watchdogMessengerUnavailableAnnounced = false;
     watchdogHeartbeat();
   } else if (!watchdogMessengerDisconnectedAt) {
     watchdogMessengerDisconnectedAt = Date.now();
@@ -832,18 +834,29 @@ function runWatchdogCheck() {
   watchdogEventLoopFailures = 0;
 
   if (!messengerConnectionHealthy) {
-    watchdogConsecutiveFailures++;
+    watchdogConsecutiveFailures = Math.min(
+      watchdogConsecutiveFailures + 1,
+      WATCHDOG_FAILURE_LIMIT
+    );
     watchdogRecomputeMode();
-    console.error(
-      `[WATCHDOG] Messenger connection unavailable for ${now - watchdogMessengerDisconnectedAt}ms`
-    );
-    console.error(
-      `[WATCHDOG] Messenger failure ${watchdogConsecutiveFailures}/${WATCHDOG_FAILURE_LIMIT}`
-    );
-    if (watchdogConsecutiveFailures >= WATCHDOG_FAILURE_LIMIT) {
+    if (watchdogConsecutiveFailures < WATCHDOG_FAILURE_LIMIT) {
+      console.error(
+        `[WATCHDOG] Messenger connection unavailable for ${now - watchdogMessengerDisconnectedAt}ms`
+      );
+      console.error(
+        `[WATCHDOG] Messenger failure ${watchdogConsecutiveFailures}/${WATCHDOG_FAILURE_LIMIT}`
+      );
+    } else if (!watchdogMessengerUnavailableAnnounced) {
+      console.error(
+        `[WATCHDOG] Messenger connection unavailable for ${now - watchdogMessengerDisconnectedAt}ms`
+      );
+      console.error(
+        `[WATCHDOG] Messenger failure ${WATCHDOG_FAILURE_LIMIT}/${WATCHDOG_FAILURE_LIMIT}`
+      );
       console.error(
         "[WATCHDOG] Messenger remains unavailable; keeping the dashboard online while the login-retry path recovers it."
       );
+      watchdogMessengerUnavailableAnnounced = true;
     }
     // Messenger-only failures are recovered by the existing login retry
     // flow. Do not exit the whole Render process or create a restart loop.
