@@ -186,9 +186,10 @@ const debateFeature = loadOptionalFeature(
   {
     handleDebateCommand: async () => false,
     initDebate: async () => false,
+    stopDebateRuntime: () => false,
   }
 );
-const { handleDebateCommand, initDebate } = debateFeature;
+const { handleDebateCommand, initDebate, stopDebateRuntime } = debateFeature;
 
 // ============================================================
 // ECLIPSE INVESTIGATIONS
@@ -14981,6 +14982,12 @@ async function gracefulShutdown(
     stopBibleVerseScheduler();
   } catch (error) {
     console.error("[SYSTEM] Bible verse scheduler shutdown failed:", error);
+  }
+
+  try {
+    stopDebateRuntime();
+  } catch (error) {
+    console.error("[SYSTEM] Debate runtime shutdown failed:", error);
   }
 
   try {
