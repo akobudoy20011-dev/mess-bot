@@ -5,6 +5,7 @@ const { startTyping, stopTyping } = require("./typingIndicator");
 const { sendGroupMessage, setMessageReaction } = require("./messengerApiCompat");
 const DOGMODE_BANATS = require("./dogmodeBanats");
 const NORMAL_SPAM_BANATS = require("./normalSpamBanats");
+const { getTrollControlCatalog } = require("./trollControlCatalog");
 
 const DEFAULTS = Object.freeze({
   messages_per_burst: 700,
@@ -133,6 +134,10 @@ function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () =
   }
   async function ensureLoaded() { if (!initialized) await load(); return settings; }
   function registerRoutes(app, auth) {
+    app.get("/api/dashboard/troll-control/catalog", auth, (_req, res) => {
+      res.setHeader?.("Cache-Control", "no-store");
+      res.json({ ok: true, catalog: getTrollControlCatalog() });
+    });
     app.get("/api/dashboard/burst-roast/settings", auth, async (_req, res) => {
       try { res.json({ ok: true, settings: await ensureLoaded() }); }
       catch (error) { res.status(500).json({ ok: false, error: "Could not load Burst & Roast settings." }); }
