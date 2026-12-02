@@ -75,9 +75,10 @@ function formatTimeCheck(date = new Date()) {
   }).format(date);
   return "time check: " + formattedTime + ", wag sana d.o isa jan";
 }
-function createRunController() {
+function createRunController(metadata = {}) {
   const waiters = new Set();
   return {
+    ...metadata,
     stopped: false,
     waiters,
     stop() {
@@ -137,6 +138,24 @@ function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () =
     app.get("/api/dashboard/troll-control/catalog", auth, (_req, res) => {
       res.setHeader?.("Cache-Control", "no-store");
       res.json({ ok: true, catalog: getTrollControlCatalog() });
+    });
+    app.get("/api/dashboard/troll-control/status", auth, (_req, res) => {
+      res.setHeader?.("Cache-Control", "no-store");
+      const active_runs = [...activeRuns.values()].map(run => ({
+        thread_id: run.thread_id,
+        mode: run.mode,
+        content_mode: run.content_mode,
+        started_at: run.started_at,
+        requested_messages: run.requested_messages,
+      }));
+      res.json({
+        ok: true,
+        status: {
+          active_count: active_runs.length,
+          active_runs,
+          updated_at: new Date().toISOString(),
+        },
+      });
     });
     app.get("/api/dashboard/burst-roast/settings", auth, async (_req, res) => {
       try { res.json({ ok: true, settings: await ensureLoaded() }); }
@@ -240,7 +259,13 @@ function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () =
         const remaining = config.cooldown_seconds * 1000 - (now - (lastRunAt.get(id) || 0));
         if (remaining > 0) return res.status(429).json({ ok: false, error: "Cooldown active for a selected group. Try again in " + Math.ceil(remaining / 1000) + " seconds." });
       }
-      const controllers = new Map(threadIDs.map(id => [id, createRunController()]));
+      const controllers = new Map(threadIDs.map(id => [id, createRunController({
+        thread_id: id,
+        mode,
+        content_mode: config.content_mode,
+        started_at: new Date().toISOString(),
+        requested_messages: mode === "burst" ? config.messages_per_burst : 1,
+      })]));
       for (const id of threadIDs) { activeRuns.set(id, controllers.get(id)); lastRunAt.set(id, now); }
       res.json({ ok: true, started: true, groups: threadIDs.length, mode, content_mode: config.content_mode, messages_per_burst: config.messages_per_burst, delay_seconds: config.delay_seconds, cooldown_seconds: config.cooldown_seconds });
       void (async () => {
