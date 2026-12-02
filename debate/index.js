@@ -150,4 +150,5 @@ async function handleDebateCommand(api, event, command, args) {
 module.exports = {
   handleDebateCommand,
   initDebate: manager.initDebate,
+  stopDebateRuntime: manager.stopDebateRuntime,
 };

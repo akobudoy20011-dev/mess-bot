@@ -139,11 +139,22 @@ const {
   handleNicknameGuardEvent,
 } = require("./nickname-guard");
 
+const { loadOptionalFeature } = require("./optionalFeatureLoader");
+
+const bibleVerseFeature = loadOptionalFeature(
+  "Bible verse",
+  () => require("./bible-verse"),
+  {
+    handleVerseCommand: async () => false,
+    startBibleVerseScheduler: () => false,
+    stopBibleVerseScheduler: () => false,
+  }
+);
 const {
   handleVerseCommand,
   startBibleVerseScheduler,
   stopBibleVerseScheduler,
-} = require("./bible-verse");
+} = bibleVerseFeature;
 
 const { handleEconomyCommand } = require("./economy");
 
@@ -169,18 +180,27 @@ const {
 // ECLIPSE DEBATE
 // ============================================================
 
-const {
-  handleDebateCommand,
-  initDebate,
-} = require("./debate");
+const debateFeature = loadOptionalFeature(
+  "Debate",
+  () => require("./debate"),
+  {
+    handleDebateCommand: async () => false,
+    initDebate: async () => false,
+    stopDebateRuntime: () => false,
+  }
+);
+const { handleDebateCommand, initDebate, stopDebateRuntime } = debateFeature;
 
 // ============================================================
 // ECLIPSE INVESTIGATIONS
 // ============================================================
 
-const {
-  handleInvestigationCommand,
-} = require("./investigations");
+const investigationsFeature = loadOptionalFeature(
+  "Investigations",
+  () => require("./investigations"),
+  { handleInvestigationCommand: async () => false }
+);
+const { handleInvestigationCommand } = investigationsFeature;
 
 const { handleRpgCommand } = require("./rpg");
 
@@ -14969,6 +14989,18 @@ async function gracefulShutdown(
     shutdownGames();
   } catch (error) {
     console.error("[SYSTEM] Game shutdown failed:", error);
+  }
+
+  try {
+    stopBibleVerseScheduler();
+  } catch (error) {
+    console.error("[SYSTEM] Bible verse scheduler shutdown failed:", error);
+  }
+
+  try {
+    stopDebateRuntime();
+  } catch (error) {
+    console.error("[SYSTEM] Debate runtime shutdown failed:", error);
   }
 
   try {

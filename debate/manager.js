@@ -1042,6 +1042,18 @@ function normalizeRestoredSession(data) {
   return session;
 }
 
+function stopDebateRuntime() {
+  if (staleSweepTimer) {
+    clearInterval(staleSweepTimer);
+    staleSweepTimer = null;
+  }
+
+  for (const timer of timers.values()) {
+    clearTimeout(timer);
+  }
+  timers.clear();
+}
+
 async function initDebate(api) {
   debateApi = api;
 
@@ -1163,4 +1175,5 @@ module.exports = {
   roundPromptText,
   hintText,
   initDebate,
+  stopDebateRuntime,
 };

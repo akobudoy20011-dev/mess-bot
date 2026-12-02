@@ -515,6 +515,8 @@ async function start(api, event, mode) {
     void finish(api, session, {
       completed: false,
       reason: "⏰ Time expired. The case remains unsolved.",
+    }).catch((error) => {
+      console.error("[INVESTIGATIONS] Session timeout failed:", error?.message || error);
     });
   }, SESSION_TIMEOUT_MS);
 
