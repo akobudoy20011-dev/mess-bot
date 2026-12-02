@@ -13,6 +13,14 @@ test("listener staleness recovery remains opt-in to avoid restarting quiet healt
   assert.match(index, /watchdogMessengerConnected\s*\?\s*now\s*-\s*watchdogLastListenerActivityAt\s*:\s*0/);
 });
 
+test("Messenger outage watchdog caps its failure counter and announces the degraded state once", () => {
+  assert.match(index, /watchdogConsecutiveFailures = Math\.min\([\s\S]{0,120}WATCHDOG_FAILURE_LIMIT/);
+  assert.match(index, /else if \(!watchdogMessengerUnavailableAnnounced\)/);
+  assert.match(index, /watchdogMessengerUnavailableAnnounced = true/);
+  assert.match(index, /watchdogMessengerUnavailableAnnounced = false/);
+  assert.match(index, /Messenger remains unavailable; keeping the dashboard online/);
+});
+
 test("array-wrapped ws3-fca listener errors are normalized before classification", () => {
   const policy = require("../messengerRecoveryPolicy");
   assert.ok(index.includes("depth > 5"));
