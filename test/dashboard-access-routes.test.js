@@ -296,3 +296,65 @@ test("revoked invitations cannot be redeemed", async () => {
   );
   assert.match(redemptionSql, /revoked_at IS NULL/);
 });
+
+
+test("Troll Control profile management is owner-only while catalogue and status remain safe reads", async () => {
+  const previousOrigin = process.env.ECLIPSE_DASHBOARD_ORIGIN;
+  process.env.ECLIPSE_DASHBOARD_ORIGIN = "https://dashboard.example";
+  let role = "operator";
+  try {
+    const db = {
+      query: async sql => {
+        if (/SELECT a\\.id, a\\.email, a\\.role, a\\.status, s\\.id AS session_id/.test(sql)) {
+          return { rows: [{ id: 7, email: "operator@example.com", role, status: "active", session_id: 9 }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 1 };
+      },
+    };
+    const routes = createDashboardAccessRoutes({ app: fakeApp(), db, legacyAuth: (_req, res) => res.status(401).json({ ok: false }) });
+    const makeRequest = (method, path) => ({
+      method, path,
+      headers: {
+        origin: "https://dashboard.example",
+        authorization: "Bearer session-token",
+        cookie: "eclipse_dashboard_session=" + "a".repeat(43),
+      },
+    });
+
+    for (const [method, path] of [
+      ["GET", "/api/dashboard/troll-control/profiles"],
+      ["PUT", "/api/dashboard/troll-control/profiles/123"],
+      ["POST", "/api/dashboard/troll-control/profiles/123/apply"],
+      ["POST", "/api/dashboard/troll-control/profiles/123/rollback"],
+    ]) {
+      const res = fakeResponse();
+      let continued = false;
+      await routes.authorizeExistingRoute(makeRequest(method, path), res, () => { continued = true; });
+      assert.equal(continued, false, method + " " + path + " must be owner-only");
+      assert.equal(res.statusCode, 403);
+    }
+
+    for (const path of ["/api/dashboard/troll-control/catalog", "/api/dashboard/troll-control/status"]) {
+      const res = fakeResponse();
+      let continued = false;
+      await routes.authorizeExistingRoute(makeRequest("GET", path), res, () => { continued = true; });
+      assert.equal(continued, true, path + " should be available as a safe read");
+    }
+
+    role = "owner";
+    for (const [method, path] of [
+      ["GET", "/api/dashboard/troll-control/profiles"],
+      ["PUT", "/api/dashboard/troll-control/profiles/123"],
+      ["POST", "/api/dashboard/troll-control/profiles/123/apply"],
+      ["POST", "/api/dashboard/troll-control/profiles/123/rollback"],
+    ]) {
+      const res = fakeResponse();
+      let continued = false;
+      await routes.authorizeExistingRoute(makeRequest(method, path), res, () => { continued = true; });
+      assert.equal(continued, true, "owner should be allowed: " + method + " " + path);
+    }
+  } finally {
+    if (previousOrigin === undefined) delete process.env.ECLIPSE_DASHBOARD_ORIGIN;
+    else process.env.ECLIPSE_DASHBOARD_ORIGIN = previousOrigin;
+  }
+});
