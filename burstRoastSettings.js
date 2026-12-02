@@ -218,10 +218,16 @@ function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () =
         const preset = GROUP_PRESETS.find(item => item.id === profile?.mode_id);
         if (!preset) return res.status(404).json({ ok: false, error: "Save a supported group preset before applying it." });
         const previous = profile.previous_settings || await db.getThreadSettings(threadId);
+        // Persist the rollback snapshot before changing runtime settings. If the
+        // apply step fails partway through, the owner can still restore it.
+        await db.query(
+          "UPDATE eclipse_troll_control_profiles SET previous_settings = COALESCE(previous_settings, $2::jsonb), updated_at = NOW() WHERE thread_id = $1",
+          [threadId, JSON.stringify(previous)]
+        );
         const applied = await applyGroupSettings(threadId, { ...preset.settings });
         await db.query(
-          "UPDATE eclipse_troll_control_profiles SET previous_settings = COALESCE(previous_settings, $2::jsonb), applied_mode_id = $3, updated_at = NOW() WHERE thread_id = $1",
-          [threadId, JSON.stringify(previous), preset.id]
+          "UPDATE eclipse_troll_control_profiles SET applied_mode_id = $2, updated_at = NOW() WHERE thread_id = $1",
+          [threadId, preset.id]
         );
         res.setHeader?.("Cache-Control", "no-store");
         res.json({ ok: true, thread_id: threadId, mode_id: preset.id, applied_settings: preset.settings, rollback_available: true, settings: applied });
