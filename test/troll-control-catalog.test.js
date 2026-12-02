@@ -48,4 +48,17 @@ test("dashboard catalog route is authenticated and read-only", () => {
   assert.equal(cacheControl, "no-store");
   assert.equal(body.ok, true);
   assert.equal(body.catalog.modes.length, MODES.length);
+
+  const statusHandler = routes["/api/dashboard/troll-control/status"]?.at(-1);
+  assert.equal(typeof statusHandler, "function");
+  let statusBody;
+  let statusCacheControl;
+  statusHandler({}, {
+    setHeader(name, value) { if (name === "Cache-Control") statusCacheControl = value; },
+    json(value) { statusBody = value; },
+  });
+  assert.equal(statusCacheControl, "no-store");
+  assert.equal(statusBody.ok, true);
+  assert.equal(statusBody.status.active_count, 0);
+  assert.deepEqual(statusBody.status.active_runs, []);
 });
