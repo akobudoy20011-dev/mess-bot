@@ -15,10 +15,11 @@ const MODES = Object.freeze([
   { id: "pm-center", name: "PM Center", category: "interaction", status: "available", surface: "PM Center", description: "Owner-controlled private-message interaction tools.", controls: ["member selection", "owner authorization"] },
   { id: "pm-battles", name: "PM Battles", category: "interaction", status: "available", surface: "PM Center", description: "Owner-controlled private conversation battle flow.", controls: ["battle controls", "cognitive delay", "self-laugh settings"] },
   { id: "social-chaos-games", name: "Social Chaos & Games", category: "entertainment", status: "available", surface: "Games", description: "Existing social prompts, mini-games, trivia, and riddles.", controls: ["individual game commands"] },
-  { id: "quiet", name: "Quiet", category: "personality", status: "planned", surface: null, description: "Proposed global low-activity preset; not yet a selectable global mode.", controls: [] },
-  { id: "peace", name: "Peace", category: "personality", status: "planned", surface: null, description: "Proposed global peaceful preset; not yet a selectable global mode.", controls: [] },
+  { id: "normal", name: "Normal", category: "group preset", status: "available", surface: "Group settings", description: "Standard per-group behavior with Banat replies and games enabled.", controls: ["per-group profile", "explicit apply", "restore previous settings"] },
+  { id: "quiet", name: "Quiet", category: "group preset", status: "available", surface: "Group settings", description: "Keeps the bot and games available while disabling Banat replies in the selected group.", controls: ["per-group profile", "explicit apply"] },
+  { id: "peace", name: "Peace", category: "group preset", status: "available", surface: "Group settings", description: "Keeps the bot online but disables Banat replies and games in the selected group.", controls: ["per-group profile", "explicit apply"] },
   { id: "chaos", name: "Chaos", category: "personality", status: "planned", surface: null, description: "Proposed global preset; existing Chaos game content is separate.", controls: [] },
-  { id: "global-off", name: "Global Off", category: "personality", status: "planned", surface: null, description: "Proposed unified pause switch; existing per-feature controls remain separate.", controls: [] },
+  { id: "off", name: "Off", category: "group preset", status: "available", surface: "Group settings", description: "Disables the bot, Banat replies, and games in the selected group.", controls: ["per-group profile", "explicit apply", "manual re-enable"] },
 ]);
 
 const GROUP_PRESETS = Object.freeze([
