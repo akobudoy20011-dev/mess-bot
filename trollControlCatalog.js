@@ -54,6 +54,12 @@ function getTrollControlCatalog() {
     version: 1,
     generated_at: new Date().toISOString(),
     selection_changes_runtime: false,
+    group_presets: GROUP_PRESETS.map(preset => ({
+      id: preset.id,
+      name: preset.name,
+      description: preset.description,
+      settings: { ...preset.settings },
+    })),
     modes: MODES.map(mode => ({ ...mode, controls: [...mode.controls] })),
   };
 }
