@@ -9,10 +9,19 @@
  */
 
 const db = require("./db");
+const { connectWithRetry } = require("./startup-retry");
 
 async function boot() {
   try {
-    await db.connect();
+    await connectWithRetry(() => db.connect(), {
+      maxAttempts: 3,
+      delays: [1_000, 3_000],
+      log: ({ attempt, nextAttempt, maxAttempts, delayMs, code }) => {
+        console.warn("[BOOT] Transient Neon connection failure; retrying startup:", {
+          attempt, nextAttempt, maxAttempts, delay_ms: delayMs, code
+        });
+      }
+    });
     console.log("[BOOT] Neon database connected before ECLIPSE runtime.");
   } catch (error) {
     console.error("[BOOT] Database initialization failed:", String(error?.code || error?.name || "DB_INIT_FAILED"));
