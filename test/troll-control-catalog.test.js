@@ -1,0 +1,27 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { MODES, getTrollControlCatalog } = require("../trollControlCatalog");
+
+test("catalog separates implemented capabilities from proposed global presets", () => {
+  const catalog = getTrollControlCatalog();
+  const byId = new Map(catalog.modes.map(mode => [mode.id, mode]));
+
+  assert.equal(catalog.version, 1);
+  assert.equal(catalog.selection_changes_runtime, false);
+  for (const id of ["banat", "normal-spam", "dogmode", "custom-text", "burst", "roast", "jaiden-target", "pm-center", "pm-battles", "social-chaos-games"]) {
+    assert.equal(byId.get(id)?.status, "available", id + " should be backed by an existing feature");
+  }
+  for (const id of ["quiet", "peace", "chaos", "global-off"]) {
+    assert.equal(byId.get(id)?.status, "planned", id + " must not be advertised as an existing global mode");
+    assert.equal(byId.get(id)?.surface, null);
+  }
+  assert.equal(MODES.length, catalog.modes.length);
+});
+
+test("catalog responses do not expose mutable internal arrays", () => {
+  const first = getTrollControlCatalog();
+  first.modes[0].controls.push("mutated");
+  assert.equal(getTrollControlCatalog().modes[0].controls.includes("mutated"), false);
+});
