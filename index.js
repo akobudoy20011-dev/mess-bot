@@ -4181,6 +4181,23 @@ const burstRoastSettings = createBurstRoastSettings({
   getApi: () => activeMessengerApi && activeListenerGeneration > 0 ? activeMessengerApi : null,
   isKnownGroup: threadId => dashboardKnownGroups.has(String(threadId)),
   send: (api, message, threadID) => sendMessengerMessage(api, message, threadID),
+  applyGroupSettings: async (threadID, updates) => {
+    const settings = await db.setThreadSettings(threadID, updates);
+    const banatEnabled = settings.roast_enabled === true || settings.slash_pool_enabled === true;
+    const banatModeWasDisabled = updates.roast_enabled === false || updates.slash_pool_enabled === false;
+    if (settings.bot_enabled === false || !banatEnabled) {
+      setBanatConversationMode(threadID, false);
+      if (typeof clearBanatBurstState === "function") clearBanatBurstState(threadID);
+    } else {
+      if (banatModeWasDisabled && typeof clearBanatBurstState === "function") clearBanatBurstState(threadID);
+      setBanatConversationMode(threadID, true);
+    }
+    const labels = { bot_enabled: "bot", roast_enabled: "/ Banat", slash_pool_enabled: "\\ Banat", fun_enabled: "games" };
+    for (const [key, value] of Object.entries(updates)) {
+      pushDashboardEvent("group", "Troll Control preset set " + labels[key] + " " + (value ? "on" : "off") + " in group " + threadID + ".");
+    }
+    return settings;
+  },
 });
 
 burstRoastSettings.registerRoutes(app, requireDashboardAccess);

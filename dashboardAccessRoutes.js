@@ -105,7 +105,7 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
   }
 
   const safeReadPatterns = [
-    /^\/api\/dashboard\/(?:status|snapshot|health|delivery-analytics|events(?:\/stream)?|analytics|groups(?:\/[^/]+\/members)?|jaiden-target-countdown\/settings|setnn\/(?:status|completion-message)|removenn\/status|preferences\/(?:reaction|appearance))$/,
+    /^\/api\/dashboard\/(?:status|snapshot|health|delivery-analytics|events(?:\/stream)?|analytics|groups(?:\/[^/]+\/members)?|jaiden-target-countdown\/settings|setnn\/(?:status|completion-message)|removenn\/status|preferences\/(?:reaction|appearance)|troll-control\/(?:catalog|status))$/,
   ];
   const operatorMutationPatterns = [
     ["POST", /^\/api\/dashboard\/bot\/(?:start|stop)$/],

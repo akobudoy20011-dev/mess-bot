@@ -5,6 +5,7 @@ const { startTyping, stopTyping } = require("./typingIndicator");
 const { sendGroupMessage, setMessageReaction } = require("./messengerApiCompat");
 const DOGMODE_BANATS = require("./dogmodeBanats");
 const NORMAL_SPAM_BANATS = require("./normalSpamBanats");
+const { GROUP_PRESETS, getTrollControlCatalog } = require("./trollControlCatalog");
 
 const DEFAULTS = Object.freeze({
   messages_per_burst: 700,
@@ -74,9 +75,10 @@ function formatTimeCheck(date = new Date()) {
   }).format(date);
   return "time check: " + formattedTime + ", wag sana d.o isa jan";
 }
-function createRunController() {
+function createRunController(metadata = {}) {
   const waiters = new Set();
   return {
+    ...metadata,
     stopped: false,
     waiters,
     stop() {
@@ -112,7 +114,7 @@ function reactLaugh(api, messageID) {
     console.warn("[BURST-ROAST] Auto-laugh reaction failed:", error?.message || error);
   });
 }
-function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () => false, send = null, random = Math.random, getNow = () => new Date() }) {
+function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () => false, send = null, random = Math.random, getNow = () => new Date(), applyGroupSettings = (threadId, updates) => db.setThreadSettings(threadId, updates) }) {
   let settings = { ...DEFAULTS };
   let initialized = false;
   const lastRunAt = new Map();
@@ -133,6 +135,137 @@ function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () =
   }
   async function ensureLoaded() { if (!initialized) await load(); return settings; }
   function registerRoutes(app, auth) {
+    app.get("/api/dashboard/troll-control/catalog", auth, (_req, res) => {
+      res.setHeader?.("Cache-Control", "no-store");
+      res.json({ ok: true, catalog: getTrollControlCatalog() });
+    });
+    app.get("/api/dashboard/troll-control/status", auth, (_req, res) => {
+      res.setHeader?.("Cache-Control", "no-store");
+      const active_runs = [...activeRuns.values()].map(run => ({
+        thread_id: run.thread_id,
+        mode: run.mode,
+        content_mode: run.content_mode,
+        started_at: run.started_at,
+        requested_messages: run.requested_messages,
+      }));
+      res.json({
+        ok: true,
+        status: {
+          active_count: active_runs.length,
+          active_runs,
+          updated_at: new Date().toISOString(),
+        },
+      });
+    });
+    const ensureProfilesTable = async () => {
+      await db.query(`CREATE TABLE IF NOT EXISTS eclipse_troll_control_profiles (
+        thread_id TEXT PRIMARY KEY,
+        mode_id TEXT NOT NULL,
+        previous_settings JSONB,
+        applied_mode_id TEXT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+      await db.query("ALTER TABLE eclipse_troll_control_profiles ADD COLUMN IF NOT EXISTS previous_settings JSONB");
+      await db.query("ALTER TABLE eclipse_troll_control_profiles ADD COLUMN IF NOT EXISTS applied_mode_id TEXT");
+    };
+    app.get("/api/dashboard/troll-control/profiles", auth, async (_req, res) => {
+      try {
+        await ensureProfilesTable();
+        const { rows } = await db.query(
+          "SELECT thread_id, mode_id, applied_mode_id, (previous_settings IS NOT NULL) AS rollback_available, updated_at FROM eclipse_troll_control_profiles ORDER BY updated_at DESC"
+        );
+        res.setHeader?.("Cache-Control", "no-store");
+        res.json({ ok: true, profiles: rows });
+      } catch (error) {
+        res.status(500).json({ ok: false, error: "Could not load Troll Control profiles." });
+      }
+    });
+    app.put("/api/dashboard/troll-control/profiles/:threadId", auth, express.json({ limit: "2kb" }), async (req, res) => {
+      const threadId = String(req.params?.threadId || "").trim();
+      const modeId = String(req.body?.mode_id || "").trim();
+      if (!threadId || !isKnownGroup(threadId)) {
+        return res.status(400).json({ ok: false, error: "Refresh the group list and select a known group." });
+      }
+      if (!GROUP_PRESETS.some(preset => preset.id === modeId)) {
+        return res.status(400).json({ ok: false, error: "Choose a supported group preset." });
+      }
+      try {
+        await ensureProfilesTable();
+        const { rows } = await db.query(
+          `INSERT INTO eclipse_troll_control_profiles (thread_id, mode_id, updated_at)
+           VALUES ($1, $2, NOW())
+           ON CONFLICT (thread_id) DO UPDATE SET mode_id = EXCLUDED.mode_id, updated_at = NOW()
+           RETURNING thread_id, mode_id, applied_mode_id, (previous_settings IS NOT NULL) AS rollback_available, updated_at`,
+          [threadId, modeId]
+        );
+        res.json({ ok: true, profile: rows[0], runtime_changed: false });
+      } catch (error) {
+        res.status(500).json({ ok: false, error: "Could not save Troll Control profile." });
+      }
+    });
+    app.post("/api/dashboard/troll-control/profiles/:threadId/apply", auth, express.json({ limit: "2kb" }), async (req, res) => {
+      const threadId = String(req.params?.threadId || "").trim();
+      if (!threadId || !isKnownGroup(threadId)) {
+        return res.status(400).json({ ok: false, error: "Refresh the group list and select a known group." });
+      }
+      try {
+        await ensureProfilesTable();
+        const { rows } = await db.query(
+          "SELECT mode_id, previous_settings FROM eclipse_troll_control_profiles WHERE thread_id = $1 LIMIT 1",
+          [threadId]
+        );
+        const profile = rows[0];
+        const preset = GROUP_PRESETS.find(item => item.id === profile?.mode_id);
+        if (!preset) return res.status(404).json({ ok: false, error: "Save a supported group preset before applying it." });
+        const previous = profile.previous_settings || await db.getThreadSettings(threadId);
+        // Persist the rollback snapshot before changing runtime settings. If the
+        // apply step fails partway through, the owner can still restore it.
+        await db.query(
+          "UPDATE eclipse_troll_control_profiles SET previous_settings = COALESCE(previous_settings, $2::jsonb), updated_at = NOW() WHERE thread_id = $1",
+          [threadId, JSON.stringify(previous)]
+        );
+        const applied = await applyGroupSettings(threadId, { ...preset.settings });
+        await db.query(
+          "UPDATE eclipse_troll_control_profiles SET applied_mode_id = $2, updated_at = NOW() WHERE thread_id = $1",
+          [threadId, preset.id]
+        );
+        res.setHeader?.("Cache-Control", "no-store");
+        res.json({ ok: true, thread_id: threadId, mode_id: preset.id, applied_settings: preset.settings, rollback_available: true, settings: applied });
+      } catch (error) {
+        res.status(500).json({ ok: false, error: "Could not apply the saved group preset." });
+      }
+    });
+    app.post("/api/dashboard/troll-control/profiles/:threadId/rollback", auth, express.json({ limit: "2kb" }), async (req, res) => {
+      const threadId = String(req.params?.threadId || "").trim();
+      if (!threadId || !isKnownGroup(threadId)) {
+        return res.status(400).json({ ok: false, error: "Refresh the group list and select a known group." });
+      }
+      try {
+        await ensureProfilesTable();
+        const { rows } = await db.query(
+          "SELECT previous_settings FROM eclipse_troll_control_profiles WHERE thread_id = $1 LIMIT 1",
+          [threadId]
+        );
+        const previous = rows[0]?.previous_settings;
+        if (!previous || typeof previous !== "object") {
+          return res.status(409).json({ ok: false, error: "There is no saved pre-apply configuration to restore." });
+        }
+        const restored = await applyGroupSettings(threadId, {
+          bot_enabled: previous.bot_enabled !== false,
+          roast_enabled: previous.roast_enabled === true,
+          slash_pool_enabled: previous.slash_pool_enabled === true,
+          fun_enabled: previous.fun_enabled === true,
+        });
+        await db.query(
+          "UPDATE eclipse_troll_control_profiles SET previous_settings = NULL, applied_mode_id = NULL, updated_at = NOW() WHERE thread_id = $1",
+          [threadId]
+        );
+        res.setHeader?.("Cache-Control", "no-store");
+        res.json({ ok: true, thread_id: threadId, restored: true, settings: restored });
+      } catch (error) {
+        res.status(500).json({ ok: false, error: "Could not restore the previous group settings." });
+      }
+    });
     app.get("/api/dashboard/burst-roast/settings", auth, async (_req, res) => {
       try { res.json({ ok: true, settings: await ensureLoaded() }); }
       catch (error) { res.status(500).json({ ok: false, error: "Could not load Burst & Roast settings." }); }
@@ -235,7 +368,13 @@ function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () =
         const remaining = config.cooldown_seconds * 1000 - (now - (lastRunAt.get(id) || 0));
         if (remaining > 0) return res.status(429).json({ ok: false, error: "Cooldown active for a selected group. Try again in " + Math.ceil(remaining / 1000) + " seconds." });
       }
-      const controllers = new Map(threadIDs.map(id => [id, createRunController()]));
+      const controllers = new Map(threadIDs.map(id => [id, createRunController({
+        thread_id: id,
+        mode,
+        content_mode: config.content_mode,
+        started_at: new Date().toISOString(),
+        requested_messages: mode === "burst" ? config.messages_per_burst : 1,
+      })]));
       for (const id of threadIDs) { activeRuns.set(id, controllers.get(id)); lastRunAt.set(id, now); }
       res.json({ ok: true, started: true, groups: threadIDs.length, mode, content_mode: config.content_mode, messages_per_burst: config.messages_per_burst, delay_seconds: config.delay_seconds, cooldown_seconds: config.cooldown_seconds });
       void (async () => {
