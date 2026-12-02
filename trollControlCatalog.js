@@ -21,6 +21,33 @@ const MODES = Object.freeze([
   { id: "global-off", name: "Global Off", category: "personality", status: "planned", surface: null, description: "Proposed unified pause switch; existing per-feature controls remain separate.", controls: [] },
 ]);
 
+const GROUP_PRESETS = Object.freeze([
+  {
+    id: "normal",
+    name: "Normal",
+    description: "Standard group behavior with Banat replies and games enabled.",
+    settings: Object.freeze({ bot_enabled: true, roast_enabled: true, slash_pool_enabled: false, fun_enabled: true }),
+  },
+  {
+    id: "quiet",
+    name: "Quiet",
+    description: "Keeps the bot and games available while disabling Banat replies.",
+    settings: Object.freeze({ bot_enabled: true, roast_enabled: false, slash_pool_enabled: false, fun_enabled: true }),
+  },
+  {
+    id: "peace",
+    name: "Peace",
+    description: "Keeps the bot online but disables Banat replies and games.",
+    settings: Object.freeze({ bot_enabled: true, roast_enabled: false, slash_pool_enabled: false, fun_enabled: false }),
+  },
+  {
+    id: "off",
+    name: "Off",
+    description: "Disables the bot, Banat replies, and games for this group.",
+    settings: Object.freeze({ bot_enabled: false, roast_enabled: false, slash_pool_enabled: false, fun_enabled: false }),
+  },
+]);
+
 function getTrollControlCatalog() {
   return {
     version: 1,
@@ -30,4 +57,4 @@ function getTrollControlCatalog() {
   };
 }
 
-module.exports = { MODES, getTrollControlCatalog };
+module.exports = { MODES, GROUP_PRESETS, getTrollControlCatalog };
