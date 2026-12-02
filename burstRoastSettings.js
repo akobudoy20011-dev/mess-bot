@@ -5,7 +5,7 @@ const { startTyping, stopTyping } = require("./typingIndicator");
 const { sendGroupMessage, setMessageReaction } = require("./messengerApiCompat");
 const DOGMODE_BANATS = require("./dogmodeBanats");
 const NORMAL_SPAM_BANATS = require("./normalSpamBanats");
-const { getTrollControlCatalog } = require("./trollControlCatalog");
+const { MODES, getTrollControlCatalog } = require("./trollControlCatalog");
 
 const DEFAULTS = Object.freeze({
   messages_per_burst: 700,
@@ -156,6 +156,52 @@ function createBurstRoastSettings({ db, getApi = () => null, isKnownGroup = () =
           updated_at: new Date().toISOString(),
         },
       });
+    });
+    const requireOwner = (req, res, next) => {
+      if (req.dashboardAccount?.role !== "owner") {
+        return res.status(403).json({ ok: false, error: "Owner access is required." });
+      }
+      return next();
+    };
+    const ensureProfilesTable = () => db.query(`CREATE TABLE IF NOT EXISTS eclipse_troll_control_profiles (
+      thread_id TEXT PRIMARY KEY,
+      mode_id TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+    app.get("/api/dashboard/troll-control/profiles", auth, requireOwner, async (_req, res) => {
+      try {
+        await ensureProfilesTable();
+        const { rows } = await db.query(
+          "SELECT thread_id, mode_id, updated_at FROM eclipse_troll_control_profiles ORDER BY updated_at DESC"
+        );
+        res.setHeader?.("Cache-Control", "no-store");
+        res.json({ ok: true, profiles: rows });
+      } catch (error) {
+        res.status(500).json({ ok: false, error: "Could not load Troll Control profiles." });
+      }
+    });
+    app.put("/api/dashboard/troll-control/profiles/:threadId", auth, requireOwner, express.json({ limit: "2kb" }), async (req, res) => {
+      const threadId = String(req.params?.threadId || "").trim();
+      const modeId = String(req.body?.mode_id || "").trim();
+      if (!threadId || !isKnownGroup(threadId)) {
+        return res.status(400).json({ ok: false, error: "Refresh the group list and select a known group." });
+      }
+      if (!MODES.some(mode => mode.id === modeId && mode.status === "available")) {
+        return res.status(400).json({ ok: false, error: "Choose an implemented mode from the catalogue." });
+      }
+      try {
+        await ensureProfilesTable();
+        const { rows } = await db.query(
+          `INSERT INTO eclipse_troll_control_profiles (thread_id, mode_id, updated_at)
+           VALUES ($1, $2, NOW())
+           ON CONFLICT (thread_id) DO UPDATE SET mode_id = EXCLUDED.mode_id, updated_at = NOW()
+           RETURNING thread_id, mode_id, updated_at`,
+          [threadId, modeId]
+        );
+        res.json({ ok: true, profile: rows[0], runtime_changed: false });
+      } catch (error) {
+        res.status(500).json({ ok: false, error: "Could not save Troll Control profile." });
+      }
     });
     app.get("/api/dashboard/burst-roast/settings", auth, async (_req, res) => {
       try { res.json({ ok: true, settings: await ensureLoaded() }); }
