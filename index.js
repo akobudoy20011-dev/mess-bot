@@ -139,11 +139,22 @@ const {
   handleNicknameGuardEvent,
 } = require("./nickname-guard");
 
+const { loadOptionalFeature } = require("./optionalFeatureLoader");
+
+const bibleVerseFeature = loadOptionalFeature(
+  "Bible verse",
+  () => require("./bible-verse"),
+  {
+    handleVerseCommand: async () => false,
+    startBibleVerseScheduler: () => false,
+    stopBibleVerseScheduler: () => false,
+  }
+);
 const {
   handleVerseCommand,
   startBibleVerseScheduler,
   stopBibleVerseScheduler,
-} = require("./bible-verse");
+} = bibleVerseFeature;
 
 const { handleEconomyCommand } = require("./economy");
 
@@ -169,10 +180,15 @@ const {
 // ECLIPSE DEBATE
 // ============================================================
 
-const {
-  handleDebateCommand,
-  initDebate,
-} = require("./debate");
+const debateFeature = loadOptionalFeature(
+  "Debate",
+  () => require("./debate"),
+  {
+    handleDebateCommand: async () => false,
+    initDebate: async () => false,
+  }
+);
+const { handleDebateCommand, initDebate } = debateFeature;
 
 // ============================================================
 // ECLIPSE INVESTIGATIONS
