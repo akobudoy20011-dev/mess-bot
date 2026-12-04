@@ -304,11 +304,13 @@ test("Jaiden extend cooldown defaults to a 3-second quiet period and scopes pend
   const start = source.indexOf("function scheduleJaidenReply");
   const end = source.indexOf("function clearJaidenCooldownState", start);
   const body = source.slice(start, end);
-  assert.match(body, /threadKey \+ ":" \+ targetKey/);
-  assert.match(body, /Math\.max\(3, Math\.min\(120/);
-  assert.match(body, /Number\(settings\.interval_seconds\) \|\| 3/);
-  assert.match(body, /if \(state\.timer\) clearTimeout\(state\.timer\)/);
-  assert.match(body, /state\.latest = job/);
+  assert.match(body, /jaidenCooldownRuntime\.schedule\(threadKey, targetKey, job, settings\)/);
+  const cooldown = read("jaiden-cooldown-runtime.js");
+  assert.match(cooldown, /threadKey \+ ":" \+ targetKey/);
+  assert.match(cooldown, /Math\.max\(3, Math\.min\(120/);
+  assert.match(cooldown, /Number\(settings\.interval_seconds\) \|\| 3/);
+  assert.match(cooldown, /clearTimeoutFn\(state\.timer\)/);
+  assert.match(cooldown, /state\.latest = job/);
   assert.match(source, /skipTyping: job\.typingEnabled === false/);
   const ordinaryStart = source.indexOf("// Ordinary Banat replies require");
   const ordinaryEnd = source.indexOf("// HUMAN / BANAT WIRING", ordinaryStart);
