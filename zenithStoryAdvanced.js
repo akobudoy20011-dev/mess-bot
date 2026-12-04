@@ -65,6 +65,28 @@ function registerZenithStoryAdvancedRoutes({ app, db, auth } = {}) {
     try {const ttl=Math.max(5,Math.min(1440,Number(req.body?.ttlMinutes)||60));const token=crypto.randomBytes(32).toString("base64url");const expiresAt=new Date(Date.now()+ttl*60000);await ensureSchema();const {rows}=await db.query("UPDATE eclipse_zenith_story_profiles SET preview_token_hash=$2,preview_expires_at=$3 WHERE slug=$1 RETURNING slug,preview_expires_at",[req.params.slug,hashToken(token),expiresAt]);if(!rows[0])return res.status(404).json({ok:false,error:"Story profile not found."});return res.json({ok:true,previewPath:"/zenith/"+rows[0].slug+"?preview="+token,expiresAt:rows[0].preview_expires_at});}
     catch(e){return fail(res,e,"Could not create preview link.");}
   });
+  app.post("/api/dashboard/zenith/media", protect, require("express").raw({type:["image/jpeg","image/png","image/webp","image/gif","audio/mpeg","audio/mp4","audio/wav","audio/ogg"],limit:"8mb"}), async (req,res) => {
+    try {
+      const cloud=String(process.env.CLOUDINARY_CLOUD_NAME||"").trim();
+      const apiKey=String(process.env.CLOUDINARY_API_KEY||"").trim();
+      const secret=String(process.env.CLOUDINARY_API_SECRET||"").trim();
+      if(!cloud||!apiKey||!secret)return res.status(503).json({ok:false,error:"Media uploads are not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET on the bot service."});
+      const mime=String(req.headers["content-type"]||"").toLowerCase();
+      const allowed=new Set(["image/jpeg","image/png","image/webp","image/gif","audio/mpeg","audio/mp4","audio/wav","audio/ogg"]);
+      if(!allowed.has(mime)||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(400).json({ok:false,error:"Upload a supported image or audio file."});
+      if(req.body.length>8*1024*1024)return res.status(413).json({ok:false,error:"Media files must be 8 MB or smaller."});
+      const timestamp=Math.floor(Date.now()/1000);
+      const folder="eclipse/zenith";
+      const signature=crypto.createHmac("sha1",secret).update("folder="+folder+"&timestamp="+timestamp).digest("hex");
+      const form=new FormData();
+      form.append("file",new Blob([req.body],{type:mime}),"zenith-upload");
+      form.append("api_key",apiKey);form.append("timestamp",String(timestamp));form.append("folder",folder);form.append("signature",signature);
+      const response=await fetch("https://api.cloudinary.com/v1_1/"+encodeURIComponent(cloud)+"/auto/upload",{method:"POST",body:form});
+      const payload=await response.json().catch(()=>({}));
+      if(!response.ok||typeof payload.secure_url!=="string"||!payload.secure_url.startsWith("https://"))return res.status(502).json({ok:false,error:"The media provider rejected the upload."});
+      return res.status(201).json({ok:true,url:payload.secure_url,resourceType:payload.resource_type,format:payload.format,bytes:payload.bytes});
+    } catch(e){return fail(res,e,"Could not upload story media.");}
+  });
   app.get("/api/zenith/story/:slug", async (req,res) => {
     try {await publishDue();await ensureSchema();const {rows}=await db.query("SELECT published_data,draft_data,preview_token_hash,preview_expires_at,published_at FROM eclipse_zenith_story_profiles WHERE slug=$1 LIMIT 1",[req.params.slug]);if(!rows[0])return res.status(404).json({ok:false,error:"Story not found."});const r=rows[0];const token=String(req.query?.preview||"");const isPreview=Boolean(token&&r.preview_token_hash&&r.preview_expires_at&&new Date(r.preview_expires_at).getTime()>Date.now()&&crypto.timingSafeEqual(Buffer.from(hashToken(token)),Buffer.from(r.preview_token_hash)));res.setHeader("Cache-Control","no-store");if(!r.published_data&&!isPreview)return res.status(404).json({ok:false,error:"This story has not been published."});return res.json({ok:true,published:Boolean(r.published_data),preview:isPreview,story:normalizeStory(isPreview?r.draft_data:r.published_data),publishedAt:r.published_at||null});}
     catch(e){return fail(res,e,"Could not load story.");}
