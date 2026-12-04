@@ -103,6 +103,7 @@ const { createDashboardSseClients } = require("./dashboardSseClients");
 const { createDashboardAccessRoutes } = require("./dashboardAccessRoutes");
 const { createSpotifyListeningRooms } = require("./spotifyListeningRooms");
 const { registerZenithStoryRoutes } = require("./zenithStory");
+const { registerZenithStoryAdvancedRoutes } = require("./zenithStoryAdvanced");
 const { login } = require("ws3-fca");
 const { resolveAddressFromHeaders } = require("./reverseGeocode");
 
@@ -3836,6 +3837,7 @@ app.use(express.json({
     !/^\/api\/dashboard\/groups\/[^/]+\/profile$/.test(req.path) &&
     !/^\/api\/dashboard\/auto-welcome(?:\/|$)/.test(req.path) &&
     !/^\/api\/dashboard\/jaiden-auto-target\/personality$/.test(req.path) &&
+    !/^\/api\/dashboard\/zenith\/media$/.test(req.path) &&
     Boolean(req.is("application/json")),
 }));
 
@@ -4174,7 +4176,9 @@ if (/^(1|true|yes|on)$/i.test(process.env.ECLIPSE_DASHBOARD_ACCESS_ENABLED || ""
 
 // Persistent Spotify rooms use the same individual dashboard-session auth as the rest of the API.
 createSpotifyListeningRooms({ app, db, auth: requireDashboardAccess });
-registerZenithStoryRoutes({ app, db, auth: requireDashboardAccess });
+const requireZenithOwner = (req, res, next) => requireDashboardAccess(req, res, () => req.dashboardAccount?.role === "owner" ? next() : res.status(403).json({ ok:false, error:"Owner access is required." }));
+registerZenithStoryRoutes({ app, db, auth: requireZenithOwner });
+registerZenithStoryAdvancedRoutes({ app, db, auth: requireDashboardAccess });
 
 // Authenticated, read-only Neon inspection and encrypted dashboard AI settings.
 registerDatabaseAiCenterRoutes(app, requireDashboardAccess);
@@ -4932,6 +4936,10 @@ app.use(
   )
 );
 
+app.get("/zenith/:slug", (req, res, next) => {
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/i.test(req.params.slug)) return next();
+  return res.sendFile(path.join(__dirname, "public", "zenith", "index.html"));
+});
 
 app.get("/", (_req, res) => {
   res.status(200).send(
