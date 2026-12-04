@@ -7663,8 +7663,14 @@ function detachActiveMessengerListener() {
   activeMessengerApi = null;
   activeMqttStopHandle = null;
   activeMqttListenerCallback = null;
+  loginInProgress = false;
 
   stopMqttActivityWatchdog();
+  if (proxyGateRetryTimer) {
+    clearTimeout(proxyGateRetryTimer);
+    proxyGateRetryTimer = null;
+  }
+  proxyGatePending = false;
   if (loginRetryTimer) {
     clearTimeout(loginRetryTimer);
     loginRetryTimer = null;
@@ -7919,6 +7925,12 @@ function fallbackFromRejectedDurableSession() {
 }
 
 function attemptLogin() {
+  // A dashboard disconnect is a platform-level pause, not a logout. Ignore
+  // late proxy-verification/retry callbacks until an explicit reconnect.
+  if (dashboardBotPaused) {
+    return;
+  }
+
   if (isMessengerProxyEnabled() && !messengerProxyUsage.isAllowed()) {
     dashboardLoginError = "Messenger login is paused by the proxy bandwidth safety guard or because usage accounting is unavailable.";
     console.error("[PROXY USAGE] Login blocked: bandwidth meter is not ready or the 1.8 GB safety cap has been reached.");
