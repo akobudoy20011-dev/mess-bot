@@ -1024,6 +1024,134 @@ async def social_command(
     await interaction.response.send_message(text)
 
 
+def chamber_scope_for(interaction: discord.Interaction) -> str:
+    return f"{scope_for(interaction)}:channel:{interaction.channel_id}"
+
+
+@bot.tree.command(name="chamber", description="Play ECLIPSE Last Chamber with your server")
+@app_commands.describe(action="Chamber action", wager="Your wager (100,000–2,000,000)", mode="Standard or jackpot lobby")
+@app_commands.choices(action=[
+    app_commands.Choice(name="Create lobby", value="create"),
+    app_commands.Choice(name="Join lobby", value="join"),
+    app_commands.Choice(name="Join jackpot", value="jackpot"),
+    app_commands.Choice(name="Leave lobby", value="leave"),
+    app_commands.Choice(name="Start game", value="start"),
+    app_commands.Choice(name="Status", value="status"),
+    app_commands.Choice(name="Cash out", value="cashout"),
+    app_commands.Choice(name="Continue", value="continue"),
+    app_commands.Choice(name="Cancel lobby", value="cancel"),
+    app_commands.Choice(name="History", value="history"),
+    app_commands.Choice(name="Rules", value="rules"),
+])
+@app_commands.choices(mode=[
+    app_commands.Choice(name="Standard · 2+ players", value="standard"),
+    app_commands.Choice(name="Jackpot · 4+ players", value="jackpot"),
+])
+async def chamber_command(
+    interaction: discord.Interaction,
+    action: app_commands.Choice[str],
+    wager: app_commands.Range[int, 100_000, 2_000_000] | None = None,
+    mode: app_commands.Choice[str] | None = None,
+) -> None:
+    manager = bot.chamber
+    if manager is None:
+        await interaction.response.send_message("Last Chamber is not initialized.", ephemeral=True)
+        return
+    session_scope = chamber_scope_for(interaction)
+    wallet_scope = scope_for(interaction)
+    user_id = str(interaction.user.id)
+    selected = action.value
+    try:
+        if selected == "rules":
+            await interaction.response.send_message(await manager.rules(), ephemeral=True)
+            return
+        if selected == "history":
+            history = await manager.history(session_scope, user_id)
+            totals = history["totals"]
+            recent = history["recent"]
+            recent_lines = [
+                f"#{row['id']} · {row['status'].upper()} · wager {row['wager']:,} · payout {row['payout']:,} · survived {row['survived_rounds']} rounds"
+                for row in recent
+            ] or ["No completed chamber games yet."]
+            await interaction.response.send_message(
+                "🌑 LAST CHAMBER · YOUR RECORD\n"
+                f"Games: {totals.get('games', 0)} · Wins: {totals.get('victories', 0)} · Eliminations: {totals.get('eliminations', 0)}\n"
+                f"Rounds survived: {totals.get('survived', 0)}\n"
+                f"Coins won: {int(totals.get('coins_won', 0)):,} · Coins lost: {int(totals.get('coins_lost', 0)):,}\n\n"
+                + "\n".join(recent_lines),
+                ephemeral=True,
+            )
+            return
+        if selected == "create":
+            session = await manager.create(
+                session_scope, wallet_scope, str(interaction.channel_id), user_id,
+                mode.value if mode else "standard",
+            )
+            await interaction.response.send_message(manager.status_text(session))
+            return
+        if selected in {"join", "jackpot"}:
+            if wager is None:
+                await interaction.response.send_message("Provide a wager. Standard minimum is 100,000; jackpot minimum is 500,000.", ephemeral=True)
+                return
+            selected_mode = "jackpot" if selected == "jackpot" else (mode.value if mode else None)
+            session = await manager.join(
+                session_scope, wallet_scope, str(interaction.channel_id), user_id,
+                interaction.user.display_name, wager, selected_mode,
+            )
+            await interaction.response.send_message(manager.status_text(session))
+            return
+        if selected == "status":
+            session = manager.sessions.get(session_scope)
+            if not session:
+                await interaction.response.send_message("No chamber is open in this channel.", ephemeral=True)
+            else:
+                await interaction.response.send_message(manager.status_text(session))
+            return
+        if selected == "leave":
+            session = await manager.leave(session_scope, user_id)
+            await interaction.response.send_message(
+                "Your lobby wager was refunded.\n" + (
+                    manager.status_text(session) if session["status"] == "lobby"
+                    else "The empty chamber was closed."
+                )
+            )
+            return
+        if selected == "start":
+            session = await manager.start(session_scope, user_id)
+            await interaction.response.send_message(
+                "🌑 THE CHAMBER IS SEALED.\n" + manager.status_text(session)
+            )
+            return
+        if selected == "cashout":
+            result = await manager.cashout(session_scope, user_id)
+            await interaction.response.send_message(
+                f"♡ You cashed out {result['amount']:,} coins.\n" +
+                manager.status_text(result["session"]),
+                ephemeral=True,
+            )
+            return
+        if selected == "continue":
+            session = await manager.continue_game(session_scope, user_id)
+            await interaction.response.send_message(
+                "🌑 You chose to continue. The chamber keeps turning.\n" +
+                manager.status_text(session),
+                ephemeral=True,
+            )
+            return
+        if selected == "cancel":
+            permissions = getattr(interaction.user, "guild_permissions", None)
+            is_admin = bool(permissions and (permissions.administrator or permissions.manage_guild))
+            refunded = await manager.cancel(session_scope, user_id, is_admin=is_admin)
+            await interaction.response.send_message(
+                f"🌑 Lobby cancelled. {refunded} player wager(s) refunded."
+            )
+            return
+        await interaction.response.send_message("Unknown chamber action.", ephemeral=True)
+    except ValueError as error:
+        await interaction.response.send_message(str(error), ephemeral=True)
+
+
+
 async def run() -> None:
     token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
     if not token:
