@@ -1,17 +1,56 @@
 # ECLIPSE Discord runtime
 
-This runtime is being added inside the existing `mess-bot` repository. It is not a separate repository or Render service.
+The Discord bot lives inside the existing mess-bot repository. It is not a separate repository or Render service.
 
 ## Runtime contract
 
 - The Node ECLIPSE host supervises Discord as an independent child process.
-- Discord credentials are read only from `DISCORD_BOT_TOKEN`; never commit or print the token.
-- The Discord child must not bind the public Render `PORT`. The parent dashboard owns that port.
-- Health is reported to the parent over stdout IPC; the child must stop cleanly on SIGTERM.
-- Discord game sessions and player records must be platform/guild/channel scoped in the existing Neon database. Do not reuse Messenger thread IDs or mutate Messenger tables.
-- A missing token leaves Discord stopped and must not prevent Messenger startup.
-- No production service, database migration, or deployment is performed by this feature branch.
+- Discord credentials are read only from DISCORD_BOT_TOKEN; never commit, log, or display the token.
+- The Discord child does not bind the public Render PORT; the parent dashboard owns that port.
+- Readiness and health heartbeats are sent to the parent over stdout IPC.
+- SIGTERM triggers bounded graceful shutdown; the parent may force-stop the child if needed.
+- Discord game profiles, question cycles, exam progress, wagers, and Last Chamber tables are namespaced separately from Messenger data in the existing Neon database.
+- On Discord process startup, pending reserved wagers are refunded so a restart cannot strand coins in an unfinished interactive game.
+- A missing token leaves Discord stopped and must not prevent legacy Messenger startup.
 
-## Delivery status
+## Discord commands currently implemented
 
-The repository currently contains the shared runtime supervisor and the Messenger game implementation. The Discord adapter, Discord interaction handlers, and platform-scoped game persistence are still being implemented and must pass CI before this runtime is enabled in Render.
+- /games, /balance
+- /game rps: Messenger shared RPS rules, best-of-three, streak multiplier.
+- /game roll: SAFE / BALANCED / RISKY tiers, custom die sides, cash-out / 50-50 ladder.
+- /game coinflip: heads/tails wager and cash-out / 50-50 ladder.
+- /game guess: configurable range, three attempts, 4x / 2.5x / 1.5x wager multipliers, optional double-down.
+- /game trivia: full 1,450-question Messenger bank with per-server non-repeat cycles.
+- /game blackjack: hit, stand, double-down, push refunds, ace handling, and 3:2 natural payout.
+- /game slots: Messenger 3×3 weighted reels and five paylines.
+- /game math, /game riddle: interactive answer modals; full 772-riddle bank with non-repeat cycles.
+- /game 8ball: full Messenger response set.
+- /game exam and /exam: 20 questions, subject tracks, 15-minute timer, 70% pass mark, 200-question bank, player progress and anti-repeat history.
+- /daily, /work: Messenger cooldowns, streak/work rewards, and 50/50 reward gamble.
+- /social: the 13 Social Chaos profile/pair games.
+- /chamber: multiplayer Last Chamber, standard and jackpot lobbies, wager-weighted elimination, timed cash-out windows, and persisted recovery.
+
+## Economy and persistence
+
+- Discord wallet profiles are scoped by guild (or DM scope), distinct from Messenger thread/user IDs. No silent identity or wallet linking occurs.
+- A reserved wager is deducted atomically and tracked by an idempotent ledger row. It is either settled once or refunded once.
+- Gambling wins reset the three-loss protection streak. Losses update the streak and apply the same capped protection rule.
+- Trivia and riddle question cycles and exam question history persist in Neon, independently per Discord player/server scope.
+- Last Chamber sessions are channel-scoped while player wallets remain guild-scoped.
+
+## Environment
+
+Required:
+- DISCORD_BOT_TOKEN
+- DATABASE_URL
+
+Optional:
+- DISCORD_GUILD_ID for fast guild-scoped command registration during staging. Omit for global registration.
+
+Never paste bot tokens into chat or commit them. Configure them through the Render environment UI.
+
+## Current boundary
+
+Messenger still boots through its legacy entrypoint. Messenger's complete resource lifecycle has not yet been extracted and verified, so the new backend intentionally reports it as LEGACY_MANAGED and does not expose an independent OFF action. Discord can be independently started/stopped without invoking Messenger logout or disconnect.
+
+The combined Dockerfile is a build artifact for CI/review. The existing Render service has not been switched from its native Node runtime, no production migration has been manually run, and no service has been merged or deployed.
