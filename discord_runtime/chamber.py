@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+import random
 import time
 from typing import Any
 
@@ -14,6 +15,10 @@ JACKPOT_MIN_PLAYERS = 4
 JACKPOT_MIN_BET = 500_000
 LOBBY_TIMEOUT = 10 * 60
 DECISION_SECONDS = 25
+REVEAL_MIN_SECONDS = 1.8
+REVEAL_JITTER_SECONDS = 0.9
+RETRY_SECONDS = 15
+MAX_ROUND_RETRIES = 5
 CASHOUT_PCT = (0.25, 0.40, 0.60, 0.80)
 
 
@@ -206,7 +211,7 @@ class DiscordChamberManager:
             },
             "order": [str(p["discord_user_id"]) for p in players if p["turn_order"] is not None],
             "phase": "lobby" if row["status"] == "lobby" else "resolving",
-            "decision_ends_at": 0,
+            "decision_ends_at": 0, "retry_count": 0, "finish_retry_count": 0,
         }
 
     def _limits(self, mode: str) -> tuple[int, int]:
@@ -440,6 +445,7 @@ class DiscordChamberManager:
             if len(alive) <= 1:
                 await self._finish(scope_id, session)
                 return
+            session["phase"] = "resolving"
             total = sum(player["wager"] for player in alive)
             weights = elimination_weights([player["wager"] for player in alive])
             total_weight = sum(weights)
@@ -454,70 +460,80 @@ class DiscordChamberManager:
                     break
             doom_index = alive.index(doomed)
             turns = alive[:doom_index + 1]
+            survivors = [player for player in alive if player["user_id"] != doomed["user_id"]]
             round_no = session["round"] + 1
-            async with self.pool.acquire() as conn:
-                async with conn.transaction():
-                    row = await conn.fetchrow(
-                        "SELECT current_round, status FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
-                        session["id"],
-                    )
-                    if not row or row["status"] != "active" or int(row["current_round"]) >= round_no:
-                        return
-                    await conn.execute(
-                        """
-                        UPDATE eclipse_discord_chamber_players
-                        SET status = 'eliminated', eliminated_at = $3
-                        WHERE session_id = $1 AND discord_user_id = $2 AND status = 'alive'
-                        """, session["id"], doomed["user_id"], int(time.time() * 1000),
-                    )
-                    await conn.execute(
-                        """
-                        UPDATE eclipse_discord_chamber_players
-                        SET survived_rounds = survived_rounds + 1
-                        WHERE session_id = $1 AND discord_user_id = ANY($2::text[]) AND status = 'alive'
-                        """, session["id"], [p["user_id"] for p in alive if p["user_id"] != doomed["user_id"]],
-                    )
-                    for player in turns:
+            try:
+                async with self.pool.acquire() as conn:
+                    async with conn.transaction():
+                        row = await conn.fetchrow(
+                            "SELECT current_round, status FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                            session["id"],
+                        )
+                        if not row or row["status"] != "active":
+                            return
+                        if int(row["current_round"]) >= round_no:
+                            return
                         await conn.execute(
                             """
-                            INSERT INTO eclipse_discord_chamber_rounds
-                              (session_id, round_number, discord_user_id, outcome, created_at)
-                            VALUES ($1, $2, $3, $4, $5)
-                            """, session["id"], round_no, player["user_id"],
-                            "eliminated" if player["user_id"] == doomed["user_id"] else "survived",
-                            int(time.time() * 1000),
+                            UPDATE eclipse_discord_chamber_players
+                            SET status = 'eliminated', eliminated_at = $3
+                            WHERE session_id = $1 AND discord_user_id = $2 AND status = 'alive'
+                            """, session["id"], doomed["user_id"], int(time.time() * 1000),
                         )
-                    await conn.execute(
-                        "UPDATE eclipse_discord_chamber_sessions SET current_round = $2 WHERE id = $1",
-                        session["id"], round_no,
+                        await conn.execute(
+                            """
+                            UPDATE eclipse_discord_chamber_players
+                            SET survived_rounds = survived_rounds + 1
+                            WHERE session_id = $1 AND discord_user_id = ANY($2::text[]) AND status = 'alive'
+                            """, session["id"], [p["user_id"] for p in survivors],
+                        )
+                        for player in turns:
+                            await conn.execute(
+                                """
+                                INSERT INTO eclipse_discord_chamber_rounds
+                                  (session_id, round_number, discord_user_id, outcome, created_at)
+                                VALUES ($1, $2, $3, $4, $5)
+                                """, session["id"], round_no, player["user_id"],
+                                "eliminated" if player["user_id"] == doomed["user_id"] else "survived",
+                                int(time.time() * 1000),
+                            )
+                        await conn.execute(
+                            "UPDATE eclipse_discord_chamber_sessions SET current_round = $2 WHERE id = $1",
+                            session["id"], round_no,
+                        )
+            except Exception as error:
+                session["retry_count"] = int(session.get("retry_count", 0)) + 1
+                if self.logger:
+                    self.logger.error("[DISCORD CHAMBER] round persistence failed (%s/%s): %s",
+                                      session["retry_count"], MAX_ROUND_RETRIES, type(error).__name__)
+                if session["retry_count"] > MAX_ROUND_RETRIES:
+                    await self._send(
+                        scope_id,
+                        "🌑 THE CHAMBER IS JAMMED.\nAll wagers remain safe in Neon. An operator must inspect the session before it can resume.",
                     )
+                    return
+                self._spawn(scope_id, self._retry_round(scope_id))
+                return
+            session["retry_count"] = 0
             doomed["status"] = "eliminated"
-            for player in alive:
-                if player["user_id"] != doomed["user_id"]:
-                    player["survived_rounds"] += 1
+            for player in survivors:
+                player["survived_rounds"] += 1
             session["round"] = round_no
             session["phase"] = "reveal"
-        await self._send(
-            scope_id,
-            f"🌑 LAST CHAMBER · ROUND {round_no}\n"
-            + "\n".join(
-                f"{'☠' if p['user_id'] == doomed['user_id'] else '◇'} {p['name']}"
-                for p in turns
-            )
-            + f"\n\n☠ {doomed['name']} HAS FALLEN.\nWager forfeited: {doomed['wager']:,}\n"
-            + f"Current pot: {session['pot']:,}",
-        )
-        await asyncio.sleep(1.8)
-        alive_after = self._alive(session)
-        if len(alive_after) <= 1:
+
+        await self._reveal_round(scope_id, session, round_no, turns, doomed, survivors)
+        if len(survivors) <= 1:
             await self._finish(scope_id, session)
             return
         async with self._lock(scope_id):
+            current = self.sessions.get(scope_id)
+            if current is not session or session["status"] != "active":
+                return
             session["phase"] = "decision"
             session["decision_ends_at"] = int(time.time()) + DECISION_SECONDS
         offers = "\n".join(
-            f"◆ {p['name']} · cash-out offer {self._cashout_offer(session, p):,}"
-            for p in alive_after
+            f"◆ {player['name']} · cash-out offer {self._cashout_offer(session, player):,}"
+            for player in survivors
         )
         await self._send(
             scope_id,
@@ -526,6 +542,61 @@ class DiscordChamberManager:
             "No response means continue.",
         )
         self._spawn(scope_id, self._decision_expiry(scope_id, session["round"]))
+
+    async def _retry_round(self, scope_id: str) -> None:
+        await asyncio.sleep(RETRY_SECONDS)
+        session = self.sessions.get(scope_id)
+        if session and session["status"] == "active" and session["phase"] == "resolving":
+            await self.run_round(scope_id)
+
+    async def _reveal_round(self, scope_id: str, session: dict, round_no: int,
+                            turns: list[dict], doomed: dict, survivors: list[dict]) -> None:
+        channel = await self._channel(session["channel_id"])
+        if channel is None:
+            return
+        roman = self._roman(round_no)
+        message = None
+        try:
+            message = await asyncio.wait_for(
+                channel.send(
+                    f"🌑 LAST CHAMBER · ROUND {roman}\n"
+                    "The chamber is turning. The result is sealed."
+                ),
+                timeout=20,
+            )
+        except Exception as error:
+            if self.logger:
+                self.logger.warning("[DISCORD CHAMBER] round-open send failed: %s", type(error).__name__)
+        await asyncio.sleep(REVEAL_MIN_SECONDS + random.random() * REVEAL_JITTER_SECONDS)
+        result_text = (
+            f"🌑 LAST CHAMBER · ROUND {roman}\n"
+            + "\n".join(
+                f"{'☠' if player['user_id'] == doomed['user_id'] else '◇'} {player['name'][:18]}"
+                for player in turns
+            )
+            + f"\n\n☠ {doomed['name']} HAS FALLEN.\n"
+            f"Wager forfeited: {doomed['wager']:,}\n"
+            f"Survivors: {len(survivors)} · Current pot: {session['pot']:,}"
+        )
+        shown = False
+        if message is not None:
+            try:
+                await asyncio.wait_for(message.edit(content=result_text), timeout=10)
+                shown = True
+            except Exception:
+                shown = False
+        if not shown:
+            await self._send(scope_id, result_text)
+
+    def _roman(self, value: int) -> str:
+        table = ((10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"))
+        number = max(1, int(value))
+        result = ""
+        for amount, symbol in table:
+            while number >= amount:
+                result += symbol
+                number -= amount
+        return result
 
     async def _decision_expiry(self, scope_id: str, expected_round: int) -> None:
         await asyncio.sleep(DECISION_SECONDS)
