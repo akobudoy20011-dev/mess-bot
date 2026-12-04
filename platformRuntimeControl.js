@@ -40,6 +40,11 @@ function getPlatformRuntimeSupervisor() {
   return control?.supervisor || null;
 }
 
+async function stopDiscordRuntimeForHostShutdown() {
+  if (!control) return;
+  await control.discordAdapter.stop();
+}
+
 async function getPlatformRuntimeStatus() {
   if (!control) throw new Error("Platform runtime control is not initialized.");
   const discord = await control.supervisor.getStatus("discord");
@@ -74,6 +79,7 @@ async function setPlatformRuntimeEnabled(platform, enabled, updatedBy = "dashboa
 module.exports = {
   initializePlatformRuntimeControl,
   getPlatformRuntimeSupervisor,
+  stopDiscordRuntimeForHostShutdown,
   getPlatformRuntimeStatus,
   setPlatformRuntimeEnabled,
 };
