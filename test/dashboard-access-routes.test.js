@@ -326,6 +326,8 @@ test("Troll Control profile management is owner-only while catalogue and status 
       ["PUT", "/api/dashboard/troll-control/profiles/123"],
       ["POST", "/api/dashboard/troll-control/profiles/123/apply"],
       ["POST", "/api/dashboard/troll-control/profiles/123/rollback"],
+      ["PUT", "/api/dashboard/zenith/story"],
+      ["POST", "/api/dashboard/zenith/story/publish"],
     ]) {
       const res = fakeResponse();
       let continued = false;
@@ -334,7 +336,7 @@ test("Troll Control profile management is owner-only while catalogue and status 
       assert.equal(res.statusCode, 403);
     }
 
-    for (const path of ["/api/dashboard/troll-control/catalog", "/api/dashboard/troll-control/status"]) {
+    for (const path of ["/api/dashboard/troll-control/catalog", "/api/dashboard/troll-control/status", "/api/dashboard/zenith/story"]) {
       const res = fakeResponse();
       let continued = false;
       await routes.authorizeExistingRoute(makeRequest("GET", path), res, () => { continued = true; });
