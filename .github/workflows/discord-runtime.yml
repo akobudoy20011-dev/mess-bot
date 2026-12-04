@@ -1,0 +1,49 @@
+name: Discord runtime checks
+
+on:
+  pull_request:
+    paths:
+      - "discord_runtime/**"
+      - "discordRuntimeAdapter.js"
+      - "test/discord-runtime-adapter.test.js"
+      - "test/python/test_discord_game_rules.py"
+      - "shared/game-rules/python/**"
+      - ".github/workflows/discord-runtime.yml"
+  push:
+    branches:
+      - "feat/unified-platform-runtime-foundation"
+    paths:
+      - "discord_runtime/**"
+      - "discordRuntimeAdapter.js"
+      - "test/discord-runtime-adapter.test.js"
+      - "test/python/test_discord_game_rules.py"
+      - "shared/game-rules/python/**"
+      - ".github/workflows/discord-runtime.yml"
+
+jobs:
+  discord-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Discord runtime dependencies
+        run: python -m pip install -r discord_runtime/requirements.txt
+      - name: Check Node adapter syntax
+        run: node --check discordRuntimeAdapter.js
+      - name: Test Node child-process lifecycle
+        run: node --test test/discord-runtime-adapter.test.js
+      - name: Compile Python runtime
+        run: python -m compileall -q discord_runtime
+      - name: Test Discord game rules
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s test/python -p "test_discord_game_rules.py" -v
+      - name: Test shared RPS contract
+        env:
+          PYTHONPATH: shared/game-rules/python
+        run: python -m unittest discover -s test/python -p "test_rps.py" -v
