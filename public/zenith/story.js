@@ -58,15 +58,18 @@
   scenes.forEach(({node},index)=>{
    const wrap=document.createElement("div");wrap.className="story-next-wrap";
    const button=document.createElement("button");button.type="button";button.className="story-next";
-   button.textContent=config.revealItems===false||!node.querySelector(itemSelector)?"Continue the story":"Reveal the first moment";
+   const initialLabel=config.revealItems!==false&&node.querySelector(itemSelector)?"Reveal the first moment":"Continue the story";
+   const labelForMode=()=>mode==="hold"?"Hold to reveal":mode==="tap"?"Tap to reveal":mode==="choice"?"Choose to reveal":initialLabel;
+   button.textContent=labelForMode();
    button.setAttribute("aria-label","Continue the ZENITH story");
-   button.addEventListener("click",()=>{if(mode==="hold"&&button.dataset.holdReady!=="1"){button.textContent="Hold to reveal";return;}button.dataset.holdReady="0";advance(index);});
+   if(mode!=="hold")button.addEventListener("click",()=>advance(index));
    if(mode==="hold"){
     let timer=null;
-    const start=()=>{button.dataset.holdReady="0";timer=window.setTimeout(()=>{button.dataset.holdReady="1";advance(index);button.dataset.holdReady="0";},850);};
-    const stop=()=>{if(timer!==null){clearTimeout(timer);timer=null;}};
+    const refreshLabel=()=>{button.textContent=node.querySelector(itemSelector+".story-item-locked")?"Hold to reveal the next moment":"Hold to continue";};
+    const stop=()=>{if(timer!==null){clearTimeout(timer);timer=null;refreshLabel();}};
+    const start=()=>{if(timer!==null)clearTimeout(timer);button.textContent="Keep holding…";timer=window.setTimeout(()=>{timer=null;advance(index);refreshLabel();},850);};
     button.addEventListener("pointerdown",start);button.addEventListener("pointerup",stop);button.addEventListener("pointerleave",stop);button.addEventListener("pointercancel",stop);
-    button.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();advance(index);}});
+    button.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();advance(index);refreshLabel();}});
     button.addEventListener("click",event=>event.preventDefault());
    }
    wrap.append(button);node.append(wrap);controls[index]=button;
