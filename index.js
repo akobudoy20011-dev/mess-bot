@@ -105,7 +105,6 @@ const { createMessengerResourceScope } = require("./messengerResourceScope");
 const {
   registerMessengerRuntimeAdapter,
   restoreMessengerRuntimeState,
-  setPlatformRuntimeEnabled,
 } = require("./platformRuntimeControl");
 const { createDashboardSecurity } = require("./dashboardSecurity");
 const { createDashboardSseClients } = require("./dashboardSseClients");
