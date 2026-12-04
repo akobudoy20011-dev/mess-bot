@@ -100,7 +100,7 @@ section:not(.intro):not(.secret):after{content:"";position:absolute;top:0;left:5
 .countdown b{display:block;font:300 2rem "Cormorant Garamond",serif;color:var(--gold)}
 .countdown small{font-size:.52rem;letter-spacing:.14em;text-transform:uppercase;color:#d0b9c0}
 @media(max-width:700px){.open-when-grid{grid-template-columns:1fr}.open-when-card{min-height:130px}.scratch-card{padding:26px 18px}}
-\n@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.reveal,.reveal-child{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.reveal,.reveal-child{opacity:1;transform:none}}
 
 @media(max-width:700px){.portals{grid-template-columns:repeat(2,1fr)}.gallery{grid-template-columns:repeat(2,1fr)}.photo{height:230px}.chapters{grid-template-columns:repeat(2,1fr)}.chapter:last-child{grid-column:span 2}.reasons{grid-template-columns:repeat(2,1fr)}.letter{padding:28px}.stars{height:260px}}@media(max-width:390px){.portal{padding:16px}.portal h3{font-size:1.7rem}}
 
@@ -140,10 +140,8 @@ body.story-sequenced .story-scene-locked{display:none!important}
  let current=-1;
  const unlockTo=(index,scroll=true)=>{
   const target=Math.max(0,Math.min(index,scenes.length-1));
-  for(let i=0;i<=target;i++){
-   scenes[i].classList.remove('story-scene-locked');
-   scenes[i].setAttribute('aria-hidden','false');
-  }
+  scenes[target].classList.remove('story-scene-locked');
+  scenes[target].setAttribute('aria-hidden','false');
   current=Math.max(current,target);
   if(scroll&&scenes[target])scenes[target].scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
  };
@@ -166,7 +164,7 @@ body.story-sequenced .story-scene-locked{display:none!important}
   const id=link.getAttribute('href').slice(1);if(!id)return;
   const destination=document.getElementById(id);if(!destination)return;
   const scene=destination.closest('section,header.hero,footer');if(!scene)return;
-  const index=scenes.indexOf(scene);if(index<0||index<=current)return;
+  const index=scenes.indexOf(scene);if(index<0||!scene.classList.contains('story-scene-locked'))return;
   event.preventDefault();unlockTo(index,true);history.replaceState(null,'','#'+id);
  });
  unlockTo(0,false);
