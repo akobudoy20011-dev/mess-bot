@@ -152,6 +152,19 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
     return results;
   }
 
+  function registerAdapter(platform, adapter) {
+    const key = normalizePlatform(platform);
+    const runtime = runtimes.get(key);
+    if (runtime.state !== RUNTIME_STATES.STOPPED) {
+      throw new Error("A platform adapter can only be registered while its runtime is stopped.");
+    }
+    if (!adapter || typeof adapter.start !== "function" || typeof adapter.stop !== "function") {
+      throw new TypeError("A platform adapter must provide start() and stop().");
+    }
+    adapters[key] = adapter;
+    return true;
+  }
+
   async function getStatus(platform) {
     const runtime = runtimes.get(normalizePlatform(platform));
     let healthy = runtime.state === RUNTIME_STATES.RUNNING;
@@ -178,6 +191,7 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
   return Object.freeze({
     enable,
     disable,
+    registerAdapter,
     restoreDesiredStates,
     getStatus,
     getAllStatus,
