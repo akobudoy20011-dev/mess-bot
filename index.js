@@ -15070,9 +15070,7 @@ async function gracefulShutdown(
     console.error("[SYSTEM] Cleanup scheduler shutdown failed:", error);
   }
 
-  console.log(
-    \`[SYSTEM] Received \${signal}. Cleaning up ECLIPSE...\`
-  );
+  console.log("[SYSTEM] Received " + signal + ". Cleaning up ECLIPSE...");
 
   try {
     await stopDiscordRuntimeForHostShutdown();
