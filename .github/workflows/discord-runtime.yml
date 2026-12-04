@@ -13,6 +13,8 @@ on:
       - "test/discord-runtime-adapter.test.js"
       - "test/platform-runtime-control.test.js"
       - "test/python/test_discord_game_rules.py"
+      - "test/python/test_discord_commands.py"
+      - "migrations/20261204_discord_game_profiles.sql"
       - "shared/game-rules/python/**"
       - ".github/workflows/discord-runtime.yml"
   push:
@@ -23,6 +25,7 @@ on:
       - "discordRuntimeAdapter.js"
       - "test/discord-runtime-adapter.test.js"
       - "test/python/test_discord_game_rules.py"
+      - "test/python/test_discord_commands.py"
       - "shared/game-rules/python/**"
       - ".github/workflows/discord-runtime.yml"
 
@@ -48,7 +51,7 @@ jobs:
       - name: Test Discord game rules
         env:
           PYTHONPATH: .
-        run: python -m unittest discover -s test/python -p "test_discord_game_rules.py" -v
+        run: python -m unittest discover -s test/python -p "test_discord_*.py" -v
       - name: Test shared RPS contract
         env:
           PYTHONPATH: shared/game-rules/python
