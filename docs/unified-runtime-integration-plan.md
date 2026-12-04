@@ -182,3 +182,10 @@ The dedicated Jaiden FIFO now exposes idempotent `start()` / `stop()`. Stop inva
 Focused regressions cover same-instance countdown checkpoint restore, cancellation of pending countdown waits, idempotent lifecycle calls, queue restart, and the critical case where a send is still in flight while the queue is stopped and restarted.
 
 These two Jaiden managers are now restart-capable in isolation, but they do not complete Messenger lifecycle extraction. The general Jaiden cooldown timers, broadcast stagger timers, app-state persistence, MQTT/login recovery, in-flight Messenger sends, and remaining game/debate/maintenance callbacks still need explicit ownership and generation policy. A Messenger-only OFF control remains blocked until those are integrated and tested together.
+
+
+### Jaiden cooldown timer ownership (2026-12-04)
+
+The delayed Jaiden reply cooldown timers have been extracted from `index.js` into `jaiden-cooldown-runtime.js`. The helper owns its timer map and exposes `start()`, `stop()`, `schedule()`, and thread-scoped `clear()`. Stop invalidates pending callbacks and clears every timeout; a restarted runtime accepts fresh work. Existing `extend`, `ignore`, and dedicated FIFO `queue` modes retain their behavior. Messenger login success starts this runtime, and process shutdown stops it.
+
+Focused tests cover timer extension/latest-job behavior, ignore semantics, stop/restart generation fencing, thread-scoped clearing, and idempotent lifecycle calls. This removes another module-level delayed-work owner from the Messenger lifecycle inventory. The general Banat burst queues and their per-thread timers remain separate and still require their own stop/drain contract.
