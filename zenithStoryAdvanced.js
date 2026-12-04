@@ -18,6 +18,8 @@ function registerZenithStoryAdvancedRoutes({ app, db, auth } = {}) {
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), published_at TIMESTAMPTZ
       )`);
       await db.query("CREATE INDEX IF NOT EXISTS eclipse_zenith_story_profiles_schedule_idx ON eclipse_zenith_story_profiles (scheduled_publish_at) WHERE scheduled_publish_at IS NOT NULL");
+      await db.query("CREATE TABLE IF NOT EXISTS eclipse_zenith_story_profile_versions (id BIGSERIAL PRIMARY KEY, slug TEXT NOT NULL REFERENCES eclipse_zenith_story_profiles(slug) ON DELETE CASCADE, story_data JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+      await db.query("CREATE INDEX IF NOT EXISTS eclipse_zenith_story_profile_versions_lookup_idx ON eclipse_zenith_story_profile_versions (slug,created_at DESC,id DESC)");
     })().catch(e => { schemaPromise = null; throw e; });
     return schemaPromise;
   }
@@ -50,8 +52,16 @@ function registerZenithStoryAdvancedRoutes({ app, db, auth } = {}) {
     catch(e){return fail(res,e,"Could not load story profile.");}
   });
   app.put("/api/dashboard/zenith/profiles/:slug", protect, async (req,res) => {
-    try { const story=normalizeStory(req.body?.story);const json=JSON.stringify(story);if(Buffer.byteLength(json,"utf8")>28*1024)return res.status(413).json({ok:false,error:"Story content must remain under 28 KB."});await ensureSchema();const {rows}=await db.query("UPDATE eclipse_zenith_story_profiles SET draft_data=$2::jsonb,updated_at=NOW() WHERE slug=$1 RETURNING updated_at,published_at,scheduled_publish_at",[req.params.slug,json]);if(!rows[0])return res.status(404).json({ok:false,error:"Story profile not found."});return res.json({ok:true,saved:true,updatedAt:rows[0].updated_at,publishedAt:rows[0].published_at,scheduledPublishAt:rows[0].scheduled_publish_at}); }
+    try { const story=normalizeStory(req.body?.story);const json=JSON.stringify(story);if(Buffer.byteLength(json,"utf8")>28*1024)return res.status(413).json({ok:false,error:"Story content must remain under 28 KB."});await ensureSchema();await db.query("INSERT INTO eclipse_zenith_story_profile_versions (slug,story_data) SELECT slug,draft_data FROM eclipse_zenith_story_profiles WHERE slug=$1 AND draft_data IS DISTINCT FROM $2::jsonb",[req.params.slug,json]);await db.query("DELETE FROM eclipse_zenith_story_profile_versions WHERE slug=$1 AND id NOT IN (SELECT id FROM eclipse_zenith_story_profile_versions WHERE slug=$1 ORDER BY created_at DESC,id DESC LIMIT 30)",[req.params.slug]);const {rows}=await db.query("UPDATE eclipse_zenith_story_profiles SET draft_data=$2::jsonb,updated_at=NOW() WHERE slug=$1 RETURNING updated_at,published_at,scheduled_publish_at",[req.params.slug,json]);if(!rows[0])return res.status(404).json({ok:false,error:"Story profile not found."});return res.json({ok:true,saved:true,updatedAt:rows[0].updated_at,publishedAt:rows[0].published_at,scheduledPublishAt:rows[0].scheduled_publish_at}); }
     catch(e){if(e instanceof TypeError||e instanceof RangeError)return res.status(400).json({ok:false,error:e.message});return fail(res,e,"Could not save story profile.");}
+  });
+  app.get("/api/dashboard/zenith/profiles/:slug/versions", protect, async (req,res) => {
+    try { await ensureSchema();const {rows}=await db.query("SELECT id,created_at FROM eclipse_zenith_story_profile_versions WHERE slug=$1 ORDER BY created_at DESC,id DESC LIMIT 30",[req.params.slug]);return res.json({ok:true,versions:rows}); }
+    catch(e){return fail(res,e,"Could not load profile versions.");}
+  });
+  app.post("/api/dashboard/zenith/profiles/:slug/versions/:id/restore", protect, async (req,res) => {
+    try {const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({ok:false,error:"Invalid version id."});await ensureSchema();const found=await db.query("SELECT story_data FROM eclipse_zenith_story_profile_versions WHERE slug=$1 AND id=$2 LIMIT 1",[req.params.slug,id]);if(!found.rows[0])return res.status(404).json({ok:false,error:"Profile version not found."});const story=normalizeStory(found.rows[0].story_data);const json=JSON.stringify(story);await db.query("INSERT INTO eclipse_zenith_story_profile_versions (slug,story_data) SELECT slug,draft_data FROM eclipse_zenith_story_profiles WHERE slug=$1",[req.params.slug]);const {rows}=await db.query("UPDATE eclipse_zenith_story_profiles SET draft_data=$2::jsonb,updated_at=NOW() WHERE slug=$1 RETURNING updated_at,published_at,scheduled_publish_at",[req.params.slug,json]);if(!rows[0])return res.status(404).json({ok:false,error:"Story profile not found."});return res.json({ok:true,restored:true,story,updatedAt:rows[0].updated_at,publishedAt:rows[0].published_at});}
+    catch(e){if(e instanceof TypeError||e instanceof RangeError)return res.status(400).json({ok:false,error:e.message});return fail(res,e,"Could not restore profile version.");}
   });
   app.post("/api/dashboard/zenith/profiles/:slug/publish", protect, async (req,res) => {
     try { await ensureSchema();const {rows}=await db.query("UPDATE eclipse_zenith_story_profiles SET published_data=draft_data,published_at=NOW(),scheduled_publish_at=NULL,updated_at=NOW() WHERE slug=$1 RETURNING published_at",[req.params.slug]);if(!rows[0])return res.status(404).json({ok:false,error:"Story profile not found."});return res.json({ok:true,published:true,publishedAt:rows[0].published_at}); }
