@@ -45,10 +45,14 @@ const DEFAULT_STORY = Object.freeze({
   scratchHeading:"A little something hidden for you",scratchSubtitle:"Tap to uncover the message underneath.",scratchReveal:"Surprise, baby. You are one of my favorite things in this whole universe. ♡",
   surpriseHeading:"Let the universe pick a surprise",surpriseButtonLabel:"Surprise me",surprises:["You are loved more than this page could ever fit.","I hope something makes you smile today. If not, let this be that something.","You are my favorite notification.","I would still choose you in every version of this universe."],
   countdownHeading:"Counting down to our next chapter",countdownDate:"",
+  revealMode:"guided",revealEffect:"fade",revealItems:true,
+  sceneOrder:["hero","intro","world","gallery","chapters","letter","stars","openWhen","surprise","reasons","secret","ending","footer"],hiddenScenes:[],
+  endingQuestion:"Will you keep choosing this story with me?",endingVoiceUrl:"",
+  endingChoices:[{label:"Always",message:"In every version of this universe, I would still choose you."},{label:"A thousand times",message:"Then let's keep writing our story, one chapter at a time."}],
   footer:"ZENITH · A universe made for baby · 10 months of us",backgroundMusicUrl:"",
   theme:{bg:"#18070e",wine:"#421629",gold:"#d9b98e",cream:"#f4e9df",rose:"#d7a8b3"}
 });
-const TEXT_LIMITS={siteTitle:100,brand:40,recipient:80,monthsaryLabel:120,gateEyebrow:100,gateMessage:500,heroEyebrow:100,heroTitle:80,heroAccent:80,heroCopy:1200,introEyebrow:100,introTitle:300,introCopy:2000,portalHeading:160,portalSubtitle:500,galleryHeading:200,gallerySubtitle:700,timelineHeading:160,timelineSubtitle:700,letterEyebrow:120,letterHeading:160,letterTo:160,letterBody:5000,letterClosing:200,constellationHeading:160,constellationSubtitle:500,reasonsHeading:160,secretEyebrow:120,secretHeading:160,secretSubtitle:500,secretMessage:3000,endingEyebrow:120,endingTitle:100,endingAccent:100,endingCopy:1500,footer:200,backgroundMusicUrl:500,openWhenHeading:160,openWhenSubtitle:500,scratchHeading:160,scratchSubtitle:300,scratchReveal:1000,surpriseHeading:160,surpriseButtonLabel:60,countdownHeading:160,countdownDate:80};
+const TEXT_LIMITS={siteTitle:100,brand:40,recipient:80,monthsaryLabel:120,gateEyebrow:100,gateMessage:500,heroEyebrow:100,heroTitle:80,heroAccent:80,heroCopy:1200,introEyebrow:100,introTitle:300,introCopy:2000,portalHeading:160,portalSubtitle:500,galleryHeading:200,gallerySubtitle:700,timelineHeading:160,timelineSubtitle:700,letterEyebrow:120,letterHeading:160,letterTo:160,letterBody:5000,letterClosing:200,constellationHeading:160,constellationSubtitle:500,reasonsHeading:160,secretEyebrow:120,secretHeading:160,secretSubtitle:500,secretMessage:3000,endingEyebrow:120,endingTitle:100,endingAccent:100,endingCopy:1500,footer:200,backgroundMusicUrl:500,openWhenHeading:160,openWhenSubtitle:500,scratchHeading:160,scratchSubtitle:300,scratchReveal:1000,surpriseHeading:160,surpriseButtonLabel:60,countdownHeading:160,countdownDate:80,endingQuestion:300,endingVoiceUrl:1000};
 function cleanText(value,fallback,max){if(typeof value!=="string")return fallback;return value.trim().slice(0,max);}
 function safeHttpsUrl(value){const text=typeof value==="string"?value.trim():"";if(!text)return"";try{const u=new URL(text);return u.protocol==="https:"?u.toString().slice(0,1000):"";}catch{return"";}}
 function safeMediaUrl(value){const text=typeof value==="string"?value.trim():"";if(!text)return"";if(/^\/api\/zenith\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(text))return text;return safeHttpsUrl(text);}
@@ -64,6 +68,14 @@ function normalizeStory(input={}){
  story.openWhenLetters=rows("openWhenLetters",DEFAULT_STORY.openWhenLetters,{title:100,prompt:300,message:1200},12);
  story.reasons=rows("reasons",DEFAULT_STORY.reasons,{},30);
  story.surprises=rows("surprises",DEFAULT_STORY.surprises,{},20);
+ story.endingChoices=rows("endingChoices",DEFAULT_STORY.endingChoices,{label:100,message:700},6);
+ const allowedScenes=DEFAULT_STORY.sceneOrder;
+ story.revealMode=["guided","tap","hold","choice"].includes(input.revealMode)?input.revealMode:"guided";
+ story.revealEffect=["fade","rise","zoom","blur"].includes(input.revealEffect)?input.revealEffect:"fade";
+ story.revealItems=input.revealItems!==false;
+ story.sceneOrder=Array.isArray(input.sceneOrder)?[...new Set(input.sceneOrder.filter(v=>allowedScenes.includes(v))),...allowedScenes.filter(v=>!input.sceneOrder.includes(v))]:[...allowedScenes];
+ story.hiddenScenes=Array.isArray(input.hiddenScenes)?[...new Set(input.hiddenScenes.filter(v=>allowedScenes.includes(v)))]:[];
+ story.endingVoiceUrl=safeMediaUrl(input.endingVoiceUrl);
  story.theme={};for(const key of ["bg","wine","gold","cream","rose"]){const color=input.theme&&typeof input.theme[key]==="string"?input.theme[key].trim():"";story.theme[key]=/^#[0-9a-f]{6}$/i.test(color)?color:DEFAULT_STORY.theme[key];}
  return story;
 }
