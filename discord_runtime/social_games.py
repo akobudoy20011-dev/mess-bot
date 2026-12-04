@@ -208,13 +208,13 @@ def render_battle(first: str, second: str) -> str:
     momentum = stable_score("momentum", f"{first}|{second}")
     lines = ["╭──────── ⚔️ ECLIPSE ────────╮", "          SOCIAL BATTLE",
              "╰──────────────────────────────╯", ""]
-    for name, (aura, rizz, menace, clown), total in zip((first, second), stats, totals):
+    for index, (name, (aura, rizz, menace, clown), total) in enumerate(zip((first, second), stats, totals)):
         lines += [
             f"⚔️ {name}", f"🧿 Aura   {bar(aura, 8)} {aura}",
             f"💘 Rizz   {bar(rizz, 8)} {rizz}", f"😈 Menace {bar(menace, 8)} {menace}",
             f"🤡 Clown  {bar(clown, 8)} {clown}", f"⚡ Power: {total}", "",
         ]
-        if name == first:
+        if index == 0:
             lines += ["             VS", ""]
     lines += [
         "━━━━━━━━━━━━━━━━━━", f"🏆 {winner}",
@@ -236,7 +236,8 @@ def render_social_game(kind: str, first: str, second: str | None = None) -> str:
             "delulu": ("Delulu Level", "REALITY AUDIT", "🌀"),
             "menace": ("Menace Level", "THREAT ASSESSMENT", "😈"),
         }
-        return render_metric(kind, *labels[kind], first)
+        label, title, icon = labels[kind]
+        return render_metric(kind, label, first, title, icon)
     if kind == "grass": return render_grass(first)
     if kind == "bro": return render_bro(first)
     if kind == "roast": return render_roast(first)
