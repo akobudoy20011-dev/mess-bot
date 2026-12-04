@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import random
+from pathlib import Path
 from typing import Callable
 
 WIN_TAX_RATE = 0.10
@@ -54,41 +56,35 @@ BALL_ANSWERS = (
     "Signs point to yes.", "Most likely.", "Ask again later.",
     "Cannot predict now.", "Don't count on it.", "Very doubtful.",
 )
-TRIVIA_QUESTIONS = (
-    ("What is the largest planet in our solar system?", ("Earth", "Jupiter", "Saturn", "Mars"), 1),
-    ("How many sides does a hexagon have?", ("Five", "Six", "Seven", "Eight"), 1),
-    ("Which ocean is the largest?", ("Atlantic", "Indian", "Arctic", "Pacific"), 3),
-    ("What is the chemical symbol for gold?", ("Ag", "Au", "Fe", "Go"), 1),
-    ("Which animal is the largest mammal?", ("Elephant", "Blue whale", "Giraffe", "Orca"), 1),
+DATA_DIR = Path(__file__).resolve().parent / "data"
+
+def _load_bank(filename: str) -> list:
+    path = DATA_DIR / filename
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, list) else []
+    except (OSError, json.JSONDecodeError):
+        return []
+
+TRIVIA_QUESTIONS = tuple(
+    (str(item.get("q", item.get("question", ""))),
+     tuple(str(option) for option in item.get("options", [])),
+     int(item.get("answer", 0)))
+    for item in _load_bank("trivia.json")
+    if isinstance(item, dict) and len(item.get("options", [])) >= 4
 )
-RIDDLES = (
-    ("What has hands but cannot clap?", ("clock",)),
-    ("What gets wetter the more it dries?", ("towel",)),
-    ("What has many teeth but cannot bite?", ("comb",)),
-    ("What can travel around the world while staying in one corner?", ("stamp",)),
-    ("What belongs to you but other people use it more than you?", ("name", "your name")),
+RIDDLES = tuple(
+    (str(item.get("question", item.get("q", ""))),
+     tuple(str(answer) for answer in (item.get("answers", []) if isinstance(item.get("answers", []), list) else [item.get("answers")])))
+    for item in _load_bank("riddles.json")
+    if isinstance(item, dict) and item.get("question") and item.get("answers")
 )
-EXAM_QUESTIONS = (
-    ("If x + 5 = 12, what is x?", ("7", "5", "2", "12"), 0, "Mathematics"),
-    ("Which planet is known as the Red Planet?", ("Venus", "Mars", "Jupiter", "Mercury"), 1, "Science"),
-    ("What is the chemical symbol for water?", ("CO2", "O2", "H2O", "NaCl"), 2, "Science"),
-    ("Which word is a synonym of 'rapid'?", ("Slow", "Quick", "Quiet", "Late"), 1, "English"),
-    ("What is the capital of Japan?", ("Seoul", "Beijing", "Tokyo", "Bangkok"), 2, "Geography"),
-    ("How many degrees are in a right angle?", ("45", "90", "180", "360"), 1, "Mathematics"),
-    ("Which gas do plants absorb?", ("Oxygen", "Nitrogen", "Carbon dioxide", "Hydrogen"), 2, "Science"),
-    ("Who wrote Romeo and Juliet?", ("Charles Dickens", "William Shakespeare", "Jane Austen", "Mark Twain"), 1, "English"),
-    ("What is 9 × 8?", ("64", "72", "81", "98"), 1, "Mathematics"),
-    ("Which is the largest ocean?", ("Atlantic", "Indian", "Pacific", "Arctic"), 2, "Geography"),
-    ("What is the powerhouse of the cell?", ("Nucleus", "Mitochondrion", "Ribosome", "Membrane"), 1, "Science"),
-    ("Which punctuation ends a direct question?", (".", ",", "?", "!"), 2, "English"),
-    ("How many continents are there?", ("Five", "Six", "Seven", "Eight"), 2, "Geography"),
-    ("What is the square root of 81?", ("7", "8", "9", "10"), 2, "Mathematics"),
-    ("Which force pulls objects toward Earth?", ("Friction", "Magnetism", "Gravity", "Tension"), 2, "Science"),
-    ("Which is a proper noun?", ("city", "river", "Manila", "mountain"), 2, "English"),
-    ("What is 15% of 200?", ("15", "20", "30", "45"), 2, "Mathematics"),
-    ("Which continent is Egypt in?", ("Europe", "Africa", "Asia", "South America"), 1, "Geography"),
-    ("What do bees collect from flowers?", ("Nectar", "Sand", "Dew", "Bark"), 0, "Science"),
-    ("Which is the closest star to Earth?", ("Sirius", "Polaris", "The Sun", "Vega"), 2, "Science"),
+EXAM_QUESTIONS = tuple(
+    (str(item.get("q", "")), tuple(str(option) for option in item.get("options", [])),
+     int(item.get("answer", 0)), str(item.get("subject", "General")))
+    for item in _load_bank("exam.json")
+    if isinstance(item, dict) and len(item.get("options", [])) >= 4
 )
 
 def reward_for_game(game: str, won: bool) -> dict:
