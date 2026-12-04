@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "catalogId": "eclipse-games",
-  "description": "Platform-neutral ECLIPSE game catalogue. Availability is descriptive only; this file does not register commands or enable games.",
+  "description": "Platform-neutral ECLIPSE game catalogue. Shared entries are registered on both platforms; Messenger-only entries are not yet ported.",
   "platforms": [
     "messenger",
     "discord"
@@ -91,45 +91,50 @@
       "id": "riddle",
       "name": "Riddle",
       "category": "knowledge",
-      "parity": "messenger-only",
+      "parity": "shared",
       "platforms": [
-        "messenger"
+        "messenger",
+        "discord"
       ]
     },
     {
       "id": "math",
       "name": "Math Challenge",
       "category": "knowledge",
-      "parity": "messenger-only",
+      "parity": "shared",
       "platforms": [
-        "messenger"
+        "messenger",
+        "discord"
       ]
     },
     {
       "id": "exam",
       "name": "Exam Challenge",
       "category": "knowledge",
-      "parity": "messenger-only",
+      "parity": "shared",
       "platforms": [
-        "messenger"
+        "messenger",
+        "discord"
       ]
     },
     {
       "id": "daily",
       "name": "Daily Reward",
       "category": "economy",
-      "parity": "messenger-only",
+      "parity": "shared",
       "platforms": [
-        "messenger"
+        "messenger",
+        "discord"
       ]
     },
     {
       "id": "work",
       "name": "Work Reward",
       "category": "economy",
-      "parity": "messenger-only",
+      "parity": "shared",
       "platforms": [
-        "messenger"
+        "messenger",
+        "discord"
       ]
     },
     {
@@ -145,134 +150,9 @@
       "id": "social-chaos",
       "name": "Social Chaos",
       "category": "social",
-      "parity": "messenger-only",
+      "parity": "shared",
       "platforms": [
-        "messenger"
-      ]
-    },
-    {
-      "id": "roulette",
-      "name": "Roulette",
-      "category": "chance",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "odd-even",
-      "name": "Odd or Even",
-      "category": "chance",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "war",
-      "name": "War",
-      "category": "cards",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "baccarat",
-      "name": "Baccarat",
-      "category": "cards",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "higher-lower",
-      "name": "Higher or Lower",
-      "category": "cards",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "target",
-      "name": "Target",
-      "category": "skill",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "reaction",
-      "name": "Reaction Game",
-      "category": "skill",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "scramble",
-      "name": "Word Scramble",
-      "category": "word",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "hangman",
-      "name": "Hangman",
-      "category": "word",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "mastermind",
-      "name": "Mastermind",
-      "category": "logic",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "mines",
-      "name": "Mines",
-      "category": "logic",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "arcade",
-      "name": "Arcade",
-      "category": "multiplayer",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "tournaments",
-      "name": "Arcade Tournaments",
-      "category": "competitive",
-      "parity": "discord-only",
-      "platforms": [
-        "discord"
-      ]
-    },
-    {
-      "id": "rpg",
-      "name": "RPG",
-      "category": "adventure",
-      "parity": "discord-only",
-      "platforms": [
+        "messenger",
         "discord"
       ]
     }
