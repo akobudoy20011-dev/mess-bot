@@ -108,3 +108,35 @@ Before cutover:
 - No production Neon migration.
 - No Render service/environment changes.
 - No merge or deployment authorization implied by this plan.
+
+
+### Messenger resource acquisition inventory (2026-12-04)
+
+A targeted source pass over `index.js` and the scheduler modules identified the following acquisition sites. This is an ownership inventory, not evidence that Messenger can yet be stopped independently.
+
+| Resource / acquisition | Current owner | Existing cleanup | Lifecycle classification |
+|---|---|---|---|
+| `watchdogTimer` from `startWatchdog()` | Process health watchdog | `stopWatchdog()` | Shared process resource; do not dispose for Messenger-only OFF until watchdog semantics are split into platform and host health |
+| `appStatePersistenceTimer` (20-minute interval) | Messenger app-state persistence | Cleared only by `gracefulShutdown()` | Messenger-related, but requires a final checkpoint and an explicit restart-safe start/stop contract |
+| `incomingEventCleanupTimer` | Messenger event deduplication map | No module-level stop function | Messenger-owned; currently acquired at module evaluation and must become lazy/startable |
+| `trafficCleanupTimer` | Messenger traffic governor queue cleanup/worker | No module-level stop function | Messenger-owned; must drain or safely suspend queued sends before disposal |
+| `heartbeatTimer` per dashboard SSE response | Dashboard SSE client | `dashboardEventClients.remove/closeAll` | Shared dashboard resource; must remain active when Messenger is OFF |
+| `loginRetryTimer`, `proxyGateRetryTimer`, `mqttReconnectTimer`, MQTT activity watchdog | Messenger login/listener recovery | Existing targeted clear/stop helpers and `detachActiveMessengerListener()` | Messenger-owned; already partially detached, but retry callbacks and all generations still need one lifecycle owner |
+| Bible scheduler interval | Bible feature | `stopBibleVerseScheduler()` | Messenger feature scheduler; start/stop functions are idempotent and restartable, but the startup tick is asynchronous |
+| Cleanup scheduler interval + 30-second startup timeout | Maintenance scheduler | `stopCleanupScheduler()` clears interval only | Messenger-associated maintenance; startup timeout is currently not retained/cancelled, so stop is not yet a complete disposer |
+| Last Chamber session timers | Games feature | `shutdownGames()` exists | Messenger feature runtime; must prove that shutdown clears all session timers and can be safely reinitialized |
+| Debate timers | Debate manager | `stopDebateRuntime()` | Messenger feature runtime; must inspect in-flight async callbacks and restart behavior |
+| Jaiden countdown per-thread timers | Countdown feature | Per-state `clearTimer` and restore logic | Messenger feature runtime; requires a top-level stop-all operation and generation invalidation |
+| Broadcast stagger timers | Messenger broadcast feature | `pendingBroadcastTimers` cleared by process shutdown | Messenger-owned; needs an OFF-path cancellation policy and send callback fencing |
+| Per-request API timeout timers | Individual API lookup/request | Cleared when request settles (in most paths) | Ephemeral operation resources; generation fencing is more appropriate than central registration |
+| Message-handler delayed reactions, typing, nickname and queue work | Messenger event handlers / feature modules | Mixed or local cancellation | Messenger-owned asynchronous work; inventory each module's cancel semantics before claiming a complete stop |
+
+#### Integration order from this inventory
+
+1. Move module-evaluation Messenger timers (`incomingEventCleanupTimer`, `trafficCleanupTimer`, and app-state persistence) behind explicit start functions. Preserve their current standalone startup behavior through the existing bootstrap path.
+2. Add explicit stop-all/restart contracts to feature schedulers that currently expose only per-session cancellation or process-shutdown cleanup. In particular, retain and cancel the cleanup scheduler's startup timeout.
+3. Add a Messenger generation token checked by every delayed callback, scheduler tick, login/reconnect callback, and queued send before it performs work. Increment the token before disposing resources so callbacks already in flight become inert.
+4. Register each long-lived acquisition with `messengerResourceScope` immediately after creation; unregister it when the resource completes naturally or is replaced. Do not register dashboard SSE, Express, Neon, process signal handlers, or host watchdog resources in this scope.
+5. Test stop while each asynchronous operation is pending, then restart and assert exactly one listener/scheduler per feature. A successful MQTT detach alone is not an acceptance test.
+
+The inventory exposed a concrete cleanup gap: `stopCleanupScheduler()` clears its recurring interval but does not retain the initial 30-second timeout created by `startCleanupScheduler()`. That timeout can still run maintenance after a future Messenger OFF action. Fix and test this before registering the cleanup scheduler with the resource scope.
