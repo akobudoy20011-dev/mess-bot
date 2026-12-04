@@ -59,10 +59,12 @@ class EclipseBot(commands.Bot):
             except asyncio.CancelledError:
                 pass
             self._heartbeat_task = None
-        if self.store is not None:
-            await self.store.close()
-            self.store = None
-        await super().close()
+        try:
+            if self.store is not None:
+                await self.store.close()
+                self.store = None
+        finally:
+            await super().close()
 
 bot = EclipseBot()
 
@@ -75,7 +77,6 @@ async def record_game(interaction: discord.Interaction, won: bool = False) -> No
 
 @bot.tree.command(name="games", description="Show ECLIPSE games available on Discord")
 async def games_command(interaction: discord.Interaction) -> None:
-    profile_scope = str(interaction.guild_id or ("dm:" + str(interaction.channel_id)))
     await interaction.response.send_message(
         "♡ ECLIPSE GAME ROOM ♡\n"
         "/game rps · Rock Paper Scissors\n"
@@ -95,7 +96,7 @@ async def balance_command(interaction: discord.Interaction) -> None:
     scope_id = str(interaction.guild_id or ("dm:" + str(interaction.channel_id)))
     profile = await bot.store.get_profile(scope_id, str(interaction.user.id))
     await interaction.response.send_message(
-        f"♡ ECLIPSE PROFILE ♡\\nCoins: {profile['balance']:,}\\nXP: {profile['xp']:,}\\n"
+        f"♡ ECLIPSE PROFILE ♡\nCoins: {profile['balance']:,}\nXP: {profile['xp']:,}\n"
         f"Games: {profile['games_played']:,} · Wins: {profile['wins']:,}",
         ephemeral=True,
     )
@@ -126,7 +127,7 @@ async def game_command(
     mode: app_commands.Choice[str],
     choice: app_commands.Choice[str] | None = None,
     guess: app_commands.Range[int, 1, 10] | None = None,
-    question: app_commands.Range[str, 1, 180] | None = None,
+    question: str | None = None,
     minimum: app_commands.Range[int, 0, 1_000_000] = 1,
     maximum: app_commands.Range[int, 1, 1_000_000] = 100,
 ) -> None:
@@ -142,6 +143,7 @@ async def game_command(
         await interaction.response.send_message(
             f"♡ ECLIPSE RPS ♡\nYou: {choice.value} · ECLIPSE: {opponent}\n{label}"
         )
+        await record_game(interaction, won=result == "win")
         return
     if game == "roll":
         try:
@@ -206,8 +208,8 @@ async def game_command(
         await record_game(interaction, won=multiplier > 0)
         return
     if game == "8ball":
-        if not question:
-            await interaction.response.send_message("Add a question for the Magic 8-Ball.", ephemeral=True)
+        if not question or len(question) > 180:
+            await interaction.response.send_message("Add a question of 1–180 characters for the Magic 8-Ball.", ephemeral=True)
             return
         await interaction.response.send_message(f"🎱 {question}\n{eight_ball()}")
         await record_game(interaction)
