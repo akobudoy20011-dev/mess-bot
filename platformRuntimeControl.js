@@ -127,7 +127,7 @@ async function stopDiscordRuntimeForHostShutdown() {
   if (!control) return;
   if (messengerAdapter) {
     try { await messengerAdapter.stop(); }
-    catch (error) { logger?.warn?.("[ECLIPSE] Messenger shutdown cleanup failed:", error?.message || error); }
+    catch (error) { console.warn("[ECLIPSE] Messenger shutdown cleanup failed:", error?.message || error); }
   }
   await control.discordAdapter.stop();
 }
