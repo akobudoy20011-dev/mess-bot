@@ -66,5 +66,5 @@ test("scope rejects new resources after disposal begins", async () => {
   assert.throws(() => scope.register(() => {}), /not active/);
   release();
   await disposing;
-  await assert.rejects(scope.disposeAll(), /already in progress/, { cause: undefined }).catch(() => {});
+  assert.deepEqual(await scope.disposeAll(), []);
 });
