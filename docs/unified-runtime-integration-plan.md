@@ -46,6 +46,17 @@ Required work before Messenger can be independently toggled:
 
 Do not call `gracefulShutdown()` for a Messenger-only OFF action.
 
+### Resource ownership groundwork (2026-12-04)
+
+A standalone `messengerResourceScope.js` utility and focused tests have been added. The scope:
+- registers explicit async/sync disposers with bounded diagnostic labels;
+- disposes in reverse acquisition order;
+- continues cleanup after an individual disposer fails and returns structured errors;
+- supports a fresh generation only after the prior generation has fully disposed;
+- rejects new resources once disposal begins and makes completed disposal idempotent.
+
+This is deliberately **not wired into `index.js` yet**. The next change must register real Messenger-owned resources at their acquisition sites and prove that their callbacks cannot recreate resources after the scope has begun stopping. Registering only the visible MQTT/login timers would create a false sense of complete cleanup, so the scope must not yet be exposed as a platform stop adapter.
+
 ### Discord boundary
 
 The existing Discord project is a Python `discord.py` application launched by `python main.py`.
