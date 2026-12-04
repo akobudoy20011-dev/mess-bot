@@ -4176,7 +4176,8 @@ if (/^(1|true|yes|on)$/i.test(process.env.ECLIPSE_DASHBOARD_ACCESS_ENABLED || ""
 
 // Persistent Spotify rooms use the same individual dashboard-session auth as the rest of the API.
 createSpotifyListeningRooms({ app, db, auth: requireDashboardAccess });
-registerZenithStoryRoutes({ app, db, auth: requireDashboardAccess });
+const requireZenithOwner = (req, res, next) => requireDashboardAccess(req, res, () => req.dashboardAccount?.role === "owner" ? next() : res.status(403).json({ ok:false, error:"Owner access is required." }));
+registerZenithStoryRoutes({ app, db, auth: requireZenithOwner });
 registerZenithStoryAdvancedRoutes({ app, db, auth: requireDashboardAccess });
 
 // Authenticated, read-only Neon inspection and encrypted dashboard AI settings.
