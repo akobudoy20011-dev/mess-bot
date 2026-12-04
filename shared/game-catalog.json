@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "catalogId": "eclipse-games",
-  "description": "Platform-neutral ECLIPSE game catalogue. Shared entries are registered on both platforms; Messenger-only entries are not yet ported.",
+  "description": "ECLIPSE game catalogue. Shared entries are registered on both Messenger and Discord; platform-only entries are explicitly scoped.",
   "platforms": [
     "messenger",
     "discord"
@@ -141,9 +141,10 @@
       "id": "last-chamber",
       "name": "Last Chamber",
       "category": "multiplayer",
-      "parity": "messenger-only",
+      "parity": "shared",
       "platforms": [
-        "messenger"
+        "messenger",
+        "discord"
       ]
     },
     {
