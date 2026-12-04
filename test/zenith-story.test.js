@@ -25,11 +25,11 @@ test("interactive Love Story content is normalized and safely bounded",()=>{
 });
 
 test("ZENITH supports guided scene order, reveal modes, hidden scenes and choice endings",()=>{
- const s=normalizeStory({...DEFAULT_STORY,revealMode:"hold",revealEffect:"blur",revealItems:false,sceneOrder:["ending","hero","ending","unknown"],hiddenScenes:["gallery","invalid"],endingQuestion:"A question?",endingVoiceUrl:"/api/zenith/media/123e4567-e89b-42d3-a456-426614174000",endingChoices:[{label:"Yes",message:"Always"}]});
- assert.equal(s.revealMode,"hold");assert.equal(s.revealEffect,"blur");assert.equal(s.revealItems,false);
+ const s=normalizeStory({...DEFAULT_STORY,revealMode:"hold",revealEffect:"blur",revealItems:false,revealDuration:1900,revealDelay:900,sceneOrder:["ending","hero","ending","unknown"],hiddenScenes:["gallery","invalid"],endingQuestion:"A question?",endingVoiceUrl:"/api/zenith/media/123e4567-e89b-42d3-a456-426614174000",endingChoices:[{label:"Yes",message:"Always"}]});
+ assert.equal(s.revealMode,"hold");assert.equal(s.revealEffect,"blur");assert.equal(s.revealItems,false);assert.equal(s.revealDuration,1800);assert.equal(s.revealDelay,800);
  assert.equal(s.sceneOrder[0],"ending");assert.equal(s.sceneOrder.length,13);assert.deepEqual(s.hiddenScenes,["gallery"]);
  assert.equal(s.endingQuestion,"A question?");assert.equal(s.endingVoiceUrl,"/api/zenith/media/123e4567-e89b-42d3-a456-426614174000");
  assert.deepEqual(s.endingChoices,[{label:"Yes",message:"Always"}]);
- const safe=normalizeStory({...DEFAULT_STORY,revealMode:"execute",revealEffect:"spin",endingVoiceUrl:"javascript:alert(1)"});
- assert.equal(safe.revealMode,"guided");assert.equal(safe.revealEffect,"fade");assert.equal(safe.endingVoiceUrl,"");
+ const safe=normalizeStory({...DEFAULT_STORY,revealMode:"execute",revealEffect:"spin",revealDuration:0,revealDelay:-3,endingVoiceUrl:"javascript:alert(1)"});
+ assert.equal(safe.revealMode,"guided");assert.equal(safe.revealEffect,"fade");assert.equal(safe.revealDuration,700);assert.equal(safe.revealDelay,0);assert.equal(safe.endingVoiceUrl,"");
 });
