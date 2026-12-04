@@ -347,6 +347,7 @@ function createJaidenTargetCountdown(options = {}) {
 
   async function onMessage({ api, threadId, senderId, messageBody }) {
     if (stopped || !api || !String(threadId || "").trim()) return;
+    const eventGeneration = runtimeGeneration;
     activeApi = api;
     const threadKey = String(threadId).trim();
     const senderKey = String(senderId || "").trim();
@@ -381,6 +382,7 @@ function createJaidenTargetCountdown(options = {}) {
       console.warn("[JAIDEN COUNTDOWN] Could not load selected target for thread " + threadKey + ":", error?.message || error);
       return;
     }
+    if (stopped || eventGeneration !== runtimeGeneration) return;
     const targetId = String(target?.target_user_id || "").trim();
     let state = states.get(threadKey);
     if (!targetId) {
@@ -402,6 +404,7 @@ function createJaidenTargetCountdown(options = {}) {
     if (!state && typeof loadState === 'function') {
       try {
         const saved = await loadState(threadKey);
+        if (stopped || eventGeneration !== runtimeGeneration) return;
         if (saved && String(saved.targetId) === targetId) {
           state = { targetId, targetName: String(saved.targetName || target?.target_name || ''),
             lockedAt: Number(saved.lockedAt) || Date.now(), lastActivityAt: Number(saved.lastActivityAt) || Date.now(),
@@ -432,6 +435,7 @@ function createJaidenTargetCountdown(options = {}) {
     state.generation += 1;
     state.counting = false;
     await persist(threadKey, state);
+    if (stopped || eventGeneration !== runtimeGeneration || states.get(threadKey) !== state) return;
     scheduleInactivity(threadKey, state, state.generation);
   }
 
@@ -496,9 +500,11 @@ function createJaidenTargetCountdown(options = {}) {
   async function forceStart(threadId, api) {
     const threadKey = String(threadId || "").trim();
     if (stopped || !threadKey || !api) return { started: false, reason: "BOT_OFFLINE" };
+    const operationGeneration = runtimeGeneration;
     let target;
     try { target = typeof getTarget === "function" ? await getTarget(threadKey) : null; }
     catch (error) { return { started: false, reason: "TARGET_LOOKUP_FAILED", error: error?.message || String(error) }; }
+    if (stopped || operationGeneration !== runtimeGeneration) return { started: false, reason: "BOT_OFFLINE" };
     const targetId = String(target?.target_user_id || "").trim();
     if (!targetId) return { started: false, reason: "NO_TARGET" };
     const existing = states.get(threadKey);
@@ -514,6 +520,7 @@ function createJaidenTargetCountdown(options = {}) {
     };
     states.set(threadKey, state);
     await persist(threadKey, state);
+    if (stopped || operationGeneration !== runtimeGeneration || states.get(threadKey) !== state) return { started: false, reason: "BOT_OFFLINE" };
     const generation = state.generation;
     void runCountdown(threadKey, state, generation);
     return { started: true, status: getStatus(threadKey) };
@@ -557,7 +564,17 @@ function createJaidenTargetCountdown(options = {}) {
     }
 
     const message = buildReceiptMessage(receipt);
-    const result = await send(state.api, message, threadKey, () => true);
+    const operationGeneration = runtimeGeneration;
+    const stateGeneration = state.generation;
+    const result = await send(state.api, message, threadKey, () =>
+      !stopped &&
+      runtimeGeneration === operationGeneration &&
+      state.generation === stateGeneration &&
+      states.get(threadKey) === state
+    );
+    if (stopped || runtimeGeneration !== operationGeneration || state.generation !== stateGeneration || states.get(threadKey) !== state) {
+      return { sent: false, reason: "CANCELLED" };
+    }
     if (result === false || (result && result.sent === false)) {
       if (isCurrentRun) {
         state.retryBlocked = true;
