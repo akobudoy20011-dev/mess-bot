@@ -111,3 +111,52 @@ test("Jaiden FIFO rejects invalid jobs and enforces its explicit queue cap", asy
   assert.equal((await second).sent, true);
   queue.stop();
 });
+
+
+test("Jaiden FIFO can restart after stop and drains new work on a fresh generation", async () => {
+  const sent = [];
+  const queue = createJaidenMessageQueue({
+    retryDelays: [0],
+    send: async (item) => { sent.push(item.message); return true; },
+  });
+  const first = queue.enqueue("thread-restart", job("before-stop"), 0);
+  assert.equal((await first).sent, true);
+  queue.stop();
+  assert.equal((await queue.enqueue("thread-restart", job("while-stopped"), 0)).outcome, "invalid-or-stopped");
+  assert.deepEqual(queue.start(), { started: true, alreadyRunning: false });
+  const after = await queue.enqueue("thread-restart", job("after-restart"), 0);
+  assert.equal(after.sent, true);
+  assert.deepEqual(sent, ["before-stop", "after-restart"]);
+  assert.equal(queue.getStatus().running, true);
+  queue.stop();
+});
+
+test("stopping during an in-flight Jaiden send cannot let an old drain consume post-restart work", async () => {
+  let releaseOld;
+  let oldStarted;
+  const oldStartedPromise = new Promise((resolve) => { oldStarted = resolve; });
+  const sent = [];
+  const queue = createJaidenMessageQueue({
+    retryDelays: [0],
+    send: async (item) => {
+      sent.push(item.message);
+      if (item.message === "old-in-flight") {
+        oldStarted();
+        await new Promise((resolve) => { releaseOld = resolve; });
+      }
+      return true;
+    },
+  });
+  const old = queue.enqueue("thread-generation", job("old-in-flight"), 0);
+  await oldStartedPromise;
+  queue.stop();
+  assert.equal((await old).outcome, "stopped");
+  queue.start();
+  const fresh = queue.enqueue("thread-generation", job("fresh"), 0);
+  assert.equal((await fresh).sent, true);
+  releaseOld();
+  await sleep(10);
+  assert.deepEqual(sent, ["old-in-flight", "fresh"]);
+  assert.deepEqual(queue.stats("thread-generation"), { pending: 0, running: false });
+  queue.stop();
+});
