@@ -4694,6 +4694,10 @@ app.post(
       return res.status(400).json({ ok: false, error: error?.message || "Invalid Facebook session export." });
     }
 
+    if (loginInProgress) {
+      loginInProgress = false;
+      console.warn("[AUTH] Superseding a stalled Messenger login with an explicit replacement session.");
+    }
     pendingFacebookAppState = incoming;
     listenerGeneration++;
     if (loginRetryTimer) {
@@ -15260,6 +15264,10 @@ async function stopMessengerRuntime() {
   const scope = messengerRuntimeScope;
   messengerRuntimeScope = null;
   const errors = scope ? await scope.disposeAll() : [];
+  activeThreads.clear();
+  dashboardKnownGroups.clear();
+  archivedDashboardGroups.clear();
+  archivedDashboardGroupsLoadedAt = 0;
   for (const item of errors) {
     console.error("[MESSENGER RUNTIME] Resource cleanup failed:", item?.label || "unknown", item?.error?.message || item?.message || item);
   }
