@@ -1,0 +1,38 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { catalog, validateGameCatalog, getGamesForPlatform, getSharedGames } = require("../shared/game-catalog");
+
+test("the checked-in catalogue satisfies the versioned cross-platform contract", () => {
+  assert.deepEqual(validateGameCatalog(catalog), []);
+});
+
+test("shared core games are listed for both platforms", () => {
+  const shared = getSharedGames().map((game) => game.id);
+  for (const id of ["trivia", "rps", "roll", "guess", "coinflip", "blackjack", "slots", "8ball"]) {
+    assert.ok(shared.includes(id), `${id} should be shared`);
+  }
+});
+
+test("platform-only games remain visible only on their owning platform", () => {
+  const messenger = new Set(getGamesForPlatform("messenger").map((game) => game.id));
+  const discord = new Set(getGamesForPlatform("discord").map((game) => game.id));
+  assert.ok(messenger.has("last-chamber"));
+  assert.ok(!discord.has("last-chamber"));
+  assert.ok(discord.has("hangman"));
+  assert.ok(!messenger.has("hangman"));
+});
+
+test("catalogue rejects duplicate IDs and parity mismatches", () => {
+  const invalid = structuredClone(catalog);
+  invalid.games.push({ ...invalid.games[0] });
+  invalid.games[1].platforms = ["messenger"];
+  const errors = validateGameCatalog(invalid);
+  assert.ok(errors.some((error) => error.includes("duplicated")));
+  assert.ok(errors.some((error) => error.includes("does not match parity")));
+});
+
+test("unknown platform queries fail instead of returning an empty catalogue", () => {
+  assert.throws(() => getGamesForPlatform("facebook"), /Unsupported platform/);
+});
