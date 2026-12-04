@@ -25,7 +25,7 @@ Observed module-evaluation and runtime side effects (feature-branch source audit
 - Process-wide `uncaughtException`, `unhandledRejection`, `SIGTERM`, and `SIGINT` handlers are registered by the module.
 - A successful Messenger login starts the MQTT listener, MQTT activity watchdog, Bible scheduler, Jaiden countdown restoration, Last Chamber restoration, Debate restoration, and cleanup scheduler.
 - Login/proxy/MQTT recovery owns additional timeout handles. Message handlers also create delayed reaction, typing, nickname, countdown, and queue work.
-- The active MQTT stop handle is retained in module state, but the existing dashboard disconnect route invalidates the active generation/API without invoking that stop handle. This needs a focused listener-detach correction and regression test before it can serve as a platform lifecycle stop.
+- The active MQTT stop handle is retained in module state. The feature branch now has `detachActiveMessengerListener()`, and the dashboard disconnect route invokes it; the helper invalidates stale callbacks, clears MQTT/login/proxy retry timers, and calls the retained MQTT stop handle (with API fallbacks). Its regression coverage verifies listener detachment and the paused-login guard. This is still only a listener-detach boundary: it does not own or stop the full set of Messenger schedulers, message-handler delayed work, module-level intervals, or process-wide handlers.
 - The existing `gracefulShutdown()` also stops shared traffic/game/scheduler services, closes SSE clients and the public HTTP server, closes Neon, and calls `process.exit()`.
 
 Consequences:
