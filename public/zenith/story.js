@@ -6,7 +6,7 @@
  const node=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(typeof value==="string")n.textContent=personal(value);return n;};
  const heading=(n,v)=>{if(!n||typeof v!=="string")return;n.replaceChildren();v.split("\n").forEach((p,i)=>{if(i)n.append(document.createElement("br"));n.append(document.createTextNode(p));});};
 
- const SCENE_NODES={hero:"header.hero",intro:"#intro",world:"#world",gallery:"#gallery",chapters:"#chapters",letter:"#letter",stars:"#stars",openWhen:"#openWhen",surprise:"#surprise",reasons:"#reasons",secret:"#secret",ending:".ending",footer:".footer"};
+ const SCENE_NODES={hero:"header.hero",intro:".intro",world:"#world",gallery:"#gallery",chapters:"#chapters",letter:"#letter",stars:"#stars",openWhen:"#openWhen",surprise:"#surprise",reasons:"#reasons",secret:"#secret",ending:".ending",footer:".footer"};
  function setupGuidedReveal(config={}){
   const body=document.body;if(!body||body.dataset.zenithRevealReady==="1")return;
   body.dataset.zenithRevealReady="1";
