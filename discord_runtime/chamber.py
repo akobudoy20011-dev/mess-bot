@@ -695,6 +695,33 @@ class DiscordChamberManager:
         await self._send(scope_id, "🌑 THE CHAMBER FLICKERS BACK TO LIFE. The game resumes.")
         await self.run_round(scope_id)
 
+
+    async def history(self, scope_id: str, user_id: str) -> dict:
+        async with self.pool.acquire() as conn:
+            totals = await conn.fetchrow(
+                """
+                SELECT COUNT(*)::int AS games,
+                       COALESCE(SUM(p.survived_rounds), 0)::int AS survived,
+                       COUNT(*) FILTER (WHERE p.status = 'winner')::int AS victories,
+                       COUNT(*) FILTER (WHERE p.status = 'eliminated')::int AS eliminations,
+                       COALESCE(SUM(GREATEST(p.payout - p.wager, 0)), 0)::bigint AS coins_won,
+                       COALESCE(SUM(GREATEST(p.wager - p.payout, 0)), 0)::bigint AS coins_lost
+                FROM eclipse_discord_chamber_players p
+                JOIN eclipse_discord_chamber_sessions s ON s.id = p.session_id
+                WHERE p.scope_id = $1 AND p.discord_user_id = $2 AND s.status = 'ended'
+                """, str(scope_id), str(user_id),
+            )
+            recent = await conn.fetch(
+                """
+                SELECT s.id, p.status, p.wager, p.payout, p.survived_rounds
+                FROM eclipse_discord_chamber_players p
+                JOIN eclipse_discord_chamber_sessions s ON s.id = p.session_id
+                WHERE p.scope_id = $1 AND p.discord_user_id = $2 AND s.status = 'ended'
+                ORDER BY s.ended_at DESC LIMIT 5
+                """, str(scope_id), str(user_id),
+            )
+        return {"totals": dict(totals or {}), "recent": [dict(row) for row in recent]}
+
     async def rules(self) -> str:
         return (
             "🌑 LAST CHAMBER RULES\n"
