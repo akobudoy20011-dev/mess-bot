@@ -1,8 +1,8 @@
 import unittest
 from discord_runtime.game_rules import (
-    blackjack_total, coinflip, eight_ball, evaluate_slots, guess_result,
-    make_slots_grid, reward_for_game, resolve_roll, roll, rps_match,
-    rps_round, score_band, stable_score, winning_tax,
+    EXAM_QUESTIONS, RIDDLES, TRIVIA_QUESTIONS, blackjack_total, coinflip,
+    eight_ball, evaluate_slots, guess_result, make_slots_grid, reward_for_game,
+    resolve_roll, roll, rps_match, rps_round, score_band, stable_score, winning_tax,
 )
 
 class DiscordGameRulesTests(unittest.TestCase):
@@ -63,6 +63,11 @@ class DiscordGameRulesTests(unittest.TestCase):
         self.assertTrue(match["won"])
         self.assertEqual(reward_for_game("trivia", True), {"xp_delta": 50, "gross_coins": 150})
         self.assertEqual(reward_for_game("trivia", False), {"xp_delta": -25, "gross_coins": 0})
+
+    def test_full_messenger_question_banks_are_loaded(self):
+        self.assertGreaterEqual(len(TRIVIA_QUESTIONS), 1400)
+        self.assertGreaterEqual(len(RIDDLES), 700)
+        self.assertEqual(len(EXAM_QUESTIONS), 200)
 
     def test_tax_matches_messenger_cap(self):
         self.assertEqual(winning_tax(1000), 100)
