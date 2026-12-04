@@ -16,3 +16,10 @@ test("story normalization accepts only canonical same-origin Neon media paths",(
  const rejected=normalizeStory({...DEFAULT_STORY,backgroundMusicUrl:"/private/file",memories:[{title:"Memory",caption:"Caption",imageUrl:"//evil.example/image"}]});
  assert.equal(rejected.backgroundMusicUrl,"");assert.equal(rejected.memories[0].imageUrl,"");
 });
+
+test("interactive Love Story content is normalized and safely bounded",()=>{
+ const s=normalizeStory({...DEFAULT_STORY,openWhenLetters:[{title:"Miss me",prompt:"A note",message:"Hello"}],surprises:["A surprise"],countdownDate:"2027-01-01"});
+ assert.equal(s.openWhenLetters[0].title,"Miss me");assert.equal(s.openWhenLetters[0].message,"Hello");assert.deepEqual(s.surprises,["A surprise"]);assert.equal(s.countdownDate,"2027-01-01");
+ assert.throws(()=>normalizeStory({...DEFAULT_STORY,openWhenLetters:Array(13).fill({title:"x",prompt:"y",message:"z"})}),/at most 12/);
+ assert.throws(()=>normalizeStory({...DEFAULT_STORY,surprises:Array(21).fill("x")}),/at most 20/);
+});
