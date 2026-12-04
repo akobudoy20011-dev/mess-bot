@@ -27,7 +27,7 @@ test("platform runtimes start and stop independently", async () => {
     store,
     adapters: {
       messenger: { async start() { messengerStarts++; return { async stop() { messengerStops++; } }; } },
-      discord: { async start() { discordStarts++; return { async stop() { discordStops++; } }; },
+      discord: { async start() { discordStarts++; return { async stop() { discordStops++; } }; } },
     },
     logger: { error() {} },
   });
