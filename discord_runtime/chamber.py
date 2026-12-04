@@ -214,6 +214,26 @@ class DiscordChamberManager:
             "decision_ends_at": 0, "retry_count": 0, "finish_retry_count": 0,
         }
 
+
+    async def load_session(self, scope_id: str) -> dict | None:
+        existing = self.sessions.get(scope_id)
+        if existing:
+            return existing
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT * FROM eclipse_discord_chamber_sessions WHERE scope_id = $1 AND status IN ('lobby', 'active') ORDER BY id DESC LIMIT 1",
+                str(scope_id),
+            )
+            if not row:
+                return None
+            players = await conn.fetch(
+                "SELECT * FROM eclipse_discord_chamber_players WHERE session_id = $1 ORDER BY turn_order NULLS LAST, joined_at, discord_user_id",
+                row["id"],
+            )
+        session = self._row_to_session(row, players)
+        self.sessions[scope_id] = session
+        return session
+
     def _limits(self, mode: str) -> tuple[int, int]:
         return (JACKPOT_MIN_PLAYERS, JACKPOT_MIN_BET) if mode == "jackpot" else (MIN_PLAYERS, MIN_BET)
 
@@ -256,7 +276,7 @@ class DiscordChamberManager:
     async def create(self, scope_id: str, wallet_scope_id: str, channel_id: str,
                      user_id: str, mode: str = "standard") -> dict:
         async with self._lock(scope_id):
-            if scope_id in self.sessions:
+            if await self.load_session(scope_id):
                 raise ValueError("A chamber is already open in this channel.")
             async with self.pool.acquire() as conn:
                 row = await conn.fetchrow(
@@ -279,6 +299,8 @@ class DiscordChamberManager:
             raise ValueError(f"Wager must be between {MIN_BET:,} and {MAX_BET:,}.")
         async with self._lock(scope_id):
             session = self.sessions.get(scope_id)
+            if session is None:
+                session = await self.load_session(scope_id)
             if session is None:
                 session_mode = mode or "standard"
                 _min_players, min_bet = self._limits(session_mode)
@@ -316,6 +338,19 @@ class DiscordChamberManager:
                     )
                     if not db_session or db_session["status"] != "lobby":
                         raise ValueError("The lobby has already closed.")
+                    existing_player = await conn.fetchrow(
+                        "SELECT display_name, wager, status, turn_order, payout, survived_rounds FROM eclipse_discord_chamber_players WHERE session_id = $1 AND discord_user_id = $2 FOR UPDATE",
+                        session["id"], str(user_id),
+                    )
+                    if existing_player:
+                        session["pot"] = int(db_session["pot"])
+                        session["players"][str(user_id)] = {
+                            "user_id": str(user_id), "name": str(existing_player["display_name"] or name)[:40],
+                            "wager": int(existing_player["wager"]), "status": str(existing_player["status"]),
+                            "turn_order": existing_player["turn_order"], "payout": int(existing_player["payout"]),
+                            "survived_rounds": int(existing_player["survived_rounds"]), "ready": False,
+                        }
+                        return session
                     await conn.execute(
                         """
                         INSERT INTO eclipse_discord_game_profiles
