@@ -146,6 +146,8 @@ test("normal dashboard routes delegate shared-key authentication to dashboardSec
   await routes.authorizeExistingRoute(req, res, () => { continued = true; });
   assert.equal(continued, true);
   assert.equal(legacyAuthCalled, true);
+  assert.equal(req.dashboardAccount.role, "owner");
+  assert.equal(req.dashboardAccount.authMethod, "legacy-key");
 });
 
 test("normal dashboard routes accept a valid Bearer account session", async () => {
