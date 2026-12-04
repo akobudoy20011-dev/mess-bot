@@ -136,11 +136,19 @@ function createJaidenMessageQueue(options = {}) {
     if (stopped) return;
     stopped = true;
     lifecycleGeneration += 1;
-    for (const pending of pendingWaits) {
+    for (const pending of [...pendingWaits]) {
       clearTimeout(pending.timer);
       pending.resolve();
     }
-    clear();
+    for (const state of queues.values()) {
+      for (const item of state.jobs) {
+        item.resolve({ accepted: false, sent: false, outcome: "stopped" });
+      }
+      state.jobs.length = 0;
+    }
+    // Detach running states too: their send promises cannot be cancelled, but
+    // their old drain generation must never consume jobs added after restart.
+    queues.clear();
   }
 
   return { enqueue, clear, stats, start, stop, getStatus: () => ({
