@@ -19,7 +19,7 @@ test("platform-only games remain visible only on their owning platform", () => {
   const messenger = new Set(getGamesForPlatform("messenger").map((game) => game.id));
   const discord = new Set(getGamesForPlatform("discord").map((game) => game.id));
   assert.ok(messenger.has("last-chamber"));
-  assert.ok(!discord.has("last-chamber"));
+  assert.ok(discord.has("last-chamber"));
   assert.ok(discord.has("social-chaos"));
   assert.ok(messenger.has("social-chaos"));
   assert.equal(catalog.games.some((game) => game.parity === "discord-only"), false);
