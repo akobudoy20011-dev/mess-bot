@@ -340,6 +340,8 @@ class DiscordGameStore:
             for question in questions
         ]
         by_id = dict(zip(ids, questions))
+        initial_pool = ids[:]
+        random.SystemRandom().shuffle(initial_pool)
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 await conn.execute(
@@ -348,7 +350,7 @@ class DiscordGameStore:
                       (scope_id, game_id, pool, used, recent, current_idx, updated_at)
                     VALUES ($1, $2, $3::text[], ARRAY[]::text[], ARRAY[]::text[], 0, NOW())
                     ON CONFLICT (scope_id, game_id) DO NOTHING
-                    """, str(scope_id), str(game), ids,
+                    """, str(scope_id), str(game), initial_pool,
                 )
                 row = await conn.fetchrow(
                     """
