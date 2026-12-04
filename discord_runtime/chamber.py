@@ -461,11 +461,15 @@ class DiscordChamberManager:
 
     async def start(self, scope_id: str, user_id: str) -> dict:
         async with self._lock(scope_id):
-            session = self.sessions.get(scope_id)
-            if not session or session["status"] != "lobby":
+            session = self.sessions.get(scope_id) or await self.load_session(scope_id)
+            if not session:
                 raise ValueError("No open chamber lobby.")
             if user_id != session["host_id"]:
                 raise ValueError("Only the host can seal the chamber.")
+            if session["status"] == "active":
+                return session
+            if session["status"] != "lobby":
+                raise ValueError("No open chamber lobby.")
             min_players, _min_bet = self._limits(session["mode"])
             if len(session["players"]) < min_players:
                 raise ValueError(f"The chamber needs at least {min_players} players.")
@@ -477,7 +481,24 @@ class DiscordChamberManager:
                         "SELECT status FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
                         session["id"],
                     )
-                    if not row or row["status"] != "lobby":
+                    if not row:
+                        raise ValueError("The chamber no longer exists.")
+                    if row["status"] == "active":
+                        players = await conn.fetch(
+                            "SELECT discord_user_id, turn_order FROM eclipse_discord_chamber_players WHERE session_id = $1 ORDER BY turn_order",
+                            session["id"],
+                        )
+                        order = [str(item["discord_user_id"]) for item in players]
+                        for item in players:
+                            player_id = str(item["discord_user_id"])
+                            if player_id in session["players"]:
+                                session["players"][player_id]["turn_order"] = int(item["turn_order"])
+                        session["status"] = "active"
+                        session["phase"] = "resolving"
+                        session["order"] = order
+                        self._spawn(scope_id, self._run_round_after(scope_id, 2.5))
+                        return session
+                    if row["status"] != "lobby":
                         raise ValueError("The lobby is already closed.")
                     await conn.execute(
                         "UPDATE eclipse_discord_chamber_sessions SET status = 'active', started_at = $2 WHERE id = $1",
