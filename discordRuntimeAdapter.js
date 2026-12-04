@@ -111,7 +111,6 @@ function createDiscordRuntimeAdapter(options = {}) {
     let startupTimer;
     const timeoutPromise = new Promise((_, reject) => {
       startupTimer = setTimeout(() => reject(new Error("Discord runtime readiness timed out.")), startupTimeoutMs);
-      startupTimer.unref?.();
     });
 
     try {
