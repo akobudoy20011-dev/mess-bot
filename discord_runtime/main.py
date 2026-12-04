@@ -248,9 +248,7 @@ class LadderView(SessionView):
             await interaction.response.send_message("Maximum ladder reached. Cash out now.", ephemeral=True)
             return
         if random.randint(0, 1) != 0:
-            result = await bot.store.settle_reserved_wager(
-                self.wager_id, gross_payout=0, xp_delta=0, won=False
-            )
+            result = await bot.store.forfeit_reserved_wager(self.wager_id)
             self.release()
             await interaction.response.edit_message(
                 content=f"୨୧ THE STREAK BREAKS\nPending payout forfeited.\n"
@@ -274,9 +272,7 @@ class LadderView(SessionView):
         if self.closed:
             return
         try:
-            await bot.store.settle_reserved_wager(
-                self.wager_id, gross_payout=0, xp_delta=0, won=False
-            )
+            await bot.store.forfeit_reserved_wager(self.wager_id)
         except Exception as error:
             emit("wager_timeout_settlement_failed", error_type=type(error).__name__)
         await super().on_timeout()
