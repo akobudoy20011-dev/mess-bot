@@ -215,3 +215,17 @@ The first deterministic shared-rule slice is now defined for RPS:
 - `test/shared-rps-rules.test.js` checks every golden vector, normalization, and invalid-input rejection.
 
 This deliberately does not replace the existing Messenger or Discord command handlers, alter either platform's economy/reward rules, or change game sessions. The next adapter step is to consume the same golden-vector JSON from the Discord Python repository and prove equivalent outcomes there before switching either command handler to the shared rule.
+
+
+### RPS parity implementation and Messenger adapter (2026-12-04)
+
+The first shared rule is now exercised from both Node and Python against the same `shared/game-rules/rps-v1.json` golden vectors:
+
+- JavaScript core: `shared/game-rules/rps.js`.
+- Python reference implementation: `shared/game-rules/python/eclipse_rps.py`.
+- Python unittest suite: `test/python/test_rps.py`.
+- A dedicated GitHub Actions workflow runs the JavaScript, Python, catalogue, and Messenger adapter tests on relevant pushes and pull requests.
+
+The Messenger game handler now calls `shared/game-rules/messenger-rps-adapter.js`. The adapter translates the canonical shared-core result `tie` into Messenger's existing `draw` label, preserving the existing three-round match flow, streak handling, XP/coin accounting, text presentation, and command interface. Focused tests cover this compatibility mapping and win/loss outcomes.
+
+Discord's existing RPS command was audited: it uses a player-owned button view, chooses a random bot move, and returns `win` / `loss` / `tie` while retaining its own bet and server-coin handling. The Python reference rules match its round resolution, but they have **not** been wired into `discord-music-bot` because the GitHub integration denied branch creation there. No Discord handler, economy, or runtime file was changed. The next safe step is to obtain write access to a feature branch in that repository, vendor the small Python rules module there, and add parity tests before changing the existing Discord handler.
