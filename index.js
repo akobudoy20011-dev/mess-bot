@@ -104,6 +104,7 @@ const express = require("express");
 const { createDashboardSecurity } = require("./dashboardSecurity");
 const { createDashboardSseClients } = require("./dashboardSseClients");
 const { createDashboardAccessRoutes } = require("./dashboardAccessRoutes");
+const { getPlatformRuntimeStatus, setPlatformRuntimeEnabled } = require("./platformRuntimeControl");
 const { createSpotifyListeningRooms } = require("./spotifyListeningRooms");
 const { registerZenithStoryRoutes } = require("./zenithStory");
 const { registerZenithStoryAdvancedRoutes } = require("./zenithStoryAdvanced");
@@ -3853,6 +3854,35 @@ function requireDashboardAccess(req, res, next) {
 }
 
 app.use(dashboardCors);
+
+// Unified platform runtime controls. Discord has a supervised child process;
+// Messenger remains on its legacy lifecycle until its complete resource scope
+// is wired and restart-tested. Never report Messenger as independently OFF.
+app.get("/api/dashboard/platform-runtime", requireDashboardAccess, async (_req, res) => {
+  try {
+    const platforms = await getPlatformRuntimeStatus();
+    return res.json({ ok: true, platforms });
+  } catch (error) {
+    console.error("[PLATFORM RUNTIME] Status request failed:", error?.message || error);
+    return res.status(503).json({ ok: false, error: "Platform runtime status is unavailable." });
+  }
+});
+
+app.post("/api/dashboard/platform-runtime/:platform", requireDashboardAccess, async (req, res) => {
+  const platform = String(req.params.platform || "").trim().toLowerCase();
+  if (typeof req.body?.enabled !== "boolean") {
+    return res.status(400).json({ ok: false, error: "enabled must be a boolean." });
+  }
+  try {
+    const status = await setPlatformRuntimeEnabled(platform, req.body.enabled, "dashboard");
+    return res.json({ ok: true, platform: status });
+  } catch (error) {
+    const message = String(error?.message || error);
+    const statusCode = /Messenger platform controls/.test(message) ? 409 :
+      /not initialized/.test(message) ? 503 : 400;
+    return res.status(statusCode).json({ ok: false, error: message.slice(0, 240) });
+  }
+});
 
 const PHOTO_TOKEN_TTL_MS = 10 * 60 * 1000;
 const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
