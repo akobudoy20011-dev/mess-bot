@@ -32,6 +32,7 @@ class DiscordChamberManager:
             CREATE TABLE IF NOT EXISTS eclipse_discord_chamber_sessions (
               id BIGSERIAL PRIMARY KEY,
               scope_id TEXT NOT NULL,
+              wallet_scope_id TEXT NOT NULL,
               channel_id TEXT NOT NULL,
               status TEXT NOT NULL DEFAULT 'lobby'
                 CHECK (status IN ('lobby', 'active', 'ended', 'cancelled')),
@@ -156,6 +157,7 @@ class DiscordChamberManager:
     def _row_to_session(self, row, players) -> dict:
         return {
             "id": int(row["id"]), "scope_id": str(row["scope_id"]),
+            "wallet_scope_id": str(row["wallet_scope_id"]),
             "channel_id": str(row["channel_id"]), "status": str(row["status"]),
             "mode": str(row["mode"]), "host_id": str(row["host_id"]),
             "pot": int(row["pot"]), "max_players": int(row["max_players"]),
@@ -217,14 +219,34 @@ class DiscordChamberManager:
             lines += ["", f"Decision window: {seconds}s", "Use /chamber cashout or /chamber continue."]
         return "\n".join(lines)
 
-    async def join(self, scope_id: str, channel_id: str, user_id: str, name: str,
-                   wager: int, mode: str = "standard") -> dict:
+    async def create(self, scope_id: str, wallet_scope_id: str, channel_id: str,
+                     user_id: str, mode: str = "standard") -> dict:
+        async with self._lock(scope_id):
+            if scope_id in self.sessions:
+                raise ValueError("A chamber is already open in this channel.")
+            async with self.pool.acquire() as conn:
+                row = await conn.fetchrow(
+                    """
+                    INSERT INTO eclipse_discord_chamber_sessions
+                      (scope_id, wallet_scope_id, channel_id, status, mode, host_id, pot, max_players, current_round, created_at)
+                    VALUES ($1, $2, $3, 'lobby', $4, $5, 0, $6, 0, $7)
+                    RETURNING *
+                    """, scope_id, wallet_scope_id, str(channel_id), mode, str(user_id),
+                    MAX_PLAYERS, int(time.time() * 1000),
+                )
+            session = self._row_to_session(row, [])
+            self.sessions[scope_id] = session
+            self._spawn(scope_id, self._lobby_expiry(scope_id, LOBBY_TIMEOUT))
+            return session
+
+    async def join(self, scope_id: str, wallet_scope_id: str, channel_id: str, user_id: str, name: str,
+                   wager: int, mode: str | None = None) -> dict:
         if isinstance(wager, bool) or not isinstance(wager, int) or wager > MAX_BET:
             raise ValueError(f"Wager must be between {MIN_BET:,} and {MAX_BET:,}.")
         async with self._lock(scope_id):
             session = self.sessions.get(scope_id)
             if session is None:
-                session_mode = mode
+                session_mode = mode or "standard"
                 _min_players, min_bet = self._limits(session_mode)
                 if wager < min_bet:
                     raise ValueError(f"Minimum wager for {session_mode} is {min_bet:,}.")
@@ -233,17 +255,17 @@ class DiscordChamberManager:
                         row = await conn.fetchrow(
                             """
                             INSERT INTO eclipse_discord_chamber_sessions
-                              (scope_id, channel_id, status, mode, host_id, pot, max_players, current_round, created_at)
-                            VALUES ($1, $2, 'lobby', $3, $4, 0, $5, 0, $6)
+                              (scope_id, wallet_scope_id, channel_id, status, mode, host_id, pot, max_players, current_round, created_at)
+                            VALUES ($1, $2, $3, 'lobby', $4, $5, 0, $6, 0, $7)
                             RETURNING *
-                            """, scope_id, str(channel_id), session_mode, str(user_id), MAX_PLAYERS, int(time.time() * 1000),
+                            """, scope_id, wallet_scope_id, str(channel_id), session_mode, str(user_id), MAX_PLAYERS, int(time.time() * 1000),
                         )
                         session = self._row_to_session(row, [])
                         self.sessions[scope_id] = session
                 self._spawn(scope_id, self._lobby_expiry(scope_id, LOBBY_TIMEOUT))
             if session["status"] != "lobby":
                 raise ValueError("The chamber is already sealed.")
-            if mode != session["mode"]:
+            if mode is not None and mode != session["mode"]:
                 raise ValueError("This lobby uses a different mode.")
             _min_players, min_bet = self._limits(session["mode"])
             if wager < min_bet:
@@ -266,17 +288,17 @@ class DiscordChamberManager:
                           (guild_or_scope_id, discord_user_id, balance, updated_at)
                         VALUES ($1, $2, 100, NOW())
                         ON CONFLICT (guild_or_scope_id, discord_user_id) DO NOTHING
-                        """, scope_id, str(user_id),
+                        """, session["wallet_scope_id"], str(user_id),
                     )
                     profile = await conn.fetchrow(
                         "SELECT balance FROM eclipse_discord_game_profiles WHERE guild_or_scope_id = $1 AND discord_user_id = $2 FOR UPDATE",
-                        scope_id, str(user_id),
+                        session["wallet_scope_id"], str(user_id),
                     )
                     if int(profile["balance"]) < wager:
                         raise ValueError("Not enough wallet coins.")
                     await conn.execute(
                         "UPDATE eclipse_discord_game_profiles SET balance = balance - $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
-                        scope_id, str(user_id), wager,
+                        session["wallet_scope_id"], str(user_id), wager,
                     )
                     await conn.execute(
                         """
@@ -313,7 +335,7 @@ class DiscordChamberManager:
                         raise ValueError("The chamber has already started.")
                     await conn.execute(
                         "UPDATE eclipse_discord_game_profiles SET balance = balance + $3 WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
-                        scope_id, user_id, player["wager"],
+                        session["wallet_scope_id"], user_id, player["wager"],
                     )
                     await conn.execute(
                         "DELETE FROM eclipse_discord_chamber_players WHERE session_id = $1 AND discord_user_id = $2",
@@ -384,6 +406,8 @@ class DiscordChamberManager:
             if not session or session["status"] != "active":
                 return
             alive = self._alive(session)
+            for player in alive:
+                player["ready"] = False
             if len(alive) <= 1:
                 await self._finish(scope_id, session)
                 return
@@ -528,7 +552,7 @@ class DiscordChamberManager:
                     )
                     await conn.execute(
                         "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
-                        scope_id, user_id, amount,
+                        session["wallet_scope_id"], user_id, amount,
                     )
             player["status"] = "cashed_out"
             player["payout"] = amount
@@ -570,7 +594,7 @@ class DiscordChamberManager:
                 )
                 await conn.execute(
                     "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
-                    scope_id, winner["user_id"], prize,
+                    session["wallet_scope_id"], winner["user_id"], prize,
                 )
         session["status"] = "ended"
         session["phase"] = "done"
@@ -604,7 +628,7 @@ class DiscordChamberManager:
                     for player in session["players"].values():
                         await conn.execute(
                             "UPDATE eclipse_discord_game_profiles SET balance = balance + $3 WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
-                            scope_id, player["user_id"], player["wager"],
+                            session["wallet_scope_id"], player["user_id"], player["wager"],
                         )
                         await conn.execute(
                             "UPDATE eclipse_discord_chamber_players SET status = 'refunded', payout = wager WHERE session_id = $1 AND discord_user_id = $2",
