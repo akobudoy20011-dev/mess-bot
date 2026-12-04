@@ -462,6 +462,7 @@ class DiscordChamberManager:
             turns = alive[:doom_index + 1]
             survivors = [player for player in alive if player["user_id"] != doomed["user_id"]]
             round_no = session["round"] + 1
+            already_recorded = False
             try:
                 async with self.pool.acquire() as conn:
                     async with conn.transaction():
@@ -471,36 +472,61 @@ class DiscordChamberManager:
                         )
                         if not row or row["status"] != "active":
                             return
-                        if int(row["current_round"]) >= round_no:
+                        if int(row["current_round"]) > round_no:
                             return
-                        await conn.execute(
+                        if int(row["current_round"]) == round_no:
+                            round_rows = await conn.fetch(
+                                "SELECT discord_user_id, outcome FROM eclipse_discord_chamber_rounds WHERE session_id = $1 AND round_number = $2 ORDER BY id",
+                                session["id"], round_no,
+                            )
+                            player_rows = await conn.fetch(
+                                "SELECT discord_user_id, status, survived_rounds FROM eclipse_discord_chamber_players WHERE session_id = $1",
+                                session["id"],
+                            )
+                            status_by_id = {str(item["discord_user_id"]): item for item in player_rows}
+                            for player_id, player_state in status_by_id.items():
+                                if player_id in session["players"]:
+                                    session["players"][player_id]["status"] = str(player_state["status"])
+                                    session["players"][player_id]["survived_rounds"] = int(player_state["survived_rounds"])
+                            turns = [session["players"][str(item["discord_user_id"])] for item in round_rows
+                                     if str(item["discord_user_id"]) in session["players"]]
+                            eliminated_id = next((str(item["discord_user_id"]) for item in round_rows
+                                                  if item["outcome"] == "eliminated"), None)
+                            if not eliminated_id or eliminated_id not in session["players"]:
+                                return
+                            doomed = session["players"][eliminated_id]
+                            survivors = [player for player in session["players"].values()
+                                         if player["status"] == "alive"]
+                            already_recorded = True
+                        if not already_recorded:
+                            await conn.execute(
                             """
                             UPDATE eclipse_discord_chamber_players
                             SET status = 'eliminated', eliminated_at = $3
                             WHERE session_id = $1 AND discord_user_id = $2 AND status = 'alive'
                             """, session["id"], doomed["user_id"], int(time.time() * 1000),
                         )
-                        await conn.execute(
-                            """
-                            UPDATE eclipse_discord_chamber_players
-                            SET survived_rounds = survived_rounds + 1
-                            WHERE session_id = $1 AND discord_user_id = ANY($2::text[]) AND status = 'alive'
-                            """, session["id"], [p["user_id"] for p in survivors],
-                        )
-                        for player in turns:
                             await conn.execute(
                                 """
-                                INSERT INTO eclipse_discord_chamber_rounds
-                                  (session_id, round_number, discord_user_id, outcome, created_at)
-                                VALUES ($1, $2, $3, $4, $5)
-                                """, session["id"], round_no, player["user_id"],
-                                "eliminated" if player["user_id"] == doomed["user_id"] else "survived",
-                                int(time.time() * 1000),
+                                UPDATE eclipse_discord_chamber_players
+                                SET survived_rounds = survived_rounds + 1
+                                WHERE session_id = $1 AND discord_user_id = ANY($2::text[]) AND status = 'alive'
+                                """, session["id"], [p["user_id"] for p in survivors],
                             )
-                        await conn.execute(
-                            "UPDATE eclipse_discord_chamber_sessions SET current_round = $2 WHERE id = $1",
-                            session["id"], round_no,
-                        )
+                            for player in turns:
+                                await conn.execute(
+                                    """
+                                    INSERT INTO eclipse_discord_chamber_rounds
+                                      (session_id, round_number, discord_user_id, outcome, created_at)
+                                    VALUES ($1, $2, $3, $4, $5)
+                                    """, session["id"], round_no, player["user_id"],
+                                    "eliminated" if player["user_id"] == doomed["user_id"] else "survived",
+                                    int(time.time() * 1000),
+                                )
+                            await conn.execute(
+                                "UPDATE eclipse_discord_chamber_sessions SET current_round = $2 WHERE id = $1",
+                                session["id"], round_no,
+                            )
             except Exception as error:
                 session["retry_count"] = int(session.get("retry_count", 0)) + 1
                 if self.logger:
@@ -515,9 +541,10 @@ class DiscordChamberManager:
                 self._spawn(scope_id, self._retry_round(scope_id))
                 return
             session["retry_count"] = 0
-            doomed["status"] = "eliminated"
-            for player in survivors:
-                player["survived_rounds"] += 1
+            if not already_recorded:
+                doomed["status"] = "eliminated"
+                for player in survivors:
+                    player["survived_rounds"] += 1
             session["round"] = round_no
             session["phase"] = "reveal"
 
