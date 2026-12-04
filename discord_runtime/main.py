@@ -289,6 +289,9 @@ class GuessView(SessionView):
         self.wager = wager
         self.tries = 0
         self.doubled = False
+        for item in self.children:
+            if isinstance(item, discord.ui.Button) and item.label == "Double down":
+                item.disabled = not bool(wager_id)
 
     @discord.ui.button(label="Make a guess", style=discord.ButtonStyle.primary)
     async def make_guess(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -649,7 +652,7 @@ async def balance_command(interaction: discord.Interaction) -> None:
 
 @bot.tree.command(name="game", description="Play an ECLIPSE Messenger game on Discord")
 @app_commands.describe(
-    mode="Choose a game", wager="Wager for roll, coinflip, blackjack, or slots",
+    mode="Choose a game", wager="Wager for roll, coinflip, blackjack, slots, or guess",
     choice="RPS move or coin side", minimum="Guess range minimum",
     maximum="Guess range maximum", question="Your 8-Ball question",
     tier="Dice risk tier", sides="Dice sides (2–1000)",
@@ -692,7 +695,7 @@ async def game_command(
 ) -> None:
     game = mode.value
     key = session_key(interaction)
-    if game in {"guess", "trivia", "math", "riddle", "blackjack", "exam"} and key in ACTIVE_SESSIONS:
+    if game in {"guess", "trivia", "math", "riddle", "blackjack", "exam", "roll", "coinflip"} and key in ACTIVE_SESSIONS:
         await interaction.response.send_message(
             "♡ You already have an ECLIPSE game open. Finish it first.", ephemeral=True
         )
@@ -883,7 +886,7 @@ async def game_command(
         return
 
     if game == "8ball":
-        if not question:
+        if not question or len(question.strip()) > 180:
             await interaction.response.send_message("Add a question (1–180 characters).", ephemeral=True)
             return
         result = await settle_game(interaction, "8ball", True)
