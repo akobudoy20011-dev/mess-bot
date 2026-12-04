@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "discord_runtime/**"
+      - "Dockerfile.unified"
+      - ".dockerignore"
       - "discordRuntimeAdapter.js"
       - "platformRuntimeControl.js"
       - "bootstrap.js"
@@ -51,3 +53,5 @@ jobs:
         env:
           PYTHONPATH: shared/game-rules/python
         run: python -m unittest discover -s test/python -p "test_rps.py" -v
+      - name: Build combined Node and Python image
+        run: docker build -f Dockerfile.unified -t eclipse-unified:ci .
