@@ -39,7 +39,7 @@ const DEFAULT_STORY = Object.freeze({
   theme:{bg:"#18070e",wine:"#421629",gold:"#d9b98e",cream:"#f4e9df",rose:"#d7a8b3"}
 });
 const TEXT_LIMITS={siteTitle:100,brand:40,recipient:80,monthsaryLabel:120,gateEyebrow:100,gateMessage:500,heroEyebrow:100,heroTitle:80,heroAccent:80,heroCopy:1200,introEyebrow:100,introTitle:300,introCopy:2000,portalHeading:160,portalSubtitle:500,galleryHeading:200,gallerySubtitle:700,timelineHeading:160,timelineSubtitle:700,letterEyebrow:120,letterHeading:160,letterTo:160,letterBody:5000,letterClosing:200,constellationHeading:160,constellationSubtitle:500,reasonsHeading:160,secretEyebrow:120,secretHeading:160,secretSubtitle:500,secretMessage:3000,endingEyebrow:120,endingTitle:100,endingAccent:100,endingCopy:1500,footer:200,backgroundMusicUrl:500};
-function cleanText(value,fallback,max){const text=typeof value==="string"?value.trim():"";return(text||fallback).slice(0,max);}
+function cleanText(value,fallback,max){if(typeof value!=="string")return fallback;return value.trim().slice(0,max);}
 function safeHttpsUrl(value){const text=typeof value==="string"?value.trim():"";if(!text)return"";try{const u=new URL(text);return u.protocol==="https:"?u.toString().slice(0,1000):"";}catch{return"";}}
 function normalizeStory(input={}){
  if(!input||typeof input!=="object"||Array.isArray(input))throw new TypeError("Story must be a JSON object.");
