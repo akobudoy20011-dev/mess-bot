@@ -7,7 +7,7 @@ import unittest
 from eclipse_rps import normalize_choice, resolve_rps
 
 
-ROOT = pathlib.Path(__file__).resolve().parents[3]
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 VECTORS = ROOT / "shared" / "game-rules" / "rps-v1.json"
 
 
