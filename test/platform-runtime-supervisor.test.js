@@ -179,3 +179,26 @@ test("queued disable waits for an in-flight start and then stops that instance",
   assert.equal((await supervisor.getStatus("messenger")).state, RUNTIME_STATES.STOPPED);
   assert.equal((await supervisor.getStatus("messenger")).desiredEnabled, false);
 });
+
+
+test("a Messenger adapter can be registered after bootstrap without replacing Discord", async () => {
+  const store = makeStore();
+  let messengerStarts = 0;
+  let discordStarts = 0;
+  const supervisor = createPlatformRuntimeSupervisor({
+    store,
+    adapters: {
+      discord: { async start() { discordStarts++; return { async stop() {} }; }, async stop() {} },
+    },
+    logger: { error() {} },
+  });
+  supervisor.registerAdapter("messenger", {
+    async start() { messengerStarts++; return { async stop() {} }; },
+    async stop() {},
+  });
+  await supervisor.enable("discord");
+  await supervisor.enable("messenger");
+  assert.deepEqual([messengerStarts, discordStarts], [1, 1]);
+  assert.equal((await supervisor.getStatus("messenger")).state, RUNTIME_STATES.RUNNING);
+  assert.equal((await supervisor.getStatus("discord")).state, RUNTIME_STATES.RUNNING);
+});
