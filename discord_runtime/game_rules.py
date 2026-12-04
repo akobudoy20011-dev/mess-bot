@@ -109,13 +109,17 @@ def rps_round(player: str, opponent: str) -> str:
         ("rock", "scissors"), ("paper", "rock"), ("scissors", "paper")
     } else "loss"
 
-def rps_match(player: str, rng: Callable[[int, int], int] = random.randint) -> dict:
+def rps_match(
+    player: str,
+    rng: Callable[[int, int], int] = random.randint,
+    resolver: Callable[[str, str], str] = rps_round,
+) -> dict:
     choices = ("rock", "paper", "scissors")
     rounds = []
     player_wins = opponent_wins = 0
     while player_wins < 2 and opponent_wins < 2 and len(rounds) < 3:
         opponent = choices[rng(0, 2)]
-        outcome = rps_round(player, opponent)
+        outcome = resolver(player, opponent)
         player_wins += outcome == "win"
         opponent_wins += outcome == "loss"
         rounds.append({"opponent": opponent, "outcome": outcome})
