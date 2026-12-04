@@ -740,7 +740,12 @@ async def game_command(
                 f"Lost: {wager:,} · Protection: {settled['protection']:,}\n{profile_line(settled)}"
             )
             return
-        await bot.store.record_gambling_win(scope_for(interaction), str(interaction.user.id))
+        try:
+            await bot.store.record_gambling_win(scope_for(interaction), str(interaction.user.id))
+        except Exception:
+            await bot.store.refund_reserved_wager(wager_id, "roll_setup_failed")
+            await interaction.response.send_message("The roll could not be opened; your wager was refunded.", ephemeral=True)
+            return
         view = LadderView(interaction.user.id, scope_for(interaction), wager_id, result["payout"], "roll", 3)
         ACTIVE_SESSIONS.add(key)
         await interaction.response.send_message(
@@ -769,7 +774,12 @@ async def game_command(
                 f"Lost: {wager:,} · Protection: {settled['protection']:,}\n{profile_line(settled)}"
             )
             return
-        await bot.store.record_gambling_win(scope_for(interaction), str(interaction.user.id))
+        try:
+            await bot.store.record_gambling_win(scope_for(interaction), str(interaction.user.id))
+        except Exception:
+            await bot.store.refund_reserved_wager(wager_id, "coinflip_setup_failed")
+            await interaction.response.send_message("The coinflip could not be opened; your wager was refunded.", ephemeral=True)
+            return
         view = LadderView(interaction.user.id, scope_for(interaction), wager_id, wager * 2, "coinflip", 5)
         ACTIVE_SESSIONS.add(key)
         await interaction.response.send_message(
