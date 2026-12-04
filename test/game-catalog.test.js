@@ -10,7 +10,7 @@ test("the checked-in catalogue satisfies the versioned cross-platform contract",
 
 test("shared core games are listed for both platforms", () => {
   const shared = getSharedGames().map((game) => game.id);
-  for (const id of ["trivia", "rps", "roll", "guess", "coinflip", "blackjack", "slots", "8ball"]) {
+  for (const id of ["trivia", "rps", "roll", "guess", "coinflip", "blackjack", "slots", "8ball", "riddle", "math", "exam", "daily", "work", "social-chaos"]) {
     assert.ok(shared.includes(id), `${id} should be shared`);
   }
 });
@@ -20,8 +20,9 @@ test("platform-only games remain visible only on their owning platform", () => {
   const discord = new Set(getGamesForPlatform("discord").map((game) => game.id));
   assert.ok(messenger.has("last-chamber"));
   assert.ok(!discord.has("last-chamber"));
-  assert.ok(discord.has("hangman"));
-  assert.ok(!messenger.has("hangman"));
+  assert.ok(discord.has("social-chaos"));
+  assert.ok(messenger.has("social-chaos"));
+  assert.equal(catalog.games.some((game) => game.parity === "discord-only"), false);
 });
 
 test("catalogue rejects duplicate IDs and parity mismatches", () => {
