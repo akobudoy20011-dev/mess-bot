@@ -356,40 +356,70 @@ class DiscordChamberManager:
     async def leave(self, scope_id: str, user_id: str) -> dict:
         async with self._lock(scope_id):
             session = self.sessions.get(scope_id)
-            if not session or session["status"] != "lobby" or user_id not in session["players"]:
+            if not session or session["status"] != "lobby":
                 raise ValueError("You cannot leave this chamber.")
-            player = session["players"][user_id]
             async with self.pool.acquire() as conn:
                 async with conn.transaction():
                     row = await conn.fetchrow(
-                        "SELECT status, pot FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                        "SELECT status, pot, host_id FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
                         session["id"],
                     )
-                    if not row or row["status"] != "lobby":
-                        raise ValueError("The chamber has already started.")
-                    await conn.execute(
-                        "UPDATE eclipse_discord_game_profiles SET balance = balance + $3 WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
-                        session["wallet_scope_id"], user_id, player["wager"],
-                    )
-                    await conn.execute(
-                        "DELETE FROM eclipse_discord_chamber_players WHERE session_id = $1 AND discord_user_id = $2",
-                        session["id"], user_id,
-                    )
-                    session["pot"] -= player["wager"]
-                    session["players"].pop(user_id)
-                    new_host = next(iter(session["players"]), None)
-                    if new_host:
-                        session["host_id"] = new_host
-                        await conn.execute(
-                            "UPDATE eclipse_discord_chamber_sessions SET pot = $2, host_id = $3 WHERE id = $1",
-                            session["id"], session["pot"], new_host,
-                        )
-                    else:
+                    if not row:
+                        raise ValueError("The chamber no longer exists.")
+                    if row["status"] == "cancelled":
                         session["status"] = "cancelled"
+                        self.sessions.pop(scope_id, None)
+                        return session
+                    if row["status"] != "lobby":
+                        raise ValueError("The chamber has already started.")
+                    removed = await conn.fetchrow(
+                        """
+                        DELETE FROM eclipse_discord_chamber_players
+                        WHERE session_id = $1 AND discord_user_id = $2
+                        RETURNING wager
+                        """, session["id"], str(user_id),
+                    )
+                    pot = int(row["pot"])
+                    host_id = str(row["host_id"])
+                    if removed:
+                        amount = int(removed["wager"])
+                        await conn.execute(
+                            "UPDATE eclipse_discord_game_profiles SET balance = balance + $3 WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                            session["wallet_scope_id"], str(user_id), amount,
+                        )
+                        pot = max(0, pot - amount)
+                    remaining = await conn.fetch(
+                        """
+                        SELECT discord_user_id, display_name, wager, status, turn_order,
+                               payout, survived_rounds, joined_at
+                        FROM eclipse_discord_chamber_players
+                        WHERE session_id = $1 ORDER BY joined_at, discord_user_id
+                        """, session["id"],
+                    )
+                    if not remaining:
                         await conn.execute(
                             "UPDATE eclipse_discord_chamber_sessions SET status = 'cancelled', pot = 0, ended_at = $2 WHERE id = $1",
                             session["id"], int(time.time() * 1000),
                         )
+                        session["status"] = "cancelled"
+                        session["pot"] = 0
+                    else:
+                        if host_id == str(user_id):
+                            host_id = str(remaining[0]["discord_user_id"])
+                        await conn.execute(
+                            "UPDATE eclipse_discord_chamber_sessions SET pot = $2, host_id = $3 WHERE id = $1",
+                            session["id"], pot, host_id,
+                        )
+                        session["pot"] = pot
+                        session["host_id"] = host_id
+                    session["players"] = {
+                        str(p["discord_user_id"]): {
+                            "user_id": str(p["discord_user_id"]), "name": str(p["display_name"] or "Player"),
+                            "wager": int(p["wager"]), "status": str(p["status"]),
+                            "turn_order": p["turn_order"], "payout": int(p["payout"]),
+                            "survived_rounds": int(p["survived_rounds"]), "ready": False,
+                        } for p in remaining
+                    }
             if session["status"] == "cancelled":
                 self.sessions.pop(scope_id, None)
             return session
