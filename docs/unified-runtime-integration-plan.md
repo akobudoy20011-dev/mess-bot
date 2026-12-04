@@ -123,7 +123,7 @@ A targeted source pass over `index.js` and the scheduler modules identified the 
 | `heartbeatTimer` per dashboard SSE response | Dashboard SSE client | `dashboardEventClients.remove/closeAll` | Shared dashboard resource; must remain active when Messenger is OFF |
 | `loginRetryTimer`, `proxyGateRetryTimer`, `mqttReconnectTimer`, MQTT activity watchdog | Messenger login/listener recovery | Existing targeted clear/stop helpers and `detachActiveMessengerListener()` | Messenger-owned; already partially detached, but retry callbacks and all generations still need one lifecycle owner |
 | Bible scheduler interval | Bible feature | `stopBibleVerseScheduler()` | Messenger feature scheduler; start/stop functions are idempotent and restartable, but the startup tick is asynchronous |
-| Cleanup scheduler interval + 30-second startup timeout | Maintenance scheduler | `stopCleanupScheduler()` clears interval only | Messenger-associated maintenance; startup timeout is currently not retained/cancelled, so stop is not yet a complete disposer |
+| Cleanup scheduler interval + 30-second startup timeout | Maintenance scheduler | `stopCleanupScheduler()` now clears both handles | Messenger-associated maintenance; pending startup timeout cancellation is covered by a focused lifecycle test |
 | Last Chamber session timers | Games feature | `shutdownGames()` exists | Messenger feature runtime; must prove that shutdown clears all session timers and can be safely reinitialized |
 | Debate timers | Debate manager | `stopDebateRuntime()` | Messenger feature runtime; must inspect in-flight async callbacks and restart behavior |
 | Jaiden countdown per-thread timers | Countdown feature | Per-state `clearTimer` and restore logic | Messenger feature runtime; requires a top-level stop-all operation and generation invalidation |
@@ -139,4 +139,17 @@ A targeted source pass over `index.js` and the scheduler modules identified the 
 4. Register each long-lived acquisition with `messengerResourceScope` immediately after creation; unregister it when the resource completes naturally or is replaced. Do not register dashboard SSE, Express, Neon, process signal handlers, or host watchdog resources in this scope.
 5. Test stop while each asynchronous operation is pending, then restart and assert exactly one listener/scheduler per feature. A successful MQTT detach alone is not an acceptance test.
 
-The inventory exposed a concrete cleanup gap: `stopCleanupScheduler()` clears its recurring interval but does not retain the initial 30-second timeout created by `startCleanupScheduler()`. That timeout can still run maintenance after a future Messenger OFF action. Fix and test this before registering the cleanup scheduler with the resource scope.
+The inventory exposed a concrete cleanup gap: `stopCleanupScheduler()` previously left its initial 30-second startup timeout alive. The scheduler now retains and clears that timeout as well as its recurring interval; a focused test covers cancellation, duplicate starts, and idempotent stops. In-flight maintenance still needs an explicit cancellation/drain policy before the scheduler can be treated as a complete Messenger disposer.
+
+
+### Cross-platform games strategy (2026-12-04)
+
+The two existing game catalogs should be unified at the product/logic level, not by blindly importing one platform's command handlers into the other.
+
+- Messenger `games.js` currently exposes daily/work, trivia, RPS, roll, guess, coin flip, blackjack, slots, math, riddle, 8-ball, game-center/rules/status, and Last Chamber. Its shutdown currently clears in-memory timers and sessions.
+- Discord already has Python cogs for games and trivia, including RPS, roll, guess, coin flip, slots, blackjack, 8-ball, roulette, odd/even, war, baccarat, higher/lower, target, reaction, scramble, hangman, mastermind, mines, and gamehall. It also has existing game-stat, arcade tournament/season, and RPG-related SQLite tables.
+- Do not replace Discord's existing games or silently remove Discord-only games. Build one ECLIPSE game catalogue with capability flags and platform adapters. Messenger-only and Discord-only features remain clearly marked until equivalent interactions are implemented.
+- Reuse deterministic game rules, validation, scoring, and question/riddle content through a platform-neutral game-core contract. Keep Messenger and Discord command parsing, embeds/text, buttons/reactions, and interaction lifecycle in their respective adapters. Because the current implementations are JavaScript and Python, choose either a language-neutral rules/API contract with shared golden test vectors or a carefully versioned shared service; avoid an unreviewed full rewrite.
+- Namespace every active session, player identity, leaderboard, and persisted result by platform (and by Discord guild where relevant). Never assume a Facebook thread ID and Discord guild/channel/user ID are interchangeable.
+- Preserve Discord's existing SQLite data during the migration. Map and export it before any Neon cutover; do not point both platforms at unscoped game tables.
+- Acceptance tests: same deterministic input yields equivalent rule outcomes on both adapters; platform-scoped sessions cannot collide; a platform OFF stops only that platform's game timers and interactions; shared catalogue accurately labels availability and parity.
