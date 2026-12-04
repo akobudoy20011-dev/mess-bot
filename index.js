@@ -1,5 +1,7 @@
 "use strict";
 
+const createMessengerHousekeeping = require("./messenger-housekeeping");
+
 const { invokeMessengerSend, resolveMessengerIsGroup } = require("./messengerSendRouting");
 const { loadDashboardGroupSettings } = require("./dashboardGroupSettings");
 const { setMessageReactionMqtt, changeGroupMember } = require("./messengerApiCompat");
@@ -1294,18 +1296,6 @@ function cleanupIncomingEventDedup() {
   }
 }
 
-const incomingEventCleanupTimer = setInterval(
-  cleanupIncomingEventDedup,
-  Math.min(INCOMING_DEDUP_WINDOW_MS, 30_000)
-);
-
-if (
-  incomingEventCleanupTimer &&
-  typeof incomingEventCleanupTimer.unref === "function"
-) {
-  incomingEventCleanupTimer.unref();
-}
-
 function trafficNow() {
   return Date.now();
 }
@@ -2377,16 +2367,14 @@ function trafficSendMessage(
   );
 }
 
-const trafficCleanupTimer = setInterval(() => {
-  trafficCleanup();
-  if (trafficSendQueue.length) {
-    trafficStartWorker();
-  }
-}, 15_000);
+const messengerHousekeeping = createMessengerHousekeeping({
+  cleanupIncomingEventDedup,
+  trafficCleanup,
+  hasQueuedTrafficSends: () => trafficSendQueue.length > 0,
+  trafficStartWorker,
+});
 
-if (trafficCleanupTimer && typeof trafficCleanupTimer.unref === "function") {
-  trafficCleanupTimer.unref();
-}
+messengerHousekeeping.start();
 
 // ============================================================
 // MUSIC RESOURCE PROTECTION
@@ -15082,6 +15070,7 @@ async function gracefulShutdown(
   if (appStatePersistenceTimer) clearInterval(appStatePersistenceTimer);
   stopWatchdog();
   stopTrafficGovernor();
+  messengerHousekeeping.stop();
 
   try {
     shutdownGames();
