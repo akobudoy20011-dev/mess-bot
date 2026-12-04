@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncpg
 import secrets
+import hashlib
+import random
 
 STARTING_BALANCE = 100
 WIN_TAX_RATE = 0.10
@@ -234,6 +236,71 @@ class DiscordGameStore:
         return streak
 
 
+
+    async def next_question(self, game: str, scope_id: str, questions: tuple) -> tuple:
+        if not questions:
+            raise ValueError(f"No {game} questions are available.")
+        ids = [
+            hashlib.sha256(str(question[0]).strip().lower().encode("utf-8")).hexdigest()
+            for question in questions
+        ]
+        by_id = dict(zip(ids, questions))
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    """
+                    INSERT INTO eclipse_discord_question_cycles
+                      (scope_id, game_id, pool, used, recent, current_idx, updated_at)
+                    VALUES ($1, $2, $3::text[], ARRAY[]::text[], ARRAY[]::text[], 0, NOW())
+                    ON CONFLICT (scope_id, game_id) DO NOTHING
+                    """, str(scope_id), str(game), ids,
+                )
+                row = await conn.fetchrow(
+                    """
+                    SELECT pool, used, recent, current_idx
+                    FROM eclipse_discord_question_cycles
+                    WHERE scope_id = $1 AND game_id = $2 FOR UPDATE
+                    """, str(scope_id), str(game),
+                )
+                pool = [item for item in row["pool"] if item in by_id]
+                used = set(item for item in row["used"] if item in by_id)
+                recent = [item for item in row["recent"] if item in by_id][-50:]
+                index = int(row["current_idx"] or 0)
+                if len(used) >= len(ids) or index >= len(pool) or not pool:
+                    pool = ids[:]
+                    random.SystemRandom().shuffle(pool)
+                    used = set()
+                    index = 0
+                recent_set = set(recent)
+                selected = None
+                while index < len(pool):
+                    candidate = pool[index]
+                    index += 1
+                    if candidate not in used and candidate not in recent_set:
+                        selected = candidate
+                        break
+                if selected is None:
+                    index = 0
+                    while index < len(pool):
+                        candidate = pool[index]
+                        index += 1
+                        if candidate not in used:
+                            selected = candidate
+                            break
+                if selected is None:
+                    raise RuntimeError(f"Could not select an unused {game} question.")
+                used.add(selected)
+                recent = (recent + [selected])[-50:]
+                await conn.execute(
+                    """
+                    UPDATE eclipse_discord_question_cycles
+                    SET pool = $3::text[], used = $4::text[], recent = $5::text[],
+                        current_idx = $6, updated_at = NOW()
+                    WHERE scope_id = $1 AND game_id = $2
+                    """, str(scope_id), str(game), pool, list(used), recent, index,
+                )
+        return by_id[selected]
+
     async def reserve_wager(self, scope_id: str, user_id: str, amount: int, game: str) -> str:
         if isinstance(amount, bool) or not isinstance(amount, int) or not 1 <= amount <= 10_000_000:
             raise ValueError("wager must be between 1 and 10,000,000")
@@ -411,6 +478,20 @@ async def create_store(database_url: str) -> DiscordGameStore:
               loss_streak INTEGER NOT NULL DEFAULT 0,
               updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
               PRIMARY KEY (guild_or_scope_id, discord_user_id)
+            )
+            """
+        )
+        await pool.execute(
+            """
+            CREATE TABLE IF NOT EXISTS eclipse_discord_question_cycles (
+              scope_id TEXT NOT NULL,
+              game_id TEXT NOT NULL,
+              pool TEXT[] NOT NULL DEFAULT ARRAY[]::text[],
+              used TEXT[] NOT NULL DEFAULT ARRAY[]::text[],
+              recent TEXT[] NOT NULL DEFAULT ARRAY[]::text[],
+              current_idx INTEGER NOT NULL DEFAULT 0,
+              updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              PRIMARY KEY (scope_id, game_id)
             )
             """
         )
