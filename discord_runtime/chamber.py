@@ -827,12 +827,12 @@ class DiscordChamberManager:
                         return
                     if not already_settled:
                         await conn.execute(
-                        """
-                        UPDATE eclipse_discord_chamber_sessions
-                        SET status = 'ended', ended_at = $2, winner_id = $3
-                        WHERE id = $1
-                        """, session["id"], int(time.time() * 1000), winner["user_id"],
-                    )
+                            """
+                            UPDATE eclipse_discord_chamber_sessions
+                            SET status = 'ended', ended_at = $2, winner_id = $3
+                            WHERE id = $1
+                            """, session["id"], int(time.time() * 1000), winner["user_id"],
+                        )
                         await conn.execute(
                             """
                             UPDATE eclipse_discord_chamber_players
