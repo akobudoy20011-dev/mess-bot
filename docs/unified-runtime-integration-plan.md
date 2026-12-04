@@ -118,8 +118,8 @@ A targeted source pass over `index.js` and the scheduler modules identified the 
 |---|---|---|---|
 | `watchdogTimer` from `startWatchdog()` | Process health watchdog | `stopWatchdog()` | Shared process resource; do not dispose for Messenger-only OFF until watchdog semantics are split into platform and host health |
 | `appStatePersistenceTimer` (20-minute interval) | Messenger app-state persistence | Cleared only by `gracefulShutdown()` | Messenger-related, but requires a final checkpoint and an explicit restart-safe start/stop contract |
-| `incomingEventCleanupTimer` | Messenger event deduplication map | No module-level stop function | Messenger-owned; currently acquired at module evaluation and must become lazy/startable |
-| `trafficCleanupTimer` | Messenger traffic governor queue cleanup/worker | No module-level stop function | Messenger-owned; must drain or safely suspend queued sends before disposal |
+| Incoming-event dedup cleanup interval | Messenger event deduplication map | `messengerHousekeeping.stop()` | Now owned by a restartable helper; starts at the existing startup point and is stopped with process shutdown |
+| Traffic cleanup/worker interval | Messenger traffic governor queue cleanup/worker | `messengerHousekeeping.stop()` | Now owned by the same restartable helper; the queue itself remains a separate live-work concern and must be drained/fenced for Messenger OFF |
 | `heartbeatTimer` per dashboard SSE response | Dashboard SSE client | `dashboardEventClients.remove/closeAll` | Shared dashboard resource; must remain active when Messenger is OFF |
 | `loginRetryTimer`, `proxyGateRetryTimer`, `mqttReconnectTimer`, MQTT activity watchdog | Messenger login/listener recovery | Existing targeted clear/stop helpers and `detachActiveMessengerListener()` | Messenger-owned; already partially detached, but retry callbacks and all generations still need one lifecycle owner |
 | Bible scheduler interval | Bible feature | `stopBibleVerseScheduler()` | Messenger feature scheduler; start/stop functions are idempotent and restartable, but the startup tick is asynchronous |
@@ -133,7 +133,7 @@ A targeted source pass over `index.js` and the scheduler modules identified the 
 
 #### Integration order from this inventory
 
-1. Move module-evaluation Messenger timers (`incomingEventCleanupTimer`, `trafficCleanupTimer`, and app-state persistence) behind explicit start functions. Preserve their current standalone startup behavior through the existing bootstrap path.
+1. Move remaining module-evaluation Messenger timers (especially app-state persistence) behind explicit start functions. Incoming-event dedup and traffic housekeeping now use a restartable helper while preserving their startup behavior.
 2. Add explicit stop-all/restart contracts to feature schedulers that currently expose only per-session cancellation or process-shutdown cleanup. In particular, retain and cancel the cleanup scheduler's startup timeout.
 3. Add a Messenger generation token checked by every delayed callback, scheduler tick, login/reconnect callback, and queued send before it performs work. Increment the token before disposing resources so callbacks already in flight become inert.
 4. Register each long-lived acquisition with `messengerResourceScope` immediately after creation; unregister it when the resource completes naturally or is replaced. Do not register dashboard SSE, Express, Neon, process signal handlers, or host watchdog resources in this scope.
@@ -153,3 +153,21 @@ The two existing game catalogs should be unified at the product/logic level, not
 - Namespace every active session, player identity, leaderboard, and persisted result by platform (and by Discord guild where relevant). Never assume a Facebook thread ID and Discord guild/channel/user ID are interchangeable.
 - Preserve Discord's existing SQLite data during the migration. Map and export it before any Neon cutover; do not point both platforms at unscoped game tables.
 - Acceptance tests: same deterministic input yields equivalent rule outcomes on both adapters; platform-scoped sessions cannot collide; a platform OFF stops only that platform's game timers and interactions; shared catalogue accurately labels availability and parity.
+
+
+### Messenger housekeeping lifecycle slice (2026-12-04)
+
+The incoming-event dedup cleanup interval and traffic cleanup/worker interval are now owned by `messenger-housekeeping.js`. The helper has explicit idempotent `start()` / `stop()` operations, injectable interval functions, and status reporting. `index.js` starts it at the same startup phase as the former module-level intervals and stops it during process-wide shutdown. Focused tests cover duplicate starts, callback behavior, unref, idempotent stop, restart-after-stop, invalid dependencies, and rollback if the second interval cannot be created.
+
+This is a bounded resource-ownership improvement, not a Messenger adapter. It does not stop the traffic send queue, app-state persistence, MQTT/login work, or feature-level asynchronous operations.
+
+### Additional restart blockers found in feature managers (2026-12-04)
+
+- The Jaiden target countdown manager exposes `stop()`, which invalidates active generations, clears per-thread timers, and clears in-memory states. It also sets an internal permanent `stopped` flag and exposes no resume/start method. Persisted state can be restored only by a fresh manager instance or after a deliberate restart contract is added and tested.
+- The Jaiden message queue's `stop()` sets a permanent stopped flag. It clears queued jobs, but an in-flight send cannot be cancelled at the network layer. Its current queue map/drain completion behavior needs generation-safe restart handling before the same instance can be reused.
+- The Debate manager's `stopDebateRuntime()` clears the stale-sweep interval and active round timers, while `initDebate(api)` recreates the sweep interval and reloads persisted state. The complete stop/re-init behavior for already loaded sessions and callbacks still needs regression coverage.
+- The Bible verse scheduler is structurally restartable: its start guard is reset by `stopBibleVerseScheduler()`. Its immediate asynchronous startup tick is not currently cancelled/drained by stop.
+- Last Chamber shutdown clears the shared game-session maps and timers; a safe restart still depends on proving the login-success restoration path rehydrates every persisted session exactly once.
+- Delayed milestone reactions are scheduled with untracked `setTimeout` calls. Their callback has a generation predicate, but the timeout itself is not centrally cancellable; a Messenger lifecycle generation fence is still required.
+
+These findings are blockers for a truthful independent Messenger OFF/ON control. Do not wire the supervisor to the current managers as though their stop methods were all restart-safe.
