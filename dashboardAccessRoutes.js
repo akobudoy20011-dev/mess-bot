@@ -146,7 +146,13 @@ function createDashboardAccessRoutes({ app, db, legacyAuth, sessionTtlMs = 7 * 2
       if (typeof legacyAuth !== "function") {
         return res.status(503).json({ ok: false, error: "Dashboard API key authentication is unavailable." });
       }
-      return legacyAuth(req, res, next);
+      // A successfully validated legacy Dashboard API Key is the original owner credential.
+      // Populate the same trusted role context used by account sessions so owner-only
+      // feature routes (including ZENITH) do not reject the legacy owner login.
+      return legacyAuth(req, res, () => {
+        req.dashboardAccount = { id: "legacy-dashboard-key", role: "owner", status: "active", authMethod: "legacy-key" };
+        return next();
+      });
     }
 
     const token = readSession(req);
