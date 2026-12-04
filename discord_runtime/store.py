@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncpg
+import uuid
 
 STARTING_BALANCE = 100
 WIN_TAX_RATE = 0.10
@@ -231,6 +232,120 @@ class DiscordGameStore:
                 )
         return streak
 
+
+    async def reserve_wager(self, scope_id: str, user_id: str, amount: int, game: str) -> str:
+        if isinstance(amount, bool) or not isinstance(amount, int) or not 1 <= amount <= 10_000_000:
+            raise ValueError("wager must be between 1 and 10,000,000")
+        wager_id = str(uuid.uuid4())
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await self._ensure_profile(conn, scope_id, user_id)
+                row = await conn.fetchrow(
+                    "SELECT balance FROM eclipse_discord_game_profiles WHERE guild_or_scope_id = $1 AND discord_user_id = $2 FOR UPDATE",
+                    str(scope_id), str(user_id),
+                )
+                if int(row["balance"]) < amount:
+                    raise ValueError("Not enough wallet coins.")
+                await conn.execute(
+                    "UPDATE eclipse_discord_game_profiles SET balance = balance - $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                    str(scope_id), str(user_id), amount,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO eclipse_discord_game_wagers
+                      (wager_id, guild_or_scope_id, discord_user_id, amount, game, state, created_at)
+                    VALUES ($1, $2, $3, $4, $5, 'pending', NOW())
+                    """, wager_id, str(scope_id), str(user_id), amount, str(game)[:40],
+                )
+        return wager_id
+
+    async def settle_reserved_wager(
+        self, wager_id: str, *, gross_payout: int = 0, xp_delta: int = 0, won: bool = False,
+    ) -> dict:
+        if any(isinstance(v, bool) or not isinstance(v, int) for v in (gross_payout, xp_delta)):
+            raise ValueError("payout and XP must be integers")
+        if gross_payout < 0 or gross_payout > 2_000_000_000:
+            raise ValueError("payout is outside the allowed range")
+        tax = min(gross_payout // 10, MAX_WIN_TAX)
+        net = gross_payout - tax
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                wager = await conn.fetchrow(
+                    "SELECT * FROM eclipse_discord_game_wagers WHERE wager_id = $1 FOR UPDATE",
+                    str(wager_id),
+                )
+                if not wager or wager["state"] != "pending":
+                    raise ValueError("wager is not pending or was already settled")
+                scope_id, user_id = wager["guild_or_scope_id"], wager["discord_user_id"]
+                profile = await conn.fetchrow(
+                    "SELECT balance, xp, loss_streak FROM eclipse_discord_game_profiles WHERE guild_or_scope_id = $1 AND discord_user_id = $2 FOR UPDATE",
+                    scope_id, user_id,
+                )
+                balance = int(profile["balance"]) + net
+                loss_streak = int(profile["loss_streak"])
+                protection = 0
+                if won:
+                    loss_streak = 0
+                else:
+                    loss_streak += 1
+                    if loss_streak >= 3:
+                        protection = min(int((balance + int(wager["amount"])) * 0.10), 500_000)
+                        balance += protection
+                        loss_streak = 0
+                xp = max(0, int(profile["xp"]) + xp_delta)
+                await conn.execute(
+                    """
+                    UPDATE eclipse_discord_game_profiles
+                    SET balance = $3, xp = $4, games_played = games_played + 1,
+                        wins = wins + $5, loss_streak = $6, updated_at = NOW()
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                    """, scope_id, user_id, balance, xp, 1 if won else 0, loss_streak,
+                )
+                await conn.execute(
+                    "UPDATE eclipse_discord_game_wagers SET state = 'settled', settled_at = NOW() WHERE wager_id = $1",
+                    str(wager_id),
+                )
+        return {"balance": balance, "xp": xp, "gross_payout": gross_payout,
+                "tax": tax, "net_payout": net, "protection": protection,
+                "wager": int(wager["amount"]), "won": bool(won)}
+
+    async def refund_reserved_wager(self, wager_id: str, reason: str = "cancelled") -> bool:
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                wager = await conn.fetchrow(
+                    "SELECT * FROM eclipse_discord_game_wagers WHERE wager_id = $1 FOR UPDATE",
+                    str(wager_id),
+                )
+                if not wager or wager["state"] != "pending":
+                    return False
+                await conn.execute(
+                    "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                    wager["guild_or_scope_id"], wager["discord_user_id"], int(wager["amount"]),
+                )
+                await conn.execute(
+                    "UPDATE eclipse_discord_game_wagers SET state = 'refunded', settled_at = NOW(), game = game || ':' || $2 WHERE wager_id = $1",
+                    str(wager_id), str(reason)[:30],
+                )
+        return True
+
+    async def recover_open_wagers(self) -> int:
+        """Refund wagers left pending by a process/host restart."""
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                rows = await conn.fetch(
+                    "SELECT wager_id, guild_or_scope_id, discord_user_id, amount FROM eclipse_discord_game_wagers WHERE state = 'pending' FOR UPDATE"
+                )
+                for row in rows:
+                    await conn.execute(
+                        "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                        row["guild_or_scope_id"], row["discord_user_id"], int(row["amount"]),
+                    )
+                    await conn.execute(
+                        "UPDATE eclipse_discord_game_wagers SET state = 'refunded', settled_at = NOW() WHERE wager_id = $1",
+                        row["wager_id"],
+                    )
+        return len(rows)
+
     async def record_game(self, scope_id: str, user_id: str, won: bool = False) -> None:
         await self.settle_game(
             scope_id, user_id, xp_delta=5, won=won,
@@ -265,6 +380,27 @@ async def create_store(database_url: str) -> DiscordGameStore:
               updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
               PRIMARY KEY (guild_or_scope_id, discord_user_id)
             )
+            """
+        )
+        await pool.execute(
+            """
+            CREATE TABLE IF NOT EXISTS eclipse_discord_game_wagers (
+              wager_id UUID PRIMARY KEY,
+              guild_or_scope_id TEXT NOT NULL,
+              discord_user_id TEXT NOT NULL,
+              amount BIGINT NOT NULL CHECK (amount > 0),
+              game TEXT NOT NULL,
+              state TEXT NOT NULL CHECK (state IN ('pending', 'settled', 'refunded')),
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              settled_at TIMESTAMPTZ
+            )
+            """
+        )
+        await pool.execute(
+            """
+            CREATE INDEX IF NOT EXISTS eclipse_discord_game_wagers_pending_idx
+            ON eclipse_discord_game_wagers (state, created_at)
+            WHERE state = 'pending'
             """
         )
         await pool.execute(
