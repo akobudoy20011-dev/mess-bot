@@ -686,39 +686,63 @@ class DiscordChamberManager:
             if not session or session["status"] != "active" or session["phase"] != "decision":
                 raise ValueError("Cash-out is only available between rounds.")
             player = session["players"].get(user_id)
-            if not player or player["status"] != "alive":
-                raise ValueError("You are not alive in this chamber.")
-            amount = self._cashout_offer(session, player)
+            if not player:
+                raise ValueError("You are not in this chamber.")
             async with self.pool.acquire() as conn:
                 async with conn.transaction():
                     row = await conn.fetchrow(
-                        "SELECT status FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                        "SELECT status, pot FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
                         session["id"],
                     )
                     if not row or row["status"] != "active":
                         raise ValueError("The chamber has already ended.")
-                    await conn.execute(
+                    db_player = await conn.fetchrow(
                         """
-                        UPDATE eclipse_discord_chamber_players
-                        SET status = 'cashed_out', payout = $3
-                        WHERE session_id = $1 AND discord_user_id = $2 AND status = 'alive'
-                        """, session["id"], user_id, amount,
+                        SELECT status, wager, payout FROM eclipse_discord_chamber_players
+                        WHERE session_id = $1 AND discord_user_id = $2 FOR UPDATE
+                        """, session["id"], str(user_id),
                     )
-                    await conn.execute(
-                        "UPDATE eclipse_discord_chamber_sessions SET pot = pot - $2 WHERE id = $1",
-                        session["id"], amount,
-                    )
-                    await conn.execute(
-                        "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
-                        session["wallet_scope_id"], user_id, amount,
-                    )
+                    if not db_player:
+                        raise ValueError("You are not in this chamber.")
+                    if db_player["status"] == "cashed_out":
+                        amount = int(db_player["payout"])
+                        session["pot"] = int(row["pot"])
+                    elif db_player["status"] == "alive":
+                        alive_rows = await conn.fetch(
+                            """
+                            SELECT discord_user_id, wager FROM eclipse_discord_chamber_players
+                            WHERE session_id = $1 AND status = 'alive'
+                            """, session["id"],
+                        )
+                        amount = cashout_offer(
+                            int(row["pot"]), int(db_player["wager"]),
+                            [int(item["wager"]) for item in alive_rows], session["round"],
+                        )
+                        await conn.execute(
+                            """
+                            UPDATE eclipse_discord_chamber_players
+                            SET status = 'cashed_out', payout = $3
+                            WHERE session_id = $1 AND discord_user_id = $2 AND status = 'alive'
+                            """, session["id"], str(user_id), amount,
+                        )
+                        new_pot = max(0, int(row["pot"]) - amount)
+                        await conn.execute(
+                            "UPDATE eclipse_discord_chamber_sessions SET pot = $2 WHERE id = $1",
+                            session["id"], new_pot,
+                        )
+                        await conn.execute(
+                            "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                            session["wallet_scope_id"], str(user_id), amount,
+                        )
+                        session["pot"] = new_pot
+                    else:
+                        raise ValueError("You are no longer alive in this chamber.")
             player["status"] = "cashed_out"
             player["payout"] = amount
-            session["pot"] -= amount
             alive = self._alive(session)
         if len(alive) == 1:
             await self._finish(scope_id, session)
-        elif alive and all(p["ready"] for p in alive):
+        elif alive and all(item["ready"] for item in alive):
             await self.run_round(scope_id)
         return {"amount": amount, "session": session}
 
