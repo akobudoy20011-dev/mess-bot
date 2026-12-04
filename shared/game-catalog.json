@@ -1,0 +1,280 @@
+{
+  "schemaVersion": 1,
+  "catalogId": "eclipse-games",
+  "description": "Platform-neutral ECLIPSE game catalogue. Availability is descriptive only; this file does not register commands or enable games.",
+  "platforms": [
+    "messenger",
+    "discord"
+  ],
+  "games": [
+    {
+      "id": "trivia",
+      "name": "Trivia",
+      "category": "knowledge",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "rps",
+      "name": "Rock Paper Scissors",
+      "category": "classic",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "roll",
+      "name": "Dice Roll",
+      "category": "chance",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "guess",
+      "name": "Number Guess",
+      "category": "skill",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "coinflip",
+      "name": "Coin Flip",
+      "category": "chance",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "blackjack",
+      "name": "Blackjack",
+      "category": "cards",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "slots",
+      "name": "Slots",
+      "category": "chance",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "8ball",
+      "name": "Magic 8-Ball",
+      "category": "casual",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "riddle",
+      "name": "Riddle",
+      "category": "knowledge",
+      "parity": "messenger-only",
+      "platforms": [
+        "messenger"
+      ]
+    },
+    {
+      "id": "math",
+      "name": "Math Challenge",
+      "category": "knowledge",
+      "parity": "messenger-only",
+      "platforms": [
+        "messenger"
+      ]
+    },
+    {
+      "id": "exam",
+      "name": "Exam Challenge",
+      "category": "knowledge",
+      "parity": "messenger-only",
+      "platforms": [
+        "messenger"
+      ]
+    },
+    {
+      "id": "daily",
+      "name": "Daily Reward",
+      "category": "economy",
+      "parity": "messenger-only",
+      "platforms": [
+        "messenger"
+      ]
+    },
+    {
+      "id": "work",
+      "name": "Work Reward",
+      "category": "economy",
+      "parity": "messenger-only",
+      "platforms": [
+        "messenger"
+      ]
+    },
+    {
+      "id": "last-chamber",
+      "name": "Last Chamber",
+      "category": "multiplayer",
+      "parity": "messenger-only",
+      "platforms": [
+        "messenger"
+      ]
+    },
+    {
+      "id": "social-chaos",
+      "name": "Social Chaos",
+      "category": "social",
+      "parity": "messenger-only",
+      "platforms": [
+        "messenger"
+      ]
+    },
+    {
+      "id": "roulette",
+      "name": "Roulette",
+      "category": "chance",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "odd-even",
+      "name": "Odd or Even",
+      "category": "chance",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "war",
+      "name": "War",
+      "category": "cards",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "baccarat",
+      "name": "Baccarat",
+      "category": "cards",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "higher-lower",
+      "name": "Higher or Lower",
+      "category": "cards",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "target",
+      "name": "Target",
+      "category": "skill",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "reaction",
+      "name": "Reaction Game",
+      "category": "skill",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "scramble",
+      "name": "Word Scramble",
+      "category": "word",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "hangman",
+      "name": "Hangman",
+      "category": "word",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "mastermind",
+      "name": "Mastermind",
+      "category": "logic",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "mines",
+      "name": "Mines",
+      "category": "logic",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "arcade",
+      "name": "Arcade",
+      "category": "multiplayer",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "tournaments",
+      "name": "Arcade Tournaments",
+      "category": "competitive",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    },
+    {
+      "id": "rpg",
+      "name": "RPG",
+      "category": "adventure",
+      "parity": "discord-only",
+      "platforms": [
+        "discord"
+      ]
+    }
+  ]
+}
