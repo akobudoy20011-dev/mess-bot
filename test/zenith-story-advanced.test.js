@@ -8,14 +8,14 @@ async function invoke(handlers,req){const res=response();await handlers[0](req,r
 test("profile creation is owner-only and seeds a normalized private draft",async()=>{
  const app=fakeApp();let role="viewer",inserted;
  const db={async connect(){},async query(sql,args=[]){if(/CREATE TABLE|CREATE INDEX/.test(sql))return{rows:[]};if(/SELECT draft_data FROM eclipse_zenith_story/.test(sql))return{rows:[]};if(/INSERT INTO eclipse_zenith_story_profiles/.test(sql)){inserted={slug:args[0],name:args[1],draft:JSON.parse(args[2])};return{rows:[{slug:args[0],name:args[1]}]};}throw Error("Unexpected SQL "+sql);}};
- registerZenithStoryAdvancedRoutes({app,db,auth:(req,res,next)=>{req.dashboardAccount={role};next();}});
+ registerZenithStoryAdvancedRoutes({app,db,auth:(req,res,next)=>{req.dashboardAccount={role};return next();}});
  const handlers=app.routes.get("POST /api/dashboard/zenith/profiles");
  const denied=await invoke(handlers,{body:{name:"A story",slug:"a-story"}});assert.equal(denied.statusCode,403);assert.equal(inserted,undefined);
  role="owner";const allowed=await invoke(handlers,{body:{name:"A story",slug:"a-story"}});assert.equal(allowed.statusCode,201);assert.equal(inserted.slug,"a-story");assert.equal(inserted.draft.portals.length,6);
 });
 test("profile slug validation rejects unsafe names before persistence",async()=>{
  const app=fakeApp();const db={async connect(){},async query(){throw Error("Invalid slug must not reach the database");}};
- registerZenithStoryAdvancedRoutes({app,db,auth:(req,res,next)=>{req.dashboardAccount={role:"owner"};next();}});
+ registerZenithStoryAdvancedRoutes({app,db,auth:(req,res,next)=>{req.dashboardAccount={role:"owner"};return next();}});
  const r=await invoke(app.routes.get("POST /api/dashboard/zenith/profiles"),{body:{name:"Test",slug:"../oops"}});
  assert.equal(r.statusCode,400);assert.match(r.body.error,/URL-safe slug/);
 });
