@@ -16,9 +16,9 @@ const DEFAULT_STORY = Object.freeze({
   ],
   galleryHeading:"A thousand moments. One favorite story.",gallerySubtitle:"Your photo collection is ready to be filled with the moments that feel most like you two.",
   memories:[
-    {title:"The beginning",caption:"Photo memory one",imageUrl:""},{title:"Your smile",caption:"Photo memory two",imageUrl:""},
-    {title:"That day",caption:"Photo memory three",imageUrl:""},{title:"Us, always",caption:"Photo memory four",imageUrl:""},
-    {title:"Little things",caption:"Photo memory five",imageUrl:""},{title:"My favorite view",caption:"Photo memory six",imageUrl:""}
+    {title:"The beginning",caption:"Photo memory one",date:"",imageUrl:"",audioUrl:""},{title:"Your smile",caption:"Photo memory two",date:"",imageUrl:"",audioUrl:""},
+    {title:"That day",caption:"Photo memory three",date:"",imageUrl:"",audioUrl:""},{title:"Us, always",caption:"Photo memory four",date:"",imageUrl:"",audioUrl:""},
+    {title:"Little things",caption:"Photo memory five",date:"",imageUrl:"",audioUrl:""},{title:"My favorite view",caption:"Photo memory six",date:"",imageUrl:"",audioUrl:""}
   ],
   timelineHeading:"Ten months. Ten chapters.",timelineSubtitle:"No need to know every date. Add a memory to each chapter whenever you want.",
   chapters:Array.from({length:10},(_,i)=>({number:String(i+1).padStart(2,"0"),title:"Chapter "+(i+1),description:i===9?"Here we are, baby. Happy us.":"A little piece of our story, waiting for your memory.",date:""})),
@@ -45,7 +45,7 @@ const DEFAULT_STORY = Object.freeze({
   scratchHeading:"A little something hidden for you",scratchSubtitle:"Tap to uncover the message underneath.",scratchReveal:"Surprise, baby. You are one of my favorite things in this whole universe. ♡",
   surpriseHeading:"Let the universe pick a surprise",surpriseButtonLabel:"Surprise me",surprises:["You are loved more than this page could ever fit.","I hope something makes you smile today. If not, let this be that something.","You are my favorite notification.","I would still choose you in every version of this universe."],
   countdownHeading:"Counting down to our next chapter",countdownDate:"",
-  revealMode:"guided",revealEffect:"fade",revealItems:true,
+  revealMode:"guided",revealEffect:"fade",revealItems:true,revealDuration:700,revealDelay:0,
   sceneOrder:["hero","intro","world","gallery","chapters","letter","stars","openWhen","surprise","reasons","secret","ending","footer"],hiddenScenes:[],
   endingQuestion:"Will you keep choosing this story with me?",endingVoiceUrl:"",
   endingChoices:[{label:"Always",message:"In every version of this universe, I would still choose you."},{label:"A thousand times",message:"Then let's keep writing our story, one chapter at a time."}],
@@ -62,7 +62,7 @@ function normalizeStory(input={}){
  for(const [key,max] of Object.entries(TEXT_LIMITS))story[key]=key==="backgroundMusicUrl"?safeMediaUrl(input[key]):cleanText(input[key],DEFAULT_STORY[key],max);
  const rows=(key,defaults,fields,maxRows)=>{const list=Array.isArray(input[key])?input[key]:defaults;if(list.length>maxRows)throw new RangeError(key+" can contain at most "+maxRows+" items.");return list.map((item,i)=>{if((key==="reasons"||key==="surprises")&&typeof item==="string")return item.trim().slice(0,500);if(!item||typeof item!=="object"||Array.isArray(item))throw new TypeError(key+" item "+(i+1)+" must be an object.");const out={};for(const [field,max] of Object.entries(fields)){if(field==="imageUrl"||field==="audioUrl")out[field]=safeMediaUrl(item[field]);else if(field==="target"){const v=typeof item[field]==="string"?item[field].trim():"";out[field]=/^#[a-z][a-z0-9_-]{0,40}$/i.test(v)?v:(defaults[i]?.[field]||"#gallery");}else if(field==="x"||field==="y"){const n=Number(item[field]);out[field]=Number.isFinite(n)?Math.max(3,Math.min(97,n)):(defaults[i]?.[field]||50);}else out[field]=cleanText(item[field],defaults[i]?.[field]||"",max);}return out;});};
  story.portals=rows("portals",DEFAULT_STORY.portals,{number:8,title:100,description:400,target:50},12);
- story.memories=rows("memories",DEFAULT_STORY.memories,{title:100,caption:200,imageUrl:1000},24);
+ story.memories=rows("memories",DEFAULT_STORY.memories,{title:100,caption:200,date:40,imageUrl:1000,audioUrl:1000},24);
  story.chapters=rows("chapters",DEFAULT_STORY.chapters,{number:8,title:100,description:700,date:40,audioUrl:1000},24);
  story.stars=rows("stars",DEFAULT_STORY.stars,{x:0,y:0,label:100,title:100,message:700},24);
  story.openWhenLetters=rows("openWhenLetters",DEFAULT_STORY.openWhenLetters,{title:100,prompt:300,message:1200},12);
@@ -73,6 +73,8 @@ function normalizeStory(input={}){
  story.revealMode=["guided","tap","hold","choice"].includes(input.revealMode)?input.revealMode:"guided";
  story.revealEffect=["fade","rise","zoom","blur"].includes(input.revealEffect)?input.revealEffect:"fade";
  story.revealItems=input.revealItems!==false;
+ story.revealDuration=Math.max(250,Math.min(1800,Number(input.revealDuration)||700));
+ story.revealDelay=Math.max(0,Math.min(800,Number(input.revealDelay)||0));
  story.sceneOrder=Array.isArray(input.sceneOrder)?[...new Set(input.sceneOrder.filter(v=>allowedScenes.includes(v))),...allowedScenes.filter(v=>!input.sceneOrder.includes(v))]:[...allowedScenes];
  story.hiddenScenes=Array.isArray(input.hiddenScenes)?[...new Set(input.hiddenScenes.filter(v=>allowedScenes.includes(v)))]:[];
  story.endingVoiceUrl=safeMediaUrl(input.endingVoiceUrl);
