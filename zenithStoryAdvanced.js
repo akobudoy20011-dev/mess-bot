@@ -84,7 +84,7 @@ function registerZenithStoryAdvancedRoutes({ app, db, auth } = {}) {
       if(!MEDIA_TYPES.has(mime)||!Buffer.isBuffer(req.body)||!req.body.length)return res.status(400).json({ok:false,error:"Upload a supported image or audio file."});
       if(req.body.length>8*1024*1024)return res.status(413).json({ok:false,error:"Media files must be 8 MB or smaller."});
       const id=crypto.randomUUID();
-      let rawName="zenith-upload"; try { rawName=decodeURIComponent(String(req.headers["x-file-name"]||"zenith-upload")); } catch {} rawName=rawName.replace(/[\\/\\x00-\\x1f\\x7f]/g,"_").slice(0,160)||"zenith-upload";
+      let rawName="zenith-upload"; try { rawName=decodeURIComponent(String(req.headers["x-file-name"]||"zenith-upload")); } catch {} rawName=rawName.replace(/[\/\\\x00-\x1f\x7f]/g,"_").slice(0,160)||"zenith-upload";
       const digest=crypto.createHash("sha256").update(req.body).digest("hex");
       await ensureSchema();
       await db.query("INSERT INTO eclipse_zenith_story_media (id,mime_type,file_name,byte_size,sha256,data) VALUES ($1,$2,$3,$4,$5,$6)",[id,mime,rawName,req.body.length,digest,req.body]);
