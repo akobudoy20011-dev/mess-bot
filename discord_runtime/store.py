@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncpg
+import secrets
 
 STARTING_BALANCE = 100
 WIN_TAX_RATE = 0.10
@@ -236,7 +237,7 @@ class DiscordGameStore:
     async def reserve_wager(self, scope_id: str, user_id: str, amount: int, game: str) -> str:
         if isinstance(amount, bool) or not isinstance(amount, int) or not 1 <= amount <= 10_000_000:
             raise ValueError("wager must be between 1 and 10,000,000")
-        wager_id = __import__("secrets").token_hex(16)
+        wager_id = secrets.token_hex(16)
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 await self._ensure_profile(conn, scope_id, user_id)
