@@ -1,0 +1,656 @@
+"""Persistent Discord Last Chamber game, isolated from Messenger tables."""
+from __future__ import annotations
+
+import asyncio
+import secrets
+import time
+from typing import Any
+
+MIN_PLAYERS = 2
+MAX_PLAYERS = 8
+MIN_BET = 100_000
+MAX_BET = 2_000_000
+JACKPOT_MIN_PLAYERS = 4
+JACKPOT_MIN_BET = 500_000
+LOBBY_TIMEOUT = 10 * 60
+DECISION_SECONDS = 25
+CASHOUT_PCT = (0.25, 0.40, 0.60, 0.80)
+
+
+class DiscordChamberManager:
+    def __init__(self, bot: Any, pool: Any, logger: Any = None):
+        self.bot = bot
+        self.pool = pool
+        self.logger = logger
+        self.sessions: dict[str, dict] = {}
+        self.locks: dict[str, asyncio.Lock] = {}
+        self.tasks: dict[str, set[asyncio.Task]] = {}
+
+    async def initialize(self) -> None:
+        await self.pool.execute(
+            """
+            CREATE TABLE IF NOT EXISTS eclipse_discord_chamber_sessions (
+              id BIGSERIAL PRIMARY KEY,
+              scope_id TEXT NOT NULL,
+              channel_id TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'lobby'
+                CHECK (status IN ('lobby', 'active', 'ended', 'cancelled')),
+              mode TEXT NOT NULL DEFAULT 'standard'
+                CHECK (mode IN ('standard', 'jackpot')),
+              host_id TEXT NOT NULL,
+              pot BIGINT NOT NULL DEFAULT 0,
+              max_players INTEGER NOT NULL DEFAULT 8,
+              current_round INTEGER NOT NULL DEFAULT 0,
+              created_at BIGINT NOT NULL,
+              started_at BIGINT,
+              ended_at BIGINT,
+              winner_id TEXT
+            )
+            """
+        )
+        await self.pool.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS eclipse_discord_chamber_one_open
+            ON eclipse_discord_chamber_sessions(scope_id)
+            WHERE status IN ('lobby', 'active')
+            """
+        )
+        await self.pool.execute(
+            """
+            CREATE TABLE IF NOT EXISTS eclipse_discord_chamber_players (
+              session_id BIGINT NOT NULL
+                REFERENCES eclipse_discord_chamber_sessions(id) ON DELETE CASCADE,
+              scope_id TEXT NOT NULL,
+              discord_user_id TEXT NOT NULL,
+              display_name TEXT,
+              wager BIGINT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'alive',
+              turn_order INTEGER,
+              payout BIGINT NOT NULL DEFAULT 0,
+              survived_rounds INTEGER NOT NULL DEFAULT 0,
+              joined_at BIGINT NOT NULL,
+              eliminated_at BIGINT,
+              PRIMARY KEY (session_id, discord_user_id)
+            )
+            """
+        )
+        await self.pool.execute(
+            """
+            CREATE TABLE IF NOT EXISTS eclipse_discord_chamber_rounds (
+              id BIGSERIAL PRIMARY KEY,
+              session_id BIGINT NOT NULL
+                REFERENCES eclipse_discord_chamber_sessions(id) ON DELETE CASCADE,
+              round_number INTEGER NOT NULL,
+              discord_user_id TEXT NOT NULL,
+              outcome TEXT NOT NULL,
+              created_at BIGINT NOT NULL
+            )
+            """
+        )
+        await self.pool.execute(
+            """
+            CREATE INDEX IF NOT EXISTS eclipse_discord_chamber_rounds_session_idx
+            ON eclipse_discord_chamber_rounds(session_id, round_number)
+            """
+        )
+        await self._restore_open_sessions()
+
+    def _lock(self, scope_id: str) -> asyncio.Lock:
+        if scope_id not in self.locks:
+            self.locks[scope_id] = asyncio.Lock()
+        return self.locks[scope_id]
+
+    def _spawn(self, scope_id: str, coroutine) -> None:
+        task = asyncio.create_task(coroutine)
+        self.tasks.setdefault(scope_id, set()).add(task)
+        task.add_done_callback(lambda done: self.tasks.get(scope_id, set()).discard(done))
+
+    async def _channel(self, channel_id: str):
+        channel = self.bot.get_channel(int(channel_id))
+        if channel is None:
+            try:
+                channel = await self.bot.fetch_channel(int(channel_id))
+            except Exception:
+                return None
+        return channel
+
+    async def _send(self, scope_id: str, content: str) -> None:
+        session = self.sessions.get(scope_id)
+        if not session:
+            return
+        channel = await self._channel(session["channel_id"])
+        if channel is None:
+            if self.logger:
+                self.logger.warning("[DISCORD CHAMBER] channel unavailable for scope %s", scope_id)
+            return
+        try:
+            await channel.send(content[:1900])
+        except Exception as error:
+            if self.logger:
+                self.logger.warning("[DISCORD CHAMBER] send failed: %s", type(error).__name__)
+
+    async def _restore_open_sessions(self) -> None:
+        async with self.pool.acquire() as conn:
+            sessions = await conn.fetch(
+                """
+                SELECT * FROM eclipse_discord_chamber_sessions
+                WHERE status IN ('lobby', 'active') ORDER BY id
+                """
+            )
+            for row in sessions:
+                players = await conn.fetch(
+                    """
+                    SELECT * FROM eclipse_discord_chamber_players
+                    WHERE session_id = $1 ORDER BY turn_order NULLS LAST, joined_at, discord_user_id
+                    """, row["id"],
+                )
+                scope = str(row["scope_id"])
+                session = self._row_to_session(row, players)
+                self.sessions[scope] = session
+                if session["status"] == "lobby":
+                    remaining = max(0, LOBBY_TIMEOUT - (int(time.time()) - session["created_at"] // 1000))
+                    self._spawn(scope, self._lobby_expiry(scope, remaining))
+                else:
+                    self._spawn(scope, self._resume(scope))
+
+    def _row_to_session(self, row, players) -> dict:
+        return {
+            "id": int(row["id"]), "scope_id": str(row["scope_id"]),
+            "channel_id": str(row["channel_id"]), "status": str(row["status"]),
+            "mode": str(row["mode"]), "host_id": str(row["host_id"]),
+            "pot": int(row["pot"]), "max_players": int(row["max_players"]),
+            "round": int(row["current_round"]), "created_at": int(row["created_at"]),
+            "players": {
+                str(p["discord_user_id"]): {
+                    "user_id": str(p["discord_user_id"]),
+                    "name": str(p["display_name"] or "Player"),
+                    "wager": int(p["wager"]), "status": str(p["status"]),
+                    "turn_order": p["turn_order"], "payout": int(p["payout"]),
+                    "survived_rounds": int(p["survived_rounds"]), "ready": False,
+                } for p in players
+            },
+            "order": [str(p["discord_user_id"]) for p in players if p["turn_order"] is not None],
+            "phase": "lobby" if row["status"] == "lobby" else "resolving",
+            "decision_ends_at": 0,
+        }
+
+    def _limits(self, mode: str) -> tuple[int, int]:
+        return (JACKPOT_MIN_PLAYERS, JACKPOT_MIN_BET) if mode == "jackpot" else (MIN_PLAYERS, MIN_BET)
+
+    def _alive(self, session: dict) -> list[dict]:
+        ordered = session["order"] or list(session["players"])
+        return [session["players"][user_id] for user_id in ordered
+                if user_id in session["players"] and session["players"][user_id]["status"] == "alive"]
+
+    def _odds(self, session: dict, player: dict) -> int:
+        pool = list(session["players"].values()) if session["status"] == "lobby" else self._alive(session)
+        total = sum(p["wager"] for p in pool)
+        return round(player["wager"] / total * 100) if total else 0
+
+    def _cashout_offer(self, session: dict, player: dict) -> int:
+        alive = self._alive(session)
+        total = sum(p["wager"] for p in alive)
+        if total <= 0:
+            return 0
+        pct = CASHOUT_PCT[min(max(session["round"], 1), len(CASHOUT_PCT)) - 1]
+        return max(1, int(session["pot"] * player["wager"] / total * pct))
+
+    def status_text(self, session: dict) -> str:
+        heading = "🌑 LAST CHAMBER" + (" · JACKPOT" if session["mode"] == "jackpot" else "")
+        if session["status"] == "lobby":
+            lines = [heading, "A game of chance. One survivor takes the pot.",
+                     f"Players: {len(session['players'])}/{session['max_players']}",
+                     f"Pot: 🪙 {session['pot']:,}", ""]
+            for player in session["players"].values():
+                lines.append(f"◆ {player['name'][:18]} · {player['wager']:,} ({self._odds(session, player)}%)")
+            min_players, min_bet = self._limits(session["mode"])
+            lines += ["", f"Minimum bet: {min_bet:,}", f"Maximum bet: {MAX_BET:,}",
+                      f"Needs {min_players}+ players.", "Use /chamber join to enter, /chamber start to seal."]
+            return "\n".join(lines)
+        lines = [heading, f"Round {max(1, session['round'])} · Pot 🪙 {session['pot']:,}", ""]
+        for player in session["players"].values():
+            state = player["status"].upper()
+            suffix = f" · {player['payout']:,}" if player["status"] == "cashed_out" else ""
+            lines.append(f"◆ {player['name'][:18]} · {state}{suffix}")
+        if session["phase"] == "decision":
+            seconds = max(0, session["decision_ends_at"] - int(time.time()))
+            lines += ["", f"Decision window: {seconds}s", "Use /chamber cashout or /chamber continue."]
+        return "\n".join(lines)
+
+    async def join(self, scope_id: str, channel_id: str, user_id: str, name: str,
+                   wager: int, mode: str = "standard") -> dict:
+        if isinstance(wager, bool) or not isinstance(wager, int) or wager > MAX_BET:
+            raise ValueError(f"Wager must be between {MIN_BET:,} and {MAX_BET:,}.")
+        async with self._lock(scope_id):
+            session = self.sessions.get(scope_id)
+            if session is None:
+                session_mode = mode
+                _min_players, min_bet = self._limits(session_mode)
+                if wager < min_bet:
+                    raise ValueError(f"Minimum wager for {session_mode} is {min_bet:,}.")
+                async with self.pool.acquire() as conn:
+                    async with conn.transaction():
+                        row = await conn.fetchrow(
+                            """
+                            INSERT INTO eclipse_discord_chamber_sessions
+                              (scope_id, channel_id, status, mode, host_id, pot, max_players, current_round, created_at)
+                            VALUES ($1, $2, 'lobby', $3, $4, 0, $5, 0, $6)
+                            RETURNING *
+                            """, scope_id, str(channel_id), session_mode, str(user_id), MAX_PLAYERS, int(time.time() * 1000),
+                        )
+                        session = self._row_to_session(row, [])
+                        self.sessions[scope_id] = session
+                self._spawn(scope_id, self._lobby_expiry(scope_id, LOBBY_TIMEOUT))
+            if session["status"] != "lobby":
+                raise ValueError("The chamber is already sealed.")
+            if mode != session["mode"]:
+                raise ValueError("This lobby uses a different mode.")
+            _min_players, min_bet = self._limits(session["mode"])
+            if wager < min_bet:
+                raise ValueError(f"Minimum wager is {min_bet:,}.")
+            if user_id in session["players"]:
+                raise ValueError("You are already inside. Wagers are sealed once placed.")
+            if len(session["players"]) >= session["max_players"]:
+                raise ValueError("The chamber is full.")
+            async with self.pool.acquire() as conn:
+                async with conn.transaction():
+                    db_session = await conn.fetchrow(
+                        "SELECT status, pot FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                        session["id"],
+                    )
+                    if not db_session or db_session["status"] != "lobby":
+                        raise ValueError("The lobby has already closed.")
+                    await conn.execute(
+                        """
+                        INSERT INTO eclipse_discord_game_profiles
+                          (guild_or_scope_id, discord_user_id, balance, updated_at)
+                        VALUES ($1, $2, 100, NOW())
+                        ON CONFLICT (guild_or_scope_id, discord_user_id) DO NOTHING
+                        """, scope_id, str(user_id),
+                    )
+                    profile = await conn.fetchrow(
+                        "SELECT balance FROM eclipse_discord_game_profiles WHERE guild_or_scope_id = $1 AND discord_user_id = $2 FOR UPDATE",
+                        scope_id, str(user_id),
+                    )
+                    if int(profile["balance"]) < wager:
+                        raise ValueError("Not enough wallet coins.")
+                    await conn.execute(
+                        "UPDATE eclipse_discord_game_profiles SET balance = balance - $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                        scope_id, str(user_id), wager,
+                    )
+                    await conn.execute(
+                        """
+                        INSERT INTO eclipse_discord_chamber_players
+                          (session_id, scope_id, discord_user_id, display_name, wager, status, joined_at)
+                        VALUES ($1, $2, $3, $4, $5, 'alive', $6)
+                        """, session["id"], scope_id, str(user_id), name[:40], wager, int(time.time() * 1000),
+                    )
+                    await conn.execute(
+                        "UPDATE eclipse_discord_chamber_sessions SET pot = pot + $2 WHERE id = $1",
+                        session["id"], wager,
+                    )
+                    session["pot"] = int(db_session["pot"]) + wager
+                    session["players"][str(user_id)] = {
+                        "user_id": str(user_id), "name": name[:40], "wager": wager,
+                        "status": "alive", "turn_order": None, "payout": 0,
+                        "survived_rounds": 0, "ready": False,
+                    }
+            return session
+
+    async def leave(self, scope_id: str, user_id: str) -> dict:
+        async with self._lock(scope_id):
+            session = self.sessions.get(scope_id)
+            if not session or session["status"] != "lobby" or user_id not in session["players"]:
+                raise ValueError("You cannot leave this chamber.")
+            player = session["players"][user_id]
+            async with self.pool.acquire() as conn:
+                async with conn.transaction():
+                    row = await conn.fetchrow(
+                        "SELECT status, pot FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                        session["id"],
+                    )
+                    if not row or row["status"] != "lobby":
+                        raise ValueError("The chamber has already started.")
+                    await conn.execute(
+                        "UPDATE eclipse_discord_game_profiles SET balance = balance + $3 WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                        scope_id, user_id, player["wager"],
+                    )
+                    await conn.execute(
+                        "DELETE FROM eclipse_discord_chamber_players WHERE session_id = $1 AND discord_user_id = $2",
+                        session["id"], user_id,
+                    )
+                    session["pot"] -= player["wager"]
+                    session["players"].pop(user_id)
+                    new_host = next(iter(session["players"]), None)
+                    if new_host:
+                        session["host_id"] = new_host
+                        await conn.execute(
+                            "UPDATE eclipse_discord_chamber_sessions SET pot = $2, host_id = $3 WHERE id = $1",
+                            session["id"], session["pot"], new_host,
+                        )
+                    else:
+                        session["status"] = "cancelled"
+                        await conn.execute(
+                            "UPDATE eclipse_discord_chamber_sessions SET status = 'cancelled', pot = 0, ended_at = $2 WHERE id = $1",
+                            session["id"], int(time.time() * 1000),
+                        )
+            if session["status"] == "cancelled":
+                self.sessions.pop(scope_id, None)
+            return session
+
+    async def start(self, scope_id: str, user_id: str) -> dict:
+        async with self._lock(scope_id):
+            session = self.sessions.get(scope_id)
+            if not session or session["status"] != "lobby":
+                raise ValueError("No open chamber lobby.")
+            if user_id != session["host_id"]:
+                raise ValueError("Only the host can seal the chamber.")
+            min_players, _min_bet = self._limits(session["mode"])
+            if len(session["players"]) < min_players:
+                raise ValueError(f"The chamber needs at least {min_players} players.")
+            order = list(session["players"])
+            secrets.SystemRandom().shuffle(order)
+            async with self.pool.acquire() as conn:
+                async with conn.transaction():
+                    row = await conn.fetchrow(
+                        "SELECT status FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                        session["id"],
+                    )
+                    if not row or row["status"] != "lobby":
+                        raise ValueError("The lobby is already closed.")
+                    await conn.execute(
+                        "UPDATE eclipse_discord_chamber_sessions SET status = 'active', started_at = $2 WHERE id = $1",
+                        session["id"], int(time.time() * 1000),
+                    )
+                    for index, player_id in enumerate(order, 1):
+                        await conn.execute(
+                            "UPDATE eclipse_discord_chamber_players SET turn_order = $3 WHERE session_id = $1 AND discord_user_id = $2",
+                            session["id"], player_id, index,
+                        )
+                        session["players"][player_id]["turn_order"] = index
+            session["status"] = "active"
+            session["phase"] = "resolving"
+            session["order"] = order
+            self._spawn(scope_id, self._run_round_after(scope_id, 2.5))
+            return session
+
+    async def _run_round_after(self, scope_id: str, delay: float) -> None:
+        await asyncio.sleep(delay)
+        await self.run_round(scope_id)
+
+    async def run_round(self, scope_id: str) -> None:
+        async with self._lock(scope_id):
+            session = self.sessions.get(scope_id)
+            if not session or session["status"] != "active":
+                return
+            alive = self._alive(session)
+            if len(alive) <= 1:
+                await self._finish(scope_id, session)
+                return
+            total = sum(player["wager"] for player in alive)
+            weights = [total - player["wager"] for player in alive]
+            total_weight = sum(weights)
+            if total_weight <= 0:
+                return
+            draw = secrets.randbelow(total_weight)
+            doomed = alive[-1]
+            for player, weight in zip(alive, weights):
+                draw -= weight
+                if draw < 0:
+                    doomed = player
+                    break
+            doom_index = alive.index(doomed)
+            turns = alive[:doom_index + 1]
+            round_no = session["round"] + 1
+            async with self.pool.acquire() as conn:
+                async with conn.transaction():
+                    row = await conn.fetchrow(
+                        "SELECT current_round, status FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                        session["id"],
+                    )
+                    if not row or row["status"] != "active" or int(row["current_round"]) >= round_no:
+                        return
+                    await conn.execute(
+                        """
+                        UPDATE eclipse_discord_chamber_players
+                        SET status = 'eliminated', eliminated_at = $3
+                        WHERE session_id = $1 AND discord_user_id = $2 AND status = 'alive'
+                        """, session["id"], doomed["user_id"], int(time.time() * 1000),
+                    )
+                    await conn.execute(
+                        """
+                        UPDATE eclipse_discord_chamber_players
+                        SET survived_rounds = survived_rounds + 1
+                        WHERE session_id = $1 AND discord_user_id = ANY($2::text[]) AND status = 'alive'
+                        """, session["id"], [p["user_id"] for p in alive if p["user_id"] != doomed["user_id"]],
+                    )
+                    for player in turns:
+                        await conn.execute(
+                            """
+                            INSERT INTO eclipse_discord_chamber_rounds
+                              (session_id, round_number, discord_user_id, outcome, created_at)
+                            VALUES ($1, $2, $3, $4, $5)
+                            """, session["id"], round_no, player["user_id"],
+                            "eliminated" if player["user_id"] == doomed["user_id"] else "survived",
+                            int(time.time() * 1000),
+                        )
+                    await conn.execute(
+                        "UPDATE eclipse_discord_chamber_sessions SET current_round = $2 WHERE id = $1",
+                        session["id"], round_no,
+                    )
+            doomed["status"] = "eliminated"
+            for player in alive:
+                if player["user_id"] != doomed["user_id"]:
+                    player["survived_rounds"] += 1
+            session["round"] = round_no
+            session["phase"] = "reveal"
+        await self._send(
+            scope_id,
+            f"🌑 LAST CHAMBER · ROUND {round_no}\n"
+            + "\n".join(
+                f"{'☠' if p['user_id'] == doomed['user_id'] else '◇'} {p['name']}"
+                for p in turns
+            )
+            + f"\n\n☠ {doomed['name']} HAS FALLEN.\nWager forfeited: {doomed['wager']:,}\n"
+            + f"Current pot: {session['pot']:,}",
+        )
+        await asyncio.sleep(1.8)
+        alive_after = self._alive(session)
+        if len(alive_after) <= 1:
+            await self._finish(scope_id, session)
+            return
+        async with self._lock(scope_id):
+            session["phase"] = "decision"
+            session["decision_ends_at"] = int(time.time()) + DECISION_SECONDS
+        offers = "\n".join(
+            f"◆ {p['name']} · cash-out offer {self._cashout_offer(session, p):,}"
+            for p in alive_after
+        )
+        await self._send(
+            scope_id,
+            f"🌑 THE CHAMBER REMAINS OPEN\n{offers}\n"
+            f"Survivors have {DECISION_SECONDS}s to /chamber cashout or /chamber continue. "
+            "No response means continue.",
+        )
+        self._spawn(scope_id, self._decision_expiry(scope_id))
+
+    async def _decision_expiry(self, scope_id: str) -> None:
+        await asyncio.sleep(DECISION_SECONDS)
+        session = self.sessions.get(scope_id)
+        if not session or session["phase"] != "decision":
+            return
+        await self.run_round(scope_id)
+
+    async def continue_game(self, scope_id: str, user_id: str) -> dict:
+        async with self._lock(scope_id):
+            session = self.sessions.get(scope_id)
+            if not session or session["status"] != "active" or session["phase"] != "decision":
+                raise ValueError("The chamber is not accepting decisions.")
+            player = session["players"].get(user_id)
+            if not player or player["status"] != "alive":
+                raise ValueError("You are not alive in this chamber.")
+            if player["ready"]:
+                raise ValueError("You already chose to continue.")
+            player["ready"] = True
+            alive = self._alive(session)
+            all_ready = all(p["ready"] for p in alive)
+        if all_ready:
+            await self.run_round(scope_id)
+        return session
+
+    async def cashout(self, scope_id: str, user_id: str) -> dict:
+        async with self._lock(scope_id):
+            session = self.sessions.get(scope_id)
+            if not session or session["status"] != "active" or session["phase"] != "decision":
+                raise ValueError("Cash-out is only available between rounds.")
+            player = session["players"].get(user_id)
+            if not player or player["status"] != "alive":
+                raise ValueError("You are not alive in this chamber.")
+            amount = self._cashout_offer(session, player)
+            async with self.pool.acquire() as conn:
+                async with conn.transaction():
+                    row = await conn.fetchrow(
+                        "SELECT status FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                        session["id"],
+                    )
+                    if not row or row["status"] != "active":
+                        raise ValueError("The chamber has already ended.")
+                    await conn.execute(
+                        """
+                        UPDATE eclipse_discord_chamber_players
+                        SET status = 'cashed_out', payout = $3
+                        WHERE session_id = $1 AND discord_user_id = $2 AND status = 'alive'
+                        """, session["id"], user_id, amount,
+                    )
+                    await conn.execute(
+                        "UPDATE eclipse_discord_chamber_sessions SET pot = pot - $2 WHERE id = $1",
+                        session["id"], amount,
+                    )
+                    await conn.execute(
+                        "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                        scope_id, user_id, amount,
+                    )
+            player["status"] = "cashed_out"
+            player["payout"] = amount
+            session["pot"] -= amount
+            alive = self._alive(session)
+        if len(alive) == 1:
+            await self._finish(scope_id, session)
+        elif alive and all(p["ready"] for p in alive):
+            await self.run_round(scope_id)
+        return {"amount": amount, "session": session}
+
+    async def _finish(self, scope_id: str, session: dict) -> None:
+        alive = self._alive(session)
+        if len(alive) != 1:
+            return
+        winner = alive[0]
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    "SELECT status, pot FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                    session["id"],
+                )
+                if not row or row["status"] != "active":
+                    return
+                prize = int(row["pot"])
+                await conn.execute(
+                    """
+                    UPDATE eclipse_discord_chamber_sessions
+                    SET status = 'ended', ended_at = $2, winner_id = $3
+                    WHERE id = $1
+                    """, session["id"], int(time.time() * 1000), winner["user_id"],
+                )
+                await conn.execute(
+                    """
+                    UPDATE eclipse_discord_chamber_players
+                    SET status = 'winner', payout = $3
+                    WHERE session_id = $1 AND discord_user_id = $2
+                    """, session["id"], winner["user_id"], prize,
+                )
+                await conn.execute(
+                    "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                    scope_id, winner["user_id"], prize,
+                )
+        session["status"] = "ended"
+        session["phase"] = "done"
+        session["pot"] = prize
+        winner["status"] = "winner"
+        winner["payout"] = prize
+        await self._send(
+            scope_id,
+            f"🌑 LAST CHAMBER · FINAL RESULT\n🏆 {winner['name']} SURVIVES.\n"
+            f"Prize: {prize:,} coins\nOriginal wager: {winner['wager']:,}\n"
+            f"Net gain: {prize - winner['wager']:+,}",
+        )
+        self.sessions.pop(scope_id, None)
+
+    async def cancel(self, scope_id: str, user_id: str) -> int:
+        async with self._lock(scope_id):
+            session = self.sessions.get(scope_id)
+            if not session or session["status"] != "lobby":
+                raise ValueError("Only an open lobby can be cancelled.")
+            if user_id != session["host_id"]:
+                raise ValueError("Only the host can cancel the lobby.")
+            refunded = 0
+            async with self.pool.acquire() as conn:
+                async with conn.transaction():
+                    row = await conn.fetchrow(
+                        "SELECT status FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                        session["id"],
+                    )
+                    if not row or row["status"] != "lobby":
+                        raise ValueError("The lobby is already closed.")
+                    for player in session["players"].values():
+                        await conn.execute(
+                            "UPDATE eclipse_discord_game_profiles SET balance = balance + $3 WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                            scope_id, player["user_id"], player["wager"],
+                        )
+                        await conn.execute(
+                            "UPDATE eclipse_discord_chamber_players SET status = 'refunded', payout = wager WHERE session_id = $1 AND discord_user_id = $2",
+                            session["id"], player["user_id"],
+                        )
+                        refunded += 1
+                    await conn.execute(
+                        "UPDATE eclipse_discord_chamber_sessions SET status = 'cancelled', pot = 0, ended_at = $2 WHERE id = $1",
+                        session["id"], int(time.time() * 1000),
+                    )
+            session["status"] = "cancelled"
+            self.sessions.pop(scope_id, None)
+            return refunded
+
+    async def _lobby_expiry(self, scope_id: str, seconds: int) -> None:
+        await asyncio.sleep(max(0, seconds))
+        session = self.sessions.get(scope_id)
+        if not session or session["status"] != "lobby":
+            return
+        try:
+            await self.cancel(scope_id, session["host_id"])
+            await self._send(scope_id, "🌑 THE CHAMBER HAS CLOSED. All lobby wagers were refunded.")
+        except Exception as error:
+            if self.logger:
+                self.logger.error("[DISCORD CHAMBER] lobby expiry failed: %s", type(error).__name__)
+
+    async def _resume(self, scope_id: str) -> None:
+        await asyncio.sleep(5)
+        session = self.sessions.get(scope_id)
+        if not session or session["status"] != "active":
+            return
+        await self._send(scope_id, "🌑 THE CHAMBER FLICKERS BACK TO LIFE. The game resumes.")
+        await self.run_round(scope_id)
+
+    async def rules(self) -> str:
+        return (
+            "🌑 LAST CHAMBER RULES\n"
+            "2–8 players wager 100,000–2,000,000 coins into one pot. "
+            "Jackpot mode requires 4–8 players and 500,000+ each. "
+            "Elimination odds are weighted so each player's chance to survive is proportional to their wager. "
+            "After each round, survivors may cash out 25%, 40%, 60%, then 80% of their fair share, "
+            "or continue. One survivor takes the remaining pot. Lobby wagers are refunded if cancelled."
+        )
+
+    async def shutdown(self) -> None:
+        for group in self.tasks.values():
+            for task in group:
+                task.cancel()
+        self.tasks.clear()
