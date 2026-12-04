@@ -12,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "shared" / "game-rules" / "python"))
 from eclipse_rps import resolve_rps
 from discord_runtime.game_rules import (
@@ -25,8 +26,11 @@ class EclipseBot(commands.Bot):
     def __init__(self) -> None:
         super().__init__(command_prefix=commands.when_mentioned, intents=discord.Intents.none())
         self._heartbeat_task: asyncio.Task | None = None
+        self.store = None
 
     async def setup_hook(self) -> None:
+        from discord_runtime.store import create_store
+        self.store = await create_store(os.getenv("DATABASE_URL", ""))
         guild_id = os.getenv("DISCORD_GUILD_ID", "").strip()
         if guild_id:
             guild = discord.Object(id=int(guild_id))
@@ -55,12 +59,23 @@ class EclipseBot(commands.Bot):
             except asyncio.CancelledError:
                 pass
             self._heartbeat_task = None
+        if self.store is not None:
+            await self.store.close()
+            self.store = None
         await super().close()
 
 bot = EclipseBot()
 
+async def record_game(interaction: discord.Interaction, won: bool = False) -> None:
+    if bot.store is None:
+        raise RuntimeError("Discord game store is not initialized.")
+    scope_id = str(interaction.guild_id or ("dm:" + str(interaction.channel_id)))
+    await bot.store.record_game(scope_id, str(interaction.user.id), won=won)
+
+
 @bot.tree.command(name="games", description="Show ECLIPSE games available on Discord")
 async def games_command(interaction: discord.Interaction) -> None:
+    profile_scope = str(interaction.guild_id or ("dm:" + str(interaction.channel_id)))
     await interaction.response.send_message(
         "♡ ECLIPSE GAME ROOM ♡\n"
         "/game rps · Rock Paper Scissors\n"
@@ -71,6 +86,17 @@ async def games_command(interaction: discord.Interaction) -> None:
         "/game blackjack · Blackjack\n"
         "/game slots · Slots\n"
         "/game 8ball · Magic 8-Ball",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(name="balance", description="View your Discord ECLIPSE game profile")
+async def balance_command(interaction: discord.Interaction) -> None:
+    scope_id = str(interaction.guild_id or ("dm:" + str(interaction.channel_id)))
+    profile = await bot.store.get_profile(scope_id, str(interaction.user.id))
+    await interaction.response.send_message(
+        f"♡ ECLIPSE PROFILE ♡\\nCoins: {profile['balance']:,}\\nXP: {profile['xp']:,}\\n"
+        f"Games: {profile['games_played']:,} · Wins: {profile['wins']:,}",
         ephemeral=True,
     )
 
@@ -124,16 +150,19 @@ async def game_command(
             await interaction.response.send_message(str(error), ephemeral=True)
             return
         await interaction.response.send_message(f"🎲 {interaction.user.display_name} rolled {result} ({minimum}–{maximum}).")
+        await record_game(interaction)
         return
     if game == "coinflip":
         result = coinflip()
         if choice is None or choice.value not in {"heads", "tails"}:
             await interaction.response.send_message(f"🪙 The coin landed on {result}.")
+            await record_game(interaction)
         else:
             await interaction.response.send_message(
                 f"🪙 You chose {choice.value}. It landed on {result} — "
                 + ("you got it!" if choice.value == result else "not this time.")
             )
+            await record_game(interaction, won=choice.value == result)
         return
     if game == "guess":
         if guess is None:
@@ -147,12 +176,14 @@ async def game_command(
             "Too high — try again next round."
         )
         await interaction.response.send_message(message)
+        await record_game(interaction, won=outcome == "correct")
         return
     if game == "trivia":
         prompt, options, answer = choose_trivia()
         lines = [f"🧠 {prompt}"] + [f"{index + 1}. {option}" for index, option in enumerate(options)]
         lines.append(f"\nAnswer: {options[answer]}")
         await interaction.response.send_message("\n".join(lines), ephemeral=True)
+        await record_game(interaction)
         return
     if game == "blackjack":
         player = [random.randint(1, 11), random.randint(1, 10)]
@@ -164,6 +195,7 @@ async def game_command(
         await interaction.response.send_message(
             f"🃏 BLACKJACK\nYour hand: {player_total}\nDealer: {dealer_total}\n{outcome}"
         )
+        await record_game(interaction, won=outcome == "You win!")
         return
     if game == "slots":
         first, second, third, multiplier = spin_slots()
@@ -171,12 +203,14 @@ async def game_command(
             f"🎰 ECLIPSE SLOTS\n[ {first} | {second} | {third} ]\n"
             + (f"Match! Payout multiplier: {multiplier}x (no wager in this mode)." if multiplier else "No match — spin again.")
         )
+        await record_game(interaction, won=multiplier > 0)
         return
     if game == "8ball":
         if not question:
             await interaction.response.send_message("Add a question for the Magic 8-Ball.", ephemeral=True)
             return
         await interaction.response.send_message(f"🎱 {question}\n{eight_ball()}")
+        await record_game(interaction)
         return
 
 async def run() -> None:
