@@ -5,6 +5,7 @@ import asyncpg
 import secrets
 import hashlib
 import random
+import time
 
 STARTING_BALANCE = 100
 WIN_TAX_RATE = 0.10
