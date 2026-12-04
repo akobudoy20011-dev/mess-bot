@@ -17,6 +17,21 @@ DECISION_SECONDS = 25
 CASHOUT_PCT = (0.25, 0.40, 0.60, 0.80)
 
 
+def elimination_weights(wagers: list[int]) -> list[int]:
+    if len(wagers) < 2 or any(isinstance(w, bool) or not isinstance(w, int) or w <= 0 for w in wagers):
+        raise ValueError("at least two positive integer wagers are required")
+    total = sum(wagers)
+    return [total - wager for wager in wagers]
+
+
+def cashout_offer(pot: int, wager: int, alive_wagers: list[int], round_number: int) -> int:
+    if pot < 0 or wager <= 0 or not alive_wagers or wager not in alive_wagers:
+        raise ValueError("invalid chamber cash-out inputs")
+    total = sum(alive_wagers)
+    pct = CASHOUT_PCT[min(max(round_number, 1), len(CASHOUT_PCT)) - 1]
+    return max(1, int(pot * wager / total * pct))
+
+
 class DiscordChamberManager:
     def __init__(self, bot: Any, pool: Any, logger: Any = None):
         self.bot = bot
@@ -47,6 +62,24 @@ class DiscordChamberManager:
               ended_at BIGINT,
               winner_id TEXT
             )
+            """
+        )
+        await self.pool.execute(
+            """
+            ALTER TABLE eclipse_discord_chamber_sessions
+              ADD COLUMN IF NOT EXISTS wallet_scope_id TEXT
+            """
+        )
+        await self.pool.execute(
+            """
+            UPDATE eclipse_discord_chamber_sessions
+            SET wallet_scope_id = scope_id WHERE wallet_scope_id IS NULL
+            """
+        )
+        await self.pool.execute(
+            """
+            ALTER TABLE eclipse_discord_chamber_sessions
+              ALTER COLUMN wallet_scope_id SET NOT NULL
             """
         )
         await self.pool.execute(
@@ -191,11 +224,7 @@ class DiscordChamberManager:
 
     def _cashout_offer(self, session: dict, player: dict) -> int:
         alive = self._alive(session)
-        total = sum(p["wager"] for p in alive)
-        if total <= 0:
-            return 0
-        pct = CASHOUT_PCT[min(max(session["round"], 1), len(CASHOUT_PCT)) - 1]
-        return max(1, int(session["pot"] * player["wager"] / total * pct))
+        return cashout_offer(session["pot"], player["wager"], [p["wager"] for p in alive], session["round"])
 
     def status_text(self, session: dict) -> str:
         heading = "🌑 LAST CHAMBER" + (" · JACKPOT" if session["mode"] == "jackpot" else "")
@@ -412,7 +441,7 @@ class DiscordChamberManager:
                 await self._finish(scope_id, session)
                 return
             total = sum(player["wager"] for player in alive)
-            weights = [total - player["wager"] for player in alive]
+            weights = elimination_weights([player["wager"] for player in alive])
             total_weight = sum(weights)
             if total_weight <= 0:
                 return
