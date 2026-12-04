@@ -281,6 +281,90 @@ class LadderView(SessionView):
         await super().on_timeout()
 
 
+class GuessView(SessionView):
+    def __init__(self, owner_id: int, scope_id: str, minimum: int, maximum: int,
+                 secret: int, wager_id: str | None, wager: int):
+        super().__init__(owner_id, scope_id, timeout=300)
+        self.minimum = minimum
+        self.maximum = maximum
+        self.secret = secret
+        self.wager_id = wager_id
+        self.wager = wager
+        self.tries = 0
+        self.doubled = False
+
+    @discord.ui.button(label="Make a guess", style=discord.ButtonStyle.primary)
+    async def make_guess(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(AnswerModal(self, "NUMBER GUESS", f"Guess from {self.minimum} to {self.maximum}"))
+
+    @discord.ui.button(label="Double down", style=discord.ButtonStyle.danger)
+    async def double_down(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not self.wager_id or self.doubled or self.tries >= 2:
+            await interaction.response.send_message("Double down is no longer available.", ephemeral=True)
+            return
+        try:
+            self.wager = await bot.store.increase_reserved_wager(self.wager_id, self.wager)
+        except ValueError as error:
+            await interaction.response.send_message(str(error), ephemeral=True)
+            return
+        self.doubled = True
+        button.disabled = True
+        await interaction.response.edit_message(
+            content=f"♡ DOUBLED DOWN ♡\nWager: {self.wager:,}\nAttempts: {self.tries}/3\nMake your next guess.",
+            view=self,
+        )
+
+    async def resolve_text(self, interaction: discord.Interaction, answer: str):
+        try:
+            guess = int(answer.strip())
+        except ValueError:
+            await interaction.response.send_message("Enter a whole number.", ephemeral=True)
+            return
+        self.tries += 1
+        won = guess == self.secret
+        terminal = won or self.tries >= 3
+        if not terminal:
+            direction = "higher" if guess < self.secret else "lower"
+            await interaction.response.send_message(
+                f"✧ Too {'low' if guess < self.secret else 'high'}. Go {direction}. "
+                f"{3 - self.tries} attempt(s) left.", ephemeral=True,
+            )
+            return
+        multiplier = (4, 2.5, 1.5)[self.tries - 1]
+        gross = int(self.wager * multiplier) if won and self.wager_id else 0
+        xp_delta = GAME_XP["guess"] if won else -(GAME_XP["guess"] // 2)
+        if self.wager_id:
+            result = await bot.store.settle_reserved_wager(
+                self.wager_id, gross_payout=gross, xp_delta=xp_delta, won=won,
+            )
+        else:
+            result = await settle_game(interaction, "guess", won, xp_delta=xp_delta)
+        self.release()
+        detail = (
+            f"♡ Correct. You found {self.secret} in {self.tries} attempt(s)."
+            if won else f"୨୧ The hidden number was {self.secret}."
+        )
+        payout = f"\nPayout: +{result['net_payout']:,} · Tax: {result['tax']:,}" if self.wager_id and won else (
+            f"\nLost wager: {self.wager:,} · Protection: {result['protection']:,}" if self.wager_id else ""
+        )
+        await interaction.response.send_message(
+            f"{'♡ YOU FOUND IT' if won else '୨୧ NOT THIS TIME'}\n{detail}{payout}\n{profile_line(result)}",
+            ephemeral=True,
+        )
+
+    async def on_timeout(self):
+        if self.closed:
+            return
+        if self.wager_id:
+            try:
+                await bot.store.settle_reserved_wager(
+                    self.wager_id, gross_payout=0, xp_delta=0, won=False,
+                )
+            except Exception as error:
+                emit("guess_timeout_settlement_failed", error_type=type(error).__name__)
+        await super().on_timeout()
+
+
 class BlackjackView(SessionView):
     def __init__(self, owner_id: int, scope_id: str, wager_id: str, bet: int,
                  player: list[str], dealer: list[str], deck: list[str]):
@@ -552,7 +636,8 @@ async def game_command(
     mode: app_commands.Choice[str],
     wager: app_commands.Range[int, 1, MAX_BET] | None = None,
     choice: app_commands.Choice[str] | None = None,
-    guess: app_commands.Range[int, 1, 10] | None = None,
+    minimum: app_commands.Range[int, 1, 1_000_000] = 1,
+    maximum: app_commands.Range[int, 2, 1_000_000] = 100,
     question: str | None = None,
     tier: app_commands.Choice[str] | None = None,
     sides: app_commands.Range[int, 2, 1000] = 100,
@@ -641,16 +726,29 @@ async def game_command(
         return
 
     if game == "guess":
-        if guess is None:
-            await interaction.response.send_message("Provide a guess from 1 to 10.", ephemeral=True)
+        if minimum >= maximum:
+            await interaction.response.send_message("Minimum must be lower than maximum.", ephemeral=True)
             return
-        secret = random.randint(1, 10)
-        outcome = guess_result(secret, guess)
-        won = outcome == "correct"
-        result = await settle_game(interaction, "guess", won)
-        detail = "Correct guess!" if won else "Too low." if outcome == "higher" else "Too high."
+        if maximum - minimum > 1_000_000:
+            await interaction.response.send_message("The number range cannot exceed 1,000,000.", ephemeral=True)
+            return
+        wager_id = None
+        if wager is not None:
+            try:
+                wager_id = await bot.store.reserve_wager(scope_for(interaction), str(interaction.user.id), wager, "guess")
+            except ValueError as error:
+                await interaction.response.send_message(str(error), ephemeral=True)
+                return
+        view = GuessView(
+            interaction.user.id, scope_for(interaction), minimum, maximum,
+            random.randint(minimum, maximum), wager_id, wager or 0,
+        )
+        ACTIVE_SESSIONS.add(key)
         await interaction.response.send_message(
-            f"♡ NUMBER GUESS ♡\nThe number was {secret}. {detail}\n{profile_line(result)}"
+            f"୨୧ A LITTLE GUESS ୨୧\nRange: {minimum}–{maximum}\n"
+            + (f"Wager: {wager:,} · First try 4x, second 2.5x, third 1.5x. Double down before your final guess.\n" if wager else "Free game · three attempts.\n")
+            + "Trust your intuition. You have three attempts.",
+            view=view, ephemeral=True,
         )
         return
 
