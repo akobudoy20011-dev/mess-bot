@@ -470,7 +470,11 @@ function createJaidenTargetCountdown(options = {}) {
 
   async function start(api = activeApi) {
     if (!api) return { started: false, reason: "API_REQUIRED" };
-    if (!stopped) return { started: true, alreadyRunning: true, restored: 0 };
+    if (!stopped) {
+      activeApi = api;
+      await restore(api);
+      return { started: true, alreadyRunning: true, restored: states.size };
+    }
     stopped = false;
     runtimeGeneration += 1;
     activeApi = api;
