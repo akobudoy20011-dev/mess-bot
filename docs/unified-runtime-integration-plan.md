@@ -229,3 +229,53 @@ The first shared rule is now exercised from both Node and Python against the sam
 The Messenger game handler now calls `shared/game-rules/messenger-rps-adapter.js`. The adapter translates the canonical shared-core result `tie` into Messenger's existing `draw` label, preserving the existing three-round match flow, streak handling, XP/coin accounting, text presentation, and command interface. Focused tests cover this compatibility mapping and win/loss outcomes.
 
 Discord's existing RPS command was audited: it uses a player-owned button view, chooses a random bot move, and returns `win` / `loss` / `tie` while retaining its own bet and server-coin handling. The Python reference rules match its round resolution, but they have **not** been wired into `discord-music-bot` because the GitHub integration denied branch creation there. No Discord handler, economy, or runtime file was changed. The next safe step is to obtain write access to a feature branch in that repository, vendor the small Python rules module there, and add parity tests before changing the existing Discord handler.
+
+
+## Implementation update — 2026-12-04
+
+This section supersedes the earlier Discord-boundary assumptions above.
+
+### Repository and data-source correction
+
+The selected repository, akobudoy20011-dev/mess-bot, does not contain the previously described Discord main.py, database.py, Dockerfile, or SQLite database. The user has confirmed there is no separate Discord bot repository to integrate. The earlier statements describing an existing external Discord Python project and its SQLite data are therefore not a verified source of code or data. Do not attempt a SQLite migration or claim existing Discord-only game implementations are present.
+
+### In-repository Discord runtime added
+
+The new Discord runtime lives in discord_runtime/ in this repository:
+
+- main.py is a discord.py slash-command process. It does not bind the public Render port.
+- discordRuntimeAdapter.js launches it as a child process, waits for a readiness IPC event, tracks heartbeats, and performs bounded SIGTERM/SIGKILL shutdown.
+- platformRuntimeControl.js restores the saved Discord enabled state, exposes status/control helpers, and applies up to three health-recovery attempts in a 15-minute window with backoff.
+- bootstrap.js initializes runtime control without allowing a Discord startup failure to block legacy Messenger startup.
+- index.js exposes authenticated GET and POST dashboard endpoints at /api/dashboard/platform-runtime and /api/dashboard/platform-runtime/:platform.
+- discord_runtime/store.py uses the existing DATABASE_URL/Neon database and creates the additive eclipse_discord_game_profiles table. Discord IDs are scoped by guild or DM scope and do not collide with Messenger thread/user IDs.
+- Dockerfile.unified provides a combined Node 22 + Python 3.11 container definition. It is an artifact for CI/review only; no Render service has been switched to it.
+
+### Current Discord game coverage
+
+The first Discord slash-command slice provides /games, /game, and /balance, with command paths for the eight catalogue games currently marked shared: RPS, dice roll, coin flip, number guess, trivia, blackjack, slots, and Magic 8-Ball. The Discord RPS command uses the same Python golden-vector rules as the Messenger adapter.
+
+This is command availability, not full mechanic parity. The first pass does not yet reproduce Messenger's complete best-of-three/streak/reward/wager/animation/session mechanics; blackjack and guess are currently one-round interactions; trivia uses a small Discord-local question set; slots has no wager. Messenger-only games and the descriptive Discord-only catalogue entries are not yet ported/verified. Do not describe every game as feature-identical or production-complete.
+
+Discord profiles currently use a Discord-only Neon table with a starter balance and XP/game/win counters. A shared cross-platform wallet or identity linking is not enabled; this avoids silently merging unrelated Messenger and Discord accounts.
+
+### Controls and safety boundary
+
+- Discord ON/OFF is available through the authenticated backend dashboard API and persists desired state in Neon.
+- Discord child shutdown is included in the parent process shutdown path.
+- Discord health recovery is bounded; after three failed attempts in 15 minutes it stops retrying and requires review.
+- Messenger is deliberately reported as LEGACY_MANAGED with can_toggle: false. Its full set of timers, listeners, callbacks, and background jobs is not yet registered with the Messenger resource scope, so a Messenger-only OFF action is still unsafe and is not exposed by the new endpoint.
+- The dashboard frontend has not yet been updated to present these new platform controls.
+- No Discord token has been configured or used in this branch. Live Discord gateway connection and command registration are unverified.
+- The combined Docker image has not yet been confirmed by CI at the time this section was written.
+- No production Neon migration was manually run, no Render configuration was changed, and no services were merged, deleted, or deployed.
+
+### Remaining work before unified production cutover
+
+1. Verify the combined image build and complete backend CI on the final PR head.
+2. Add the platform status/toggle panel to the existing Yram dashboard and exercise authenticated API requests.
+3. Expand Discord game handlers to the full intended Messenger feature set, using platform-neutral rule modules and isolated Discord sessions; do not mark catalogue parity until each game's behavior is covered.
+4. Complete Messenger resource ownership extraction and start/stop/restart tests before exposing Messenger OFF.
+5. Verify the selected Render service's build/runtime configuration, Python executable path, memory limits, and container support without changing production.
+6. Run controlled staging checks with Discord disabled, Discord enabled, Discord crash/recovery, Messenger unaffected by Discord OFF, and both platforms running.
+7. Obtain explicit approval before changing Render configuration, applying production schema changes, merging, or deploying.
