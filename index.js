@@ -2372,6 +2372,7 @@ const messengerHousekeeping = createMessengerHousekeeping({
   trafficCleanup,
   hasQueuedTrafficSends: () => trafficSendQueue.length > 0,
   trafficStartWorker,
+  incomingCleanupIntervalMs: Math.min(INCOMING_DEDUP_WINDOW_MS, 30_000),
 });
 
 messengerHousekeeping.start();
