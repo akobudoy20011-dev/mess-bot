@@ -5,7 +5,11 @@ const fsp = fs.promises;
 const path = require("path");
 const crypto = require("crypto");
 
-const youtubedl = require("youtube-dl-exec");
+const youtubeDlExec = require("youtube-dl-exec");
+const configuredYtDlpBinary = String(process.env.YT_DLP_BINARY || "").trim();
+const youtubedl = configuredYtDlpBinary && typeof youtubeDlExec.create === "function"
+  ? youtubeDlExec.create(configuredYtDlpBinary)
+  : youtubeDlExec;
 const ytSearch = require("yt-search");
 const ffmpegPath = require("ffmpeg-static");
 
