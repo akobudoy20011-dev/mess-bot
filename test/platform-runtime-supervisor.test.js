@@ -117,3 +117,65 @@ test("unsupported platform names are rejected", async () => {
   const supervisor = createPlatformRuntimeSupervisor({ store: makeStore(), adapters: {}, logger: { error() {} } });
   await assert.rejects(supervisor.enable("telegram"), /Unsupported platform/);
 });
+
+
+test("a failed stop retains the old handle and cleans it before a retry starts", async () => {
+  let starts = 0;
+  let stops = 0;
+  const supervisor = createPlatformRuntimeSupervisor({
+    store: makeStore(),
+    adapters: {
+      messenger: {
+        async start() {
+          starts++;
+          return {
+            async stop() {
+              stops++;
+              if (stops === 1) throw new Error("listener still attached");
+            },
+          };
+        },
+        async stop() {},
+      },
+    },
+    logger: { error() {} },
+  });
+
+  await supervisor.enable("messenger");
+  await assert.rejects(supervisor.disable("messenger"), /listener still attached/);
+  assert.equal((await supervisor.getStatus("messenger")).state, RUNTIME_STATES.FAILED);
+
+  await supervisor.enable("messenger");
+  assert.deepEqual([starts, stops], [2, 2]);
+  assert.equal((await supervisor.getStatus("messenger")).state, RUNTIME_STATES.RUNNING);
+});
+
+test("queued disable waits for an in-flight start and then stops that instance", async () => {
+  const gate = deferred();
+  let starts = 0;
+  let stops = 0;
+  const supervisor = createPlatformRuntimeSupervisor({
+    store: makeStore(),
+    adapters: {
+      messenger: {
+        async start() {
+          starts++;
+          await gate.promise;
+          return { async stop() { stops++; } };
+        },
+        async stop() {},
+      },
+    },
+    logger: { error() {} },
+  });
+
+  const enabling = supervisor.enable("messenger");
+  const disabling = supervisor.disable("messenger");
+  await Promise.resolve();
+  gate.resolve();
+  await Promise.all([enabling, disabling]);
+
+  assert.deepEqual([starts, stops], [1, 1]);
+  assert.equal((await supervisor.getStatus("messenger")).state, RUNTIME_STATES.STOPPED);
+  assert.equal((await supervisor.getStatus("messenger")).desiredEnabled, false);
+});
