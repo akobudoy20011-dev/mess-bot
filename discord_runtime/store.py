@@ -215,6 +215,18 @@ class DiscordGameStore:
                 "net_payout": net, "protection": protection, "balance": balance,
                 "xp": int(row["xp"])}
 
+
+    async def record_gambling_win(self, scope_id: str, user_id: str) -> None:
+        async with self.pool.acquire() as conn:
+            await self._ensure_profile(conn, scope_id, user_id)
+            await conn.execute(
+                """
+                UPDATE eclipse_discord_game_profiles
+                SET loss_streak = 0, updated_at = NOW()
+                WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                """, str(scope_id), str(user_id),
+            )
+
     async def update_rps_streak(self, scope_id: str, user_id: str, won: bool) -> int:
         async with self.pool.acquire() as conn:
             async with conn.transaction():
