@@ -267,12 +267,12 @@ Discord profiles currently use a Discord-only Neon table with a starter balance 
 - Messenger is deliberately reported as LEGACY_MANAGED with can_toggle: false. Its full set of timers, listeners, callbacks, and background jobs is not yet registered with the Messenger resource scope, so a Messenger-only OFF action is still unsafe and is not exposed by the new endpoint.
 - The dashboard controls are staged in PR #211 of the Render-connected akobudoy20011-dev/messenger-bot-admin repository. The Yram Render workspace's dashboard service is wired to that repository; the separate Yram mirror PR was closed as superseded.
 - No Discord token has been configured or used in this branch. Live Discord gateway connection and command registration are unverified.
-- The combined Docker image has not yet been confirmed by CI at the time this section was written.
+- The combined Docker image now builds successfully in GitHub Actions after setting YOUTUBE_DL_SKIP_DOWNLOAD and installing yt-dlp into the Python virtual environment. This verifies the Dockerfile build path, not a live Render cutover.
 - No production Neon migration was manually run, no Render configuration was changed, and no services were merged, deleted, or deployed.
 
 ### Remaining work before unified production cutover
 
-1. Verify the combined image build and complete backend CI on the final PR head.
+1. Keep the combined image build and complete backend CI green on the final PR head; the latest code checks and image build have passed.
 2. Merge and verify dashboard PR #211 in the repository connected to the Yram Render dashboard service, then exercise authenticated API requests.
 3. Expand Discord game handlers to the full intended Messenger feature set, using platform-neutral rule modules and isolated Discord sessions; do not mark catalogue parity until each game's behavior is covered.
 4. Complete Messenger resource ownership extraction and start/stop/restart tests before exposing Messenger OFF.
