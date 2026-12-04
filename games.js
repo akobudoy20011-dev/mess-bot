@@ -8,7 +8,7 @@ const examManager = require("./exam-manager");
 const gameRegistry = require("./game-registry");
 const { handleSlots: handleExternalSlots } = require("./slots");
 const socialGames = require("./social-games");
-const { resolveRps } = require("./shared/game-rules/rps");
+const { resolveMessengerRpsRound } = require("./shared/game-rules/messenger-rps-adapter");
 
 // ============================================================
 // CONFIG
@@ -1101,10 +1101,7 @@ const RPS_SHAPE_ICON = {
 const RPS_CHOICES = ["rock", "paper", "scissors"];
 
 function rpsRoundResult(playerChoice, botChoice) {
-  // Shared core uses the canonical "tie" outcome; Messenger keeps its
-  // established "draw" label for round rendering and match accounting.
-  const outcome = resolveRps(playerChoice, botChoice);
-  return outcome === "tie" ? "draw" : outcome;
+  return resolveMessengerRpsRound(playerChoice, botChoice);
 }
 
 function rpsStreakMultiplier(streak) {
