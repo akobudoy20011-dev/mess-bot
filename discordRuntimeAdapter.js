@@ -1,0 +1,162 @@
+"use strict";
+
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+
+const EVENT_PREFIX = "ECLIPSE_DISCORD_EVENT ";
+
+function createDiscordRuntimeAdapter(options = {}) {
+  const spawnProcess = options.spawn || spawn;
+  const logger = options.logger || console;
+  const rootDir = options.rootDir || __dirname;
+  const scriptPath = options.scriptPath || path.join(rootDir, "discord_runtime", "main.py");
+  const pythonExecutable = options.pythonExecutable || process.env.PYTHON_EXECUTABLE || "python3";
+  const startupTimeoutMs = Number(options.startupTimeoutMs) || 60_000;
+  const stopTimeoutMs = Number(options.stopTimeoutMs) || 8_000;
+  const heartbeatTimeoutMs = Number(options.heartbeatTimeoutMs) || 35_000;
+  let activeHandle = null;
+
+  function redact(value, token) {
+    const message = String(value || "");
+    return token ? message.split(token).join("[REDACTED]") : message;
+  }
+
+  async function waitForExit(child, exitPromise, timeoutMs) {
+    let timer;
+    const timeout = new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
+      timer.unref?.();
+    });
+    const result = await Promise.race([exitPromise, timeout]);
+    clearTimeout(timer);
+    return result;
+  }
+
+  async function start() {
+    if (activeHandle && await activeHandle.health()) return activeHandle;
+    const token = String(process.env.DISCORD_BOT_TOKEN || "").trim();
+    if (!token) throw new Error("DISCORD_BOT_TOKEN is not configured; Discord was not started.");
+
+    const child = spawnProcess(pythonExecutable, [scriptPath], {
+      cwd: rootDir,
+      env: {
+        ...process.env,
+        PYTHONUNBUFFERED: "1",
+        ECLIPSE_DISCORD_MANAGED: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+
+    let stdoutBuffer = "";
+    let lastHeartbeatAt = 0;
+    let readyResolve;
+    let readyReject;
+    let spawnError = null;
+    let exitInfo = null;
+    let stopped = false;
+    const readyPromise = new Promise((resolve, reject) => {
+      readyResolve = resolve;
+      readyReject = reject;
+    });
+    const exitPromise = new Promise(resolve => {
+      child.once("exit", (code, signal) => {
+        exitInfo = { code, signal };
+        if (!stopped) {
+          readyReject(new Error("Discord child exited before or during readiness (code " + code + ")."));
+        }
+        resolve(exitInfo);
+      });
+    });
+    child.once("error", error => {
+      spawnError = error;
+      readyReject(new Error("Unable to launch Discord runtime: " + (error?.message || "spawn error")));
+    });
+
+    function consumeLine(line) {
+      if (!line.startsWith(EVENT_PREFIX)) {
+        const safe = redact(line, token);
+        if (safe.trim()) logger.info?.("[DISCORD child] " + safe.slice(0, 1000));
+        return;
+      }
+      let event;
+      try {
+        event = JSON.parse(line.slice(EVENT_PREFIX.length));
+      } catch {
+        logger.warn?.("[DISCORD child] Ignored malformed IPC event.");
+        return;
+      }
+      if (event.type === "ready" || event.type === "heartbeat") {
+        lastHeartbeatAt = Date.now();
+      }
+      if (event.type === "ready") readyResolve();
+      if (event.type === "fatal") {
+        logger.error?.("[DISCORD child] " + redact(event.message || event.error_type, token));
+      }
+    }
+
+    child.stdout?.on("data", chunk => {
+      stdoutBuffer += String(chunk);
+      let newline;
+      while ((newline = stdoutBuffer.indexOf("\n")) >= 0) {
+        const line = stdoutBuffer.slice(0, newline).trim();
+        stdoutBuffer = stdoutBuffer.slice(newline + 1);
+        if (line) consumeLine(line);
+      }
+    });
+    child.stderr?.on("data", chunk => {
+      logger.warn?.("[DISCORD child] " + redact(String(chunk).trim(), token).slice(0, 1000));
+    });
+
+    let startupTimer;
+    const timeoutPromise = new Promise((_, reject) => {
+      startupTimer = setTimeout(() => reject(new Error("Discord runtime readiness timed out.")), startupTimeoutMs);
+      startupTimer.unref?.();
+    });
+
+    try {
+      await Promise.race([readyPromise, timeoutPromise]);
+      clearTimeout(startupTimer);
+      const handle = {
+        async health() {
+          return !stopped && !spawnError && exitInfo === null &&
+            lastHeartbeatAt > 0 && Date.now() - lastHeartbeatAt <= heartbeatTimeoutMs;
+        },
+        async stop() {
+          if (stopped) return;
+          stopped = true;
+          if (exitInfo === null) {
+            child.kill("SIGTERM");
+            const graceful = await waitForExit(child, exitPromise, stopTimeoutMs);
+            if (!graceful) {
+              child.kill("SIGKILL");
+              const forced = await waitForExit(child, exitPromise, Math.min(stopTimeoutMs, 5_000));
+              if (!forced) throw new Error("Discord child did not exit after SIGKILL.");
+            }
+          }
+          if (activeHandle === handle) activeHandle = null;
+        },
+      };
+      activeHandle = handle;
+      return handle;
+    } catch (error) {
+      clearTimeout(startupTimer);
+      stopped = true;
+      if (exitInfo === null) {
+        child.kill("SIGTERM");
+        const graceful = await waitForExit(child, exitPromise, Math.min(stopTimeoutMs, 2_000));
+        if (!graceful) child.kill("SIGKILL");
+      }
+      throw error;
+    }
+  }
+
+  async function stop(handle = activeHandle) {
+    if (handle && typeof handle.stop === "function") return handle.stop();
+    if (activeHandle) return activeHandle.stop();
+  }
+
+  return Object.freeze({ start, stop });
+}
+
+module.exports = { EVENT_PREFIX, createDiscordRuntimeAdapter };
