@@ -103,6 +103,7 @@ function registerZenithStoryAdvancedRoutes({ app, db, auth } = {}) {
   });
   const timer=setInterval(()=>publishDue().catch(e=>console.error("[ZENITH] Scheduled publication failed:",e?.message||e)),30000);
   timer.unref?.();
+  publishDue().catch(e=>console.error("[ZENITH] Initial scheduled publication check failed:",e?.message||e));
   return { ensureSchema, publishDue };
 }
 module.exports={registerZenithStoryAdvancedRoutes};
