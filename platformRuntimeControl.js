@@ -4,6 +4,57 @@ const { createPlatformRuntimeSupervisor } = require("./platformRuntimeSupervisor
 const { createDiscordRuntimeAdapter } = require("./discordRuntimeAdapter");
 
 let control = null;
+let healthMonitorTimer = null;
+let restartTimer = null;
+let restartPromise = null;
+let restartInFlight = false;
+let restartHistory = [];
+let healthySince = null;
+
+function startDiscordHealthMonitor(logger) {
+  if (healthMonitorTimer) return;
+  const check = async () => {
+    if (!control || restartInFlight || restartTimer) return;
+    let status;
+    try { status = await control.supervisor.getStatus("discord"); }
+    catch (error) { logger.warn?.("[ECLIPSE] Discord health check failed:", error?.message || error); return; }
+
+    const now = Date.now();
+    if (status.state === "RUNNING" && status.healthy) {
+      if (!healthySince) healthySince = now;
+      if (now - healthySince >= 120_000) restartHistory = [];
+      return;
+    }
+    healthySince = null;
+    if (status.desiredEnabled !== true || !["RUNNING", "FAILED"].includes(status.state)) return;
+
+    restartHistory = restartHistory.filter(timestamp => now - timestamp < 15 * 60_000);
+    if (restartHistory.length >= 3) {
+      logger.error?.("[ECLIPSE] Discord remains unhealthy after 3 recovery attempts; manual review is required.");
+      return;
+    }
+    const backoff = [1_000, 5_000, 15_000][restartHistory.length];
+    restartHistory.push(now);
+    restartTimer = setTimeout(() => {
+      restartTimer = null;
+      restartInFlight = true;
+      restartPromise = (async () => {
+        try { await control.supervisor.disable("discord", "health-recovery"); }
+        catch (error) { logger.warn?.("[ECLIPSE] Discord recovery stop failed:", error?.message || error); }
+        try { await control.supervisor.enable("discord", "health-recovery"); }
+        catch (error) { logger.error?.("[ECLIPSE] Discord recovery start failed:", error?.message || error); }
+      })().finally(() => {
+        restartInFlight = false;
+        restartPromise = null;
+      });
+      void restartPromise;
+    }, backoff);
+    restartTimer.unref?.();
+  };
+  healthMonitorTimer = setInterval(() => { void check(); }, 20_000);
+  healthMonitorTimer.unref?.();
+  void check();
+}
 
 async function initializePlatformRuntimeControl({ db, logger = console, adapterOptions = {} } = {}) {
   if (control) return control;
@@ -20,6 +71,7 @@ async function initializePlatformRuntimeControl({ db, logger = console, adapterO
   });
 
   control = Object.freeze({ store, supervisor, discordAdapter });
+  startDiscordHealthMonitor(logger);
 
   // Messenger is intentionally not restored through this supervisor until
   // every Messenger-owned timer/listener has a proven lifecycle disposer.
@@ -41,6 +93,11 @@ function getPlatformRuntimeSupervisor() {
 }
 
 async function stopDiscordRuntimeForHostShutdown() {
+  if (healthMonitorTimer) clearInterval(healthMonitorTimer);
+  healthMonitorTimer = null;
+  if (restartTimer) clearTimeout(restartTimer);
+  restartTimer = null;
+  if (restartPromise) await restartPromise.catch(() => {});
   if (!control) return;
   await control.discordAdapter.stop();
 }
