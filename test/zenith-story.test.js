@@ -30,6 +30,8 @@ test("ZENITH supports guided scene order, reveal modes, hidden scenes and choice
  assert.equal(s.sceneOrder[0],"ending");assert.equal(s.sceneOrder.length,13);assert.deepEqual(s.hiddenScenes,["gallery"]);
  assert.equal(s.endingQuestion,"A question?");assert.equal(s.endingVoiceUrl,"/api/zenith/media/123e4567-e89b-42d3-a456-426614174000");
  assert.deepEqual(s.endingChoices,[{label:"Yes",message:"Always"}]);
+ const memory=normalizeStory({...DEFAULT_STORY,memories:[{title:"Memory",caption:"Caption",date:"2026-12-04",imageUrl:"",audioUrl:"/api/zenith/media/123e4567-e89b-42d3-a456-426614174000"}]});
+ assert.equal(memory.memories[0].date,"2026-12-04");assert.equal(memory.memories[0].audioUrl,"/api/zenith/media/123e4567-e89b-42d3-a456-426614174000");
  const safe=normalizeStory({...DEFAULT_STORY,revealMode:"execute",revealEffect:"spin",revealDuration:0,revealDelay:-3,endingVoiceUrl:"javascript:alert(1)"});
  assert.equal(safe.revealMode,"guided");assert.equal(safe.revealEffect,"fade");assert.equal(safe.revealDuration,700);assert.equal(safe.revealDelay,0);assert.equal(safe.endingVoiceUrl,"");
 });
