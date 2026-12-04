@@ -103,6 +103,32 @@ section:not(.intro):not(.secret):after{content:"";position:absolute;top:0;left:5
 \n@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.reveal,.reveal-child{opacity:1;transform:none}}
 
 @media(max-width:700px){.portals{grid-template-columns:repeat(2,1fr)}.gallery{grid-template-columns:repeat(2,1fr)}.photo{height:230px}.chapters{grid-template-columns:repeat(2,1fr)}.chapter:last-child{grid-column:span 2}.reasons{grid-template-columns:repeat(2,1fr)}.letter{padding:28px}.stars{height:260px}}@media(max-width:390px){.portal{padding:16px}.portal h3{font-size:1.7rem}}
+
+/* Guided surprise sequence and editor-driven scene presentation. */
+[hidden]{display:none!important}
+body.story-sequenced .story-scene-locked{display:none!important}
+.story-item-locked{display:none!important}
+.story-item-revealed{animation:zenithItemReveal .65s cubic-bezier(.2,.7,.2,1) both}
+.story-next-wrap{display:flex;justify-content:center;margin:38px auto 0;padding:0 18px}
+.story-next{border:1px solid #d9b98e99;border-radius:40px;padding:14px 24px;background:linear-gradient(120deg,#d9b98e18,#9d637522);color:var(--cream);font:inherit;font-size:.62rem;letter-spacing:.18em;text-transform:uppercase;cursor:pointer;transition:transform .25s,background .25s,border-color .25s}
+.story-next:hover{transform:translateY(-3px);background:#d9b98e22;border-color:var(--gold)}
+.story-next:focus-visible,.ending-choice:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
+.story-next:disabled{opacity:.55;cursor:default}
+.story-scene-visible[data-story-effect="rise"]{animation:zenithSceneRise .8s ease both}
+.story-scene-visible[data-story-effect="zoom"]{animation:zenithSceneZoom .8s ease both}
+.story-scene-visible[data-story-effect="blur"]{animation:zenithSceneBlur .8s ease both}
+.ending-interactive{max-width:600px;margin:38px auto 0;display:grid;justify-items:center;gap:12px}
+.ending-question{font:italic 1.5rem/1.5 'Cormorant Garamond',serif;color:#f0d5d8}
+.ending-choice{border:1px solid #d9b98e66;border-radius:30px;background:#d9b98e10;color:var(--cream);padding:12px 24px;font-size:.65rem;letter-spacing:.12em;text-transform:uppercase;cursor:pointer}
+.ending-choice-message{display:none;max-width:520px;color:#e7cbd1;font:1.35rem/1.6 'Cormorant Garamond',serif}
+.ending-choice-message.open{display:block;animation:zenithItemReveal .5s ease both}
+.ending-interactive audio{width:min(320px,90%);margin-top:14px}
+@keyframes zenithItemReveal{from{opacity:0;transform:translateY(16px) scale(.98);filter:blur(5px)}to{opacity:1;transform:none;filter:blur(0)}}
+@keyframes zenithSceneRise{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@keyframes zenithSceneZoom{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
+@keyframes zenithSceneBlur{from{opacity:0;filter:blur(12px)}to{opacity:1;filter:blur(0)}}
+@media(prefers-reduced-motion:reduce){.story-item-revealed,.story-scene-visible,.ending-choice-message.open{animation:none!important}.story-next{transition:none}}
+
 </style></head><body>
 <div class="scroll-progress" aria-hidden="true"><span id="scrollProgress"></span></div>
 <div id="introGate" style="position:fixed;inset:0;z-index:10;display:grid;place-items:center;text-align:center;padding:25px;background:radial-gradient(ellipse at 50% 40%,#63243c,#18070e 75%);transition:opacity .9s,visibility .9s"><div><div class="eyebrow">A private little universe</div><div style="font:300 clamp(4rem,16vw,6rem)/1 'Cormorant Garamond',serif;margin:20px 0">For baby.</div><p style="max-width:300px;line-height:1.9;color:#ddc4cb">Before you explore this little world, there's just one thing I want you to know…</p><button class="button" id="enter">Open your universe</button><div class="eyebrow" style="margin-top:30px">ZENITH · CHAPTER X</div></div></div>
