@@ -48,6 +48,13 @@ test("stopCleanupScheduler cancels both startup timeout and recurring interval",
     cleanup.stopCleanupScheduler();
     assert.equal(clearedTimeouts.length, 1, "stop must remain idempotent");
     assert.equal(clearedIntervals.length, 1, "stop must remain idempotent");
+
+    cleanup.startCleanupScheduler();
+    assert.equal(timeouts.length, 2, "scheduler must be restartable after stop");
+    assert.equal(intervals.length, 2, "restart must create one fresh interval");
+    cleanup.stopCleanupScheduler();
+    assert.deepEqual(clearedTimeouts, [timeouts[0], timeouts[1]]);
+    assert.deepEqual(clearedIntervals, [intervals[0], intervals[1]]);
   } finally {
     cleanup.stopCleanupScheduler();
     global.setTimeout = originalSetTimeout;
