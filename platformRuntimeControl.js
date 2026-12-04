@@ -10,6 +10,7 @@ let restartPromise = null;
 let restartInFlight = false;
 let restartHistory = [];
 let healthySince = null;
+let messengerAdapter = null;
 
 function startDiscordHealthMonitor(logger) {
   if (healthMonitorTimer) return;
@@ -88,6 +89,31 @@ async function initializePlatformRuntimeControl({ db, logger = console, adapterO
   return control;
 }
 
+function registerMessengerRuntimeAdapter(adapter) {
+  if (!control) throw new Error("Platform runtime control is not initialized.");
+  if (messengerAdapter) throw new Error("Messenger runtime adapter is already registered.");
+  control.supervisor.registerAdapter("messenger", adapter);
+  messengerAdapter = adapter;
+  return true;
+}
+
+async function restoreMessengerRuntimeState({ defaultEnabled = true } = {}) {
+  if (!control || !messengerAdapter) {
+    throw new Error("Messenger runtime adapter is not registered.");
+  }
+  const saved = await control.store.getState("messenger");
+  if (saved?.updated_at == null) {
+    if (defaultEnabled) {
+      return control.supervisor.enable("messenger", "startup-default");
+    }
+    return control.supervisor.getStatus("messenger");
+  }
+  if (saved.enabled === true) {
+    return control.supervisor.enable("messenger", "startup-restore");
+  }
+  return control.supervisor.getStatus("messenger");
+}
+
 function getPlatformRuntimeSupervisor() {
   return control?.supervisor || null;
 }
@@ -99,32 +125,37 @@ async function stopDiscordRuntimeForHostShutdown() {
   restartTimer = null;
   if (restartPromise) await restartPromise.catch(() => {});
   if (!control) return;
+  if (messengerAdapter) {
+    try { await messengerAdapter.stop(); }
+    catch (error) { logger?.warn?.("[ECLIPSE] Messenger shutdown cleanup failed:", error?.message || error); }
+  }
   await control.discordAdapter.stop();
 }
 
 async function getPlatformRuntimeStatus() {
   if (!control) throw new Error("Platform runtime control is not initialized.");
   const discord = await control.supervisor.getStatus("discord");
-  return {
-    messenger: {
-      platform: "messenger",
-      state: "LEGACY_MANAGED",
-      enabled: true,
-      healthy: null,
-      can_toggle: false,
-      note: "Messenger still uses its legacy lifecycle; independent OFF is not exposed until resource ownership is complete.",
-    },
-    discord: {
-      ...discord,
-      can_toggle: true,
-    },
-  };
+  const messenger = messengerAdapter
+    ? { ...(await control.supervisor.getStatus("messenger")), can_toggle: true }
+    : {
+        platform: "messenger",
+        state: "LEGACY_MANAGED",
+        enabled: true,
+        desiredEnabled: true,
+        healthy: null,
+        can_toggle: false,
+        note: "Messenger resource ownership is not yet registered with the platform supervisor.",
+      };
+  return { messenger, discord: { ...discord, can_toggle: true } };
 }
 
 async function setPlatformRuntimeEnabled(platform, enabled, updatedBy = "dashboard") {
   const key = String(platform || "").trim().toLowerCase();
-  if (key !== "discord") {
-    throw new Error("Messenger platform controls are not available until its full lifecycle adapter is verified.");
+  if (key !== "discord" && key !== "messenger") {
+    throw new Error("Unsupported platform runtime.");
+  }
+  if (key === "messenger" && !messengerAdapter) {
+    throw new Error("Messenger platform controls are not available until its lifecycle adapter is registered.");
   }
   if (typeof enabled !== "boolean") throw new TypeError("enabled must be a boolean.");
   if (!control) throw new Error("Platform runtime control is not initialized.");
@@ -135,6 +166,8 @@ async function setPlatformRuntimeEnabled(platform, enabled, updatedBy = "dashboa
 
 module.exports = {
   initializePlatformRuntimeControl,
+  registerMessengerRuntimeAdapter,
+  restoreMessengerRuntimeState,
   getPlatformRuntimeSupervisor,
   stopDiscordRuntimeForHostShutdown,
   getPlatformRuntimeStatus,
