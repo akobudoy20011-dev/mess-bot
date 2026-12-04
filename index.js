@@ -7501,7 +7501,6 @@ let proxyGateRetryAttempt = 0;
 let proxyGateRetryTimer = null;
 let listenerGeneration = 0;
 let activeListenerGeneration = 0;
-let startupSchedulersInitialized = false;
 let loginRetryTimer = null;
 // Permit one delayed revalidation after Facebook drops an authenticated listener.
 // A second explicit login-required response still waits for a fresh session.
@@ -8571,18 +8570,10 @@ function attemptLogin() {
       // ========================================================
 
       try {
-        if (!startupSchedulersInitialized) {
-          startCleanupScheduler();
-          startupSchedulersInitialized = true;
-
-          console.log(
-            "[CLEANUP] Cleanup scheduler started."
-          );
-        } else {
-          console.log(
-            "[CLEANUP] Cleanup scheduler already initialized; skipping duplicate start."
-          );
-        }
+        // The scheduler owns its own idempotency guard. Do not keep a
+        // one-way startup flag here: Messenger lifecycle stop/start must
+        // be able to recreate this scheduler after it has been disposed.
+        startCleanupScheduler();
       } catch (error) {
         console.error(
           "[CLEANUP] Failed to start cleanup scheduler:",
