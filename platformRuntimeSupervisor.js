@@ -60,6 +60,11 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
   async function startInternal(runtime) {
     if (runtime.state === RUNTIME_STATES.RUNNING) return snapshot(runtime);
     const adapter = getAdapter(runtime.platform);
+    // A failed stop retains its handle so a later enable can clean up the old
+    // instance before creating another one. Never overwrite a live handle.
+    if (runtime.state === RUNTIME_STATES.FAILED && runtime.handle) {
+      await stopInternal(runtime);
+    }
     runtime.state = RUNTIME_STATES.STARTING;
     runtime.lastError = null;
     try {
