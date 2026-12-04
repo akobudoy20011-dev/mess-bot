@@ -22,7 +22,7 @@ test("profile slug validation rejects unsafe names before persistence",async()=>
 test("scheduled publication rejects past times and permits cancellation",async()=>{
  const app=fakeApp();let saved;
  const db={async connect(){},async query(sql,args=[]){if(/CREATE TABLE|CREATE INDEX/.test(sql))return{rows:[]};if(/UPDATE eclipse_zenith_story_profiles SET scheduled_publish_at/.test(sql)){saved=args[1];return{rows:[{scheduled_publish_at:args[1]}]};}throw Error("Unexpected SQL "+sql);}};
- registerZenithStoryAdvancedRoutes({app,db,auth:(req,res,next)=>{req.dashboardAccount={role:"owner"};next();}});
+ registerZenithStoryAdvancedRoutes({app,db,auth:(req,res,next)=>{req.dashboardAccount={role:"owner"};return next();}});
  const handler=app.routes.get("PUT /api/dashboard/zenith/profiles/:slug/schedule");
  const invalid=await invoke(handler,{params:{slug:"a-story"},body:{publishAt:"2020-01-01T00:00:00.000Z"}});assert.equal(invalid.statusCode,400);
  const cancelled=await invoke(handler,{params:{slug:"a-story"},body:{publishAt:null}});assert.equal(cancelled.body.ok,true);assert.equal(saved,null);
