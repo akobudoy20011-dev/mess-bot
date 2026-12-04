@@ -26,7 +26,7 @@ ALTER TABLE eclipse_discord_game_profiles
 
 -- Recoverable wagers protect player balances across child-process restarts.
 CREATE TABLE IF NOT EXISTS eclipse_discord_game_wagers (
-  wager_id UUID PRIMARY KEY,
+  wager_id TEXT PRIMARY KEY,
   guild_or_scope_id TEXT NOT NULL,
   discord_user_id TEXT NOT NULL,
   amount BIGINT NOT NULL CHECK (amount > 0),
