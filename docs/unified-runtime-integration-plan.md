@@ -204,3 +204,14 @@ A versioned, language-neutral catalogue now lives at `shared/game-catalog.json`,
 Focused Node tests cover the schema, shared-game set, platform-only visibility, duplicate detection, parity consistency, and invalid platform requests. The same JSON contract is intended to be consumed by the Python Discord adapter; a corresponding Discord-side reader and test suite still need to be added. The linked GitHub integration currently denied branch creation in `discord-music-bot`, so no Discord repository files were changed.
 
 Next game integration slice: define and test platform-neutral deterministic rules with shared golden vectors for the first common game (RPS), then adapt the existing Messenger and Discord handlers without changing their command UX or economy semantics. Do not expose a dashboard toggle until each adapter actually implements the game and lifecycle contract.
+
+
+### First shared game-core slice: Rock Paper Scissors (2026-12-04)
+
+The first deterministic shared-rule slice is now defined for RPS:
+
+- `shared/game-rules/rps-v1.json` is the language-neutral contract and golden-vector set (all nine choice combinations).
+- `shared/game-rules/rps.js` is a pure JavaScript implementation with strict choice validation and no Messenger/network/database dependencies.
+- `test/shared-rps-rules.test.js` checks every golden vector, normalization, and invalid-input rejection.
+
+This deliberately does not replace the existing Messenger or Discord command handlers, alter either platform's economy/reward rules, or change game sessions. The next adapter step is to consume the same golden-vector JSON from the Discord Python repository and prove equivalent outcomes there before switching either command handler to the shared rule.
