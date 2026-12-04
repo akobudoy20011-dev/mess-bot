@@ -26,8 +26,8 @@ test("platform runtimes start and stop independently", async () => {
   const supervisor = createPlatformRuntimeSupervisor({
     store,
     adapters: {
-      messenger: { async start() { messengerStarts++; return { async stop() { messengerStops++; } }; } },
-      discord: { async start() { discordStarts++; return { async stop() { discordStops++; } }; } },
+      messenger: { async start() { messengerStarts++; return { async stop() { messengerStops++; } }; }, async stop() {} },
+      discord: { async start() { discordStarts++; return { async stop() { discordStops++; } }; }, async stop() {} },
     },
     logger: { error() {} },
   });
@@ -44,7 +44,7 @@ test("concurrent enable requests do not start the same adapter twice", async () 
   let starts = 0;
   const supervisor = createPlatformRuntimeSupervisor({
     store: makeStore(),
-    adapters: { messenger: { async start() { starts++; await gate.promise; return { async stop() {} }; } } },
+    adapters: { messenger: { async start() { starts++; await gate.promise; return { async stop() {} }; }, async stop() {} } },
     logger: { error() {} },
   });
   const a = supervisor.enable("messenger");
@@ -59,8 +59,8 @@ test("a platform start failure does not affect the other platform", async () => 
   const supervisor = createPlatformRuntimeSupervisor({
     store: makeStore(),
     adapters: {
-      messenger: { async start() { throw new Error("messenger unavailable"); } },
-      discord: { async start() { return { async stop() {} }; } },
+      messenger: { async start() { throw new Error("messenger unavailable"); }, async stop() {} },
+      discord: { async start() { return { async stop() {} }; }, async stop() {} },
     },
     logger: { error() {} },
   });
@@ -77,8 +77,8 @@ test("saved enabled platforms restore while missing/disabled platforms remain of
   const supervisor = createPlatformRuntimeSupervisor({
     store,
     adapters: {
-      messenger: { async start() { starts.messenger++; return {}; } },
-      discord: { async start() { starts.discord++; return {}; } },
+      messenger: { async start() { starts.messenger++; return {}; }, async stop() {} },
+      discord: { async start() { starts.discord++; return {}; }, async stop() {} },
     },
     logger: { error() {} },
   });
@@ -91,13 +91,26 @@ test("saved enabled platforms restore while missing/disabled platforms remain of
 test("health checks can report an unhealthy running adapter", async () => {
   const supervisor = createPlatformRuntimeSupervisor({
     store: makeStore(),
-    adapters: { discord: { async start() { return { async health() { return false; } }; } } },
+    adapters: { discord: { async start() { return { async health() { return false; } }; }, async stop() {} } },
     logger: { error() {} },
   });
   await supervisor.enable("discord");
   const status = await supervisor.getStatus("discord");
   assert.equal(status.state, RUNTIME_STATES.RUNNING);
   assert.equal(status.healthy, false);
+});
+
+
+test("adapters without an explicit stop operation are rejected before starting", async () => {
+  let starts = 0;
+  const supervisor = createPlatformRuntimeSupervisor({
+    store: makeStore(),
+    adapters: { messenger: { async start() { starts++; return {}; } } },
+    logger: { error() {} },
+  });
+  await assert.rejects(supervisor.enable("messenger"), /stop adapter is required/);
+  assert.equal(starts, 0);
+  assert.equal((await supervisor.getStatus("messenger")).state, RUNTIME_STATES.STOPPED);
 });
 
 test("unsupported platform names are rejected", async () => {
