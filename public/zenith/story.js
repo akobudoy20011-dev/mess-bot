@@ -120,5 +120,5 @@
   const audio=document.querySelector("#zenithMusic");if(safeMediaUrl(s.backgroundMusicUrl)){const a=audio||node("audio");a.id="zenithMusic";a.controls=true;a.preload="none";a.src=s.backgroundMusicUrl;a.setAttribute("aria-label","Love Story background music");a.style.cssText="position:fixed;bottom:14px;right:14px;z-index:8;width:min(280px,calc(100vw - 28px));opacity:.88";if(!audio)document.body.append(a);}else audio?.remove();
  }
  const pathParts=location.pathname.split("/").filter(Boolean);const profileSlug=pathParts.length===2&&pathParts[0].toLowerCase()==="zenith"?pathParts[1]:"";const previewToken=new URLSearchParams(location.search).get("preview");const storyEndpoint=profileSlug?"/api/zenith/story/"+encodeURIComponent(profileSlug):"/api/zenith/story";const query=previewToken?"?preview="+encodeURIComponent(previewToken):"";
- fetch(storyEndpoint+query,{cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject()).then(p=>{if(p?.ok&&p.story)apply(p.story);}).catch(()=>{});
+ fetch(storyEndpoint+query,{cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject()).then(p=>{if(p?.ok&&p.story)apply(p.story);else setupGuidedReveal({mode:"guided",effect:"fade",revealItems:true});}).catch(()=>setupGuidedReveal({mode:"guided",effect:"fade",revealItems:true}));
 })();
