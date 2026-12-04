@@ -101,6 +101,12 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
+const { createMessengerResourceScope } = require("./messengerResourceScope");
+const {
+  registerMessengerRuntimeAdapter,
+  restoreMessengerRuntimeState,
+  setPlatformRuntimeEnabled,
+} = require("./platformRuntimeControl");
 const { createDashboardSecurity } = require("./dashboardSecurity");
 const { createDashboardSseClients } = require("./dashboardSseClients");
 const { createDashboardAccessRoutes } = require("./dashboardAccessRoutes");
@@ -2377,7 +2383,7 @@ const messengerHousekeeping = createMessengerHousekeeping({
   incomingCleanupIntervalMs: Math.min(INCOMING_DEDUP_WINDOW_MS, 30_000),
 });
 
-messengerHousekeeping.start();
+/* Messenger housekeeping is started and stopped by the platform lifecycle adapter. */
 
 // ============================================================
 // MUSIC RESOURCE PROTECTION
@@ -7167,7 +7173,7 @@ const server =
         `Web server listening on port ${port}`
       );
 
-      startWatchdog();
+      /* Messenger watchdog is owned by the Messenger platform lifecycle. */
     }
   );
 
@@ -7528,7 +7534,9 @@ let authRejectionRetryUsed = false;
 let activeMessengerApi = null;
 let eclipseUserID = "";
 
-let dashboardBotPaused = false;
+let dashboardBotPaused = true;
+let messengerRuntimeActive = false;
+let messengerRuntimeScope = null;
 let dashboardLastConnectedAt = null;
 let dashboardLastDisconnectedAt = null;
 let dashboardLoginError = null;
@@ -7679,6 +7687,7 @@ function detachActiveMessengerListener() {
   // Invalidate callbacks before asking ws3-fca to stop, so queued events from
   // the old listener cannot reach command handlers during shutdown.
   activeListenerGeneration = 0;
+  listenerGeneration += 1;
   activeMessengerApi = null;
   activeMqttStopHandle = null;
   activeMqttListenerCallback = null;
@@ -8995,7 +9004,7 @@ async function initializeMessengerSession() {
   attemptLogin();
 }
 
-void initializeMessengerSession();
+/* Messenger session startup is restored after the lifecycle adapter is registered. */
 
 const appStatePersistenceTimer = setInterval(() => {
   void persistAppStateFile();
