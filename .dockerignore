@@ -1,0 +1,10 @@
+/.git
+/node_modules
+/.env
+/.env.*
+/data
+/logs
+*.log
+__pycache__
+*.py[cod]
+.pytest_cache
