@@ -1,38 +1,240 @@
-"""Discord-only game profiles stored in the shared Neon database."""
+"""Discord-only ECLIPSE economy and game persistence in shared Neon."""
 from __future__ import annotations
+
 import asyncpg
+
+STARTING_BALANCE = 100
+WIN_TAX_RATE = 0.10
+MAX_WIN_TAX = 1_000_000
+DAILY_COOLDOWN_MS = 24 * 60 * 60 * 1000
+WORK_COOLDOWN_MS = 60 * 60 * 1000
+
 
 class DiscordGameStore:
     def __init__(self, pool: asyncpg.Pool) -> None:
         self.pool = pool
 
-    async def record_game(self, scope_id: str, user_id: str, won: bool = False) -> None:
-        await self.pool.execute(
+    async def _ensure_profile(self, conn: asyncpg.Connection, scope_id: str, user_id: str) -> None:
+        await conn.execute(
             """
             INSERT INTO eclipse_discord_game_profiles
               (guild_or_scope_id, discord_user_id, balance, xp, games_played, wins, updated_at)
-            VALUES ($1, $2, 100, 5, 1, $3, NOW())
-            ON CONFLICT (guild_or_scope_id, discord_user_id) DO UPDATE SET
-              xp = eclipse_discord_game_profiles.xp + 5,
-              games_played = eclipse_discord_game_profiles.games_played + 1,
-              wins = eclipse_discord_game_profiles.wins + EXCLUDED.wins,
-              updated_at = NOW()
+            VALUES ($1, $2, $3, 0, 0, 0, NOW())
+            ON CONFLICT (guild_or_scope_id, discord_user_id) DO NOTHING
             """,
-            str(scope_id), str(user_id), 1 if won else 0,
+            str(scope_id), str(user_id), STARTING_BALANCE,
         )
 
     async def get_profile(self, scope_id: str, user_id: str) -> dict:
-        row = await self.pool.fetchrow(
-            """
-            SELECT balance, xp, games_played, wins
-            FROM eclipse_discord_game_profiles
-            WHERE guild_or_scope_id = $1 AND discord_user_id = $2
-            """,
-            str(scope_id), str(user_id),
-        )
-        if row is None:
-            return {"balance": 100, "xp": 0, "games_played": 0, "wins": 0}
+        async with self.pool.acquire() as conn:
+            await self._ensure_profile(conn, scope_id, user_id)
+            row = await conn.fetchrow(
+                """
+                SELECT balance, xp, games_played, wins, daily_streak,
+                       last_daily, last_work, rps_streak
+                FROM eclipse_discord_game_profiles
+                WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                """,
+                str(scope_id), str(user_id),
+            )
         return dict(row)
+
+    async def settle_game(
+        self, scope_id: str, user_id: str, *, wager: int = 0,
+        gross_payout: int = 0, xp_delta: int = 0, won: bool = False,
+    ) -> dict:
+        """Atomically charge a wager, tax a winning payout, update XP and stats."""
+        for name, value in (("wager", wager), ("gross_payout", gross_payout), ("xp_delta", xp_delta)):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(f"{name} must be an integer")
+        if wager < 0 or gross_payout < 0 or wager > 10_000_000 or gross_payout > 2_000_000_000:
+            raise ValueError("wager or payout is outside the allowed range")
+        tax = min(int(gross_payout * WIN_TAX_RATE), MAX_WIN_TAX)
+        net_payout = max(0, gross_payout - tax)
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await self._ensure_profile(conn, scope_id, user_id)
+                row = await conn.fetchrow(
+                    """
+                    SELECT balance, xp, loss_streak
+                    FROM eclipse_discord_game_profiles
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                    FOR UPDATE
+                    """,
+                    str(scope_id), str(user_id),
+                )
+                balance = int(row["balance"])
+                if balance < wager:
+                    raise ValueError("Not enough wallet coins.")
+                next_balance = balance - wager + net_payout
+                loss_streak = int(row["loss_streak"])
+                protection = 0
+                if wager > 0 and won:
+                    loss_streak = 0
+                elif wager > 0 and not won:
+                    loss_streak += 1
+                    if loss_streak >= 3:
+                        protection = min(int(balance * 0.10), 500_000)
+                        next_balance += protection
+                        loss_streak = 0
+                next_xp = max(0, int(row["xp"]) + xp_delta)
+                await conn.execute(
+                    """
+                    UPDATE eclipse_discord_game_profiles
+                    SET balance = $3, xp = $4,
+                        games_played = games_played + 1,
+                        wins = wins + $5,
+                        loss_streak = $6,
+                        updated_at = NOW()
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                    """,
+                    str(scope_id), str(user_id), next_balance, next_xp,
+                    1 if won else 0, loss_streak,
+                )
+        return {
+            "balance": next_balance, "xp": next_xp, "gross_payout": gross_payout,
+            "tax": tax, "net_payout": net_payout, "protection": protection,
+            "wager": wager, "won": bool(won),
+        }
+
+    async def claim_daily(self, scope_id: str, user_id: str, now_ms: int) -> dict:
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await self._ensure_profile(conn, scope_id, user_id)
+                row = await conn.fetchrow(
+                    """
+                    SELECT balance, xp, last_daily, daily_streak
+                    FROM eclipse_discord_game_profiles
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                    FOR UPDATE
+                    """,
+                    str(scope_id), str(user_id),
+                )
+                last = int(row["last_daily"] or 0)
+                elapsed = int(now_ms) - last
+                if elapsed < DAILY_COOLDOWN_MS:
+                    return {"claimed": False, "remaining_ms": DAILY_COOLDOWN_MS - elapsed}
+                current_streak = int(row["daily_streak"] or 0)
+                streak = current_streak + 1 if elapsed <= 48 * 60 * 60 * 1000 else 1
+                base = 200
+                bonus = min(streak * 25, 500)
+                reward = base + bonus
+                balance = int(row["balance"]) + reward
+                xp = int(row["xp"]) + 50
+                await conn.execute(
+                    """
+                    UPDATE eclipse_discord_game_profiles
+                    SET balance = $3, xp = $4, last_daily = $5,
+                        daily_streak = $6, updated_at = NOW()
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                    """,
+                    str(scope_id), str(user_id), balance, xp, int(now_ms), streak,
+                )
+        return {"claimed": True, "base": base, "bonus": bonus, "reward": reward,
+                "streak": streak, "balance": balance, "xp": xp}
+
+    async def claim_work(
+        self, scope_id: str, user_id: str, now_ms: int, job: str, earned: int, xp_reward: int,
+    ) -> dict:
+        if not 1 <= int(earned) <= 100_000 or not 1 <= int(xp_reward) <= 1000:
+            raise ValueError("work reward is outside the allowed range")
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await self._ensure_profile(conn, scope_id, user_id)
+                row = await conn.fetchrow(
+                    """
+                    SELECT balance, xp, last_work
+                    FROM eclipse_discord_game_profiles
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                    FOR UPDATE
+                    """,
+                    str(scope_id), str(user_id),
+                )
+                elapsed = int(now_ms) - int(row["last_work"] or 0)
+                if elapsed < WORK_COOLDOWN_MS:
+                    return {"claimed": False, "remaining_ms": WORK_COOLDOWN_MS - elapsed}
+                balance = int(row["balance"]) + int(earned)
+                xp = int(row["xp"]) + int(xp_reward)
+                await conn.execute(
+                    """
+                    UPDATE eclipse_discord_game_profiles
+                    SET balance = $3, xp = $4, last_work = $5, updated_at = NOW()
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                    """,
+                    str(scope_id), str(user_id), balance, xp, int(now_ms),
+                )
+        return {"claimed": True, "job": str(job), "earned": int(earned),
+                "xp_reward": int(xp_reward), "balance": balance, "xp": xp}
+
+    async def resolve_claim_gamble(
+        self, scope_id: str, user_id: str, amount: int, won: bool,
+    ) -> dict:
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0 or amount > 100_000_000:
+            raise ValueError("invalid gamble amount")
+        gross = amount * 2 if won else 0
+        tax = min(int(gross * WIN_TAX_RATE), MAX_WIN_TAX)
+        net = gross - tax
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await self._ensure_profile(conn, scope_id, user_id)
+                row = await conn.fetchrow(
+                    """
+                    SELECT balance, loss_streak FROM eclipse_discord_game_profiles
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2 FOR UPDATE
+                    """,
+                    str(scope_id), str(user_id),
+                )
+                balance = int(row["balance"])
+                if balance < amount:
+                    raise ValueError("Not enough wallet coins to risk the full amount.")
+                balance -= amount
+                loss_streak = int(row["loss_streak"])
+                protection = 0
+                if won:
+                    balance += net
+                    loss_streak = 0
+                else:
+                    loss_streak += 1
+                    if loss_streak >= 3:
+                        protection = min(int((balance + amount) * 0.10), 500_000)
+                        balance += protection
+                        loss_streak = 0
+                await conn.execute(
+                    """
+                    UPDATE eclipse_discord_game_profiles
+                    SET balance = $3, loss_streak = $4, updated_at = NOW()
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                    """,
+                    str(scope_id), str(user_id), balance, loss_streak,
+                )
+        return {"won": bool(won), "gross_payout": gross, "tax": tax,
+                "net_payout": net, "protection": protection, "balance": balance}
+
+    async def update_rps_streak(self, scope_id: str, user_id: str, won: bool) -> int:
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await self._ensure_profile(conn, scope_id, user_id)
+                row = await conn.fetchrow(
+                    """
+                    SELECT rps_streak FROM eclipse_discord_game_profiles
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2 FOR UPDATE
+                    """,
+                    str(scope_id), str(user_id),
+                )
+                streak = int(row["rps_streak"]) + 1 if won else 0
+                await conn.execute(
+                    """
+                    UPDATE eclipse_discord_game_profiles SET rps_streak = $3, updated_at = NOW()
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                    """,
+                    str(scope_id), str(user_id), streak,
+                )
+        return streak
+
+    async def record_game(self, scope_id: str, user_id: str, won: bool = False) -> None:
+        await self.settle_game(
+            scope_id, user_id, xp_delta=5, won=won,
+        )
 
     async def close(self) -> None:
         await self.pool.close()
@@ -42,11 +244,8 @@ async def create_store(database_url: str) -> DiscordGameStore:
     if not database_url or not database_url.strip():
         raise RuntimeError("DATABASE_URL is required for Discord game persistence.")
     pool = await asyncpg.create_pool(
-        dsn=database_url.strip(),
-        min_size=1,
-        max_size=3,
-        command_timeout=10,
-        ssl="require",
+        dsn=database_url.strip(), min_size=1, max_size=3,
+        command_timeout=10, ssl="require",
     )
     try:
         await pool.execute(
@@ -58,9 +257,24 @@ async def create_store(database_url: str) -> DiscordGameStore:
               xp BIGINT NOT NULL DEFAULT 0,
               games_played BIGINT NOT NULL DEFAULT 0,
               wins BIGINT NOT NULL DEFAULT 0,
+              daily_streak INTEGER NOT NULL DEFAULT 0,
+              last_daily BIGINT,
+              last_work BIGINT,
+              rps_streak INTEGER NOT NULL DEFAULT 0,
+              loss_streak INTEGER NOT NULL DEFAULT 0,
               updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
               PRIMARY KEY (guild_or_scope_id, discord_user_id)
             )
+            """
+        )
+        await pool.execute(
+            """
+            ALTER TABLE eclipse_discord_game_profiles
+              ADD COLUMN IF NOT EXISTS daily_streak INTEGER NOT NULL DEFAULT 0,
+              ADD COLUMN IF NOT EXISTS last_daily BIGINT,
+              ADD COLUMN IF NOT EXISTS last_work BIGINT,
+              ADD COLUMN IF NOT EXISTS rps_streak INTEGER NOT NULL DEFAULT 0,
+              ADD COLUMN IF NOT EXISTS loss_streak INTEGER NOT NULL DEFAULT 0
             """
         )
     except Exception:
