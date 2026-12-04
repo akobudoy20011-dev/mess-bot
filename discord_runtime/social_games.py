@@ -93,7 +93,7 @@ def pair_score(kind: str, first: str, second: str) -> int:
 
 
 def bar(score: int, size: int = 10) -> str:
-    filled = round((score / 100) * size)
+    filled = int((score / 100) * size + 0.5)
     return "▰" * filled + "▱" * (size - filled)
 
 
@@ -166,7 +166,7 @@ def render_compatibility(first: str, second: str) -> str:
     vibe = pair_score("compatibility", first, second)
     chaos = pair_score("chaos", first, second)
     communication = pair_score("communication", first, second)
-    score = round(chemistry * .35 + vibe * .30 + communication * .20 + (100 - chaos) * .15)
+    score = int(chemistry * .35 + vibe * .30 + communication * .20 + (100 - chaos) * .15 + 0.5)
     verdict = "dangerously compatible." if score >= 85 else "the group chat may have a point." if score >= 70 else "the vibes could work." if score >= 50 else "the council recommends supervision."
     return "\n".join([
         "╭──────── 💞 ECLIPSE ────────╮", "       COMPATIBILITY LAB",
