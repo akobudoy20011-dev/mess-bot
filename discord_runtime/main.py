@@ -1101,7 +1101,7 @@ async def chamber_command(
             await interaction.response.send_message(manager.status_text(session))
             return
         if selected == "status":
-            session = manager.sessions.get(session_scope)
+            session = await manager.load_session(session_scope)
             if not session:
                 await interaction.response.send_message("No chamber is open in this channel.", ephemeral=True)
             else:
