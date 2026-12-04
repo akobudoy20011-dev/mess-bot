@@ -237,6 +237,88 @@ class DiscordGameStore:
 
 
 
+
+    async def select_exam_questions(self, scope_id: str, user_id: str, questions: tuple,
+                                    mode: str = "mixed", total: int = 20) -> list:
+        tracks = {
+            "math": {"Mathematics"}, "english": {"English"},
+            "physics": {"Physics"}, "chemistry": {"Chemistry"},
+            "biology": {"Biology"}, "geography": {"Geography"},
+            "logic": {"Logic"}, "science": {"Physics", "Chemistry", "Biology"},
+            "mixed": None,
+        }
+        if mode not in tracks:
+            raise ValueError("Unknown exam track.")
+        subject_set = tracks[mode]
+        pool = [q for q in questions if subject_set is None or q[4] in subject_set]
+        if len(pool) < total:
+            raise ValueError("Not enough questions are available for this exam track.")
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    """
+                    INSERT INTO eclipse_discord_exam_profiles
+                      (scope_id, discord_user_id, recent_ids, updated_at)
+                    VALUES ($1, $2, ARRAY[]::text[], NOW())
+                    ON CONFLICT (scope_id, discord_user_id) DO NOTHING
+                    """, str(scope_id), str(user_id),
+                )
+                row = await conn.fetchrow(
+                    """
+                    SELECT recent_ids FROM eclipse_discord_exam_profiles
+                    WHERE scope_id = $1 AND discord_user_id = $2 FOR UPDATE
+                    """, str(scope_id), str(user_id),
+                )
+                recent = set(row["recent_ids"] or [])
+                unseen = [q for q in pool if q[0] not in recent]
+                if len(unseen) < total:
+                    unseen = pool[:]
+                random.SystemRandom().shuffle(unseen)
+                selected = unseen[:total]
+                updated_recent = ((list(row["recent_ids"] or []) + [q[0] for q in selected])[-80:])
+                await conn.execute(
+                    """
+                    UPDATE eclipse_discord_exam_profiles
+                    SET recent_ids = $3::text[], updated_at = NOW()
+                    WHERE scope_id = $1 AND discord_user_id = $2
+                    """, str(scope_id), str(user_id), updated_recent,
+                )
+        return selected
+
+    async def record_exam_result(
+        self, scope_id: str, user_id: str, *, score: int, total: int,
+        answered: int, passed: bool,
+    ) -> dict:
+        percent = round((int(score) / max(1, int(total))) * 100)
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    """
+                    INSERT INTO eclipse_discord_exam_profiles
+                      (scope_id, discord_user_id, recent_ids, updated_at)
+                    VALUES ($1, $2, ARRAY[]::text[], NOW())
+                    ON CONFLICT (scope_id, discord_user_id) DO NOTHING
+                    """, str(scope_id), str(user_id),
+                )
+                row = await conn.fetchrow(
+                    """
+                    UPDATE eclipse_discord_exam_profiles
+                    SET exams = exams + 1,
+                        passed = passed + $3,
+                        best_score = GREATEST(best_score, $4),
+                        best_percent = GREATEST(best_percent, $5),
+                        questions_answered = questions_answered + $6,
+                        correct_answers = correct_answers + $4,
+                        last_exam_at = $7,
+                        updated_at = NOW()
+                    WHERE scope_id = $1 AND discord_user_id = $2
+                    RETURNING exams, passed, best_score, best_percent,
+                              questions_answered, correct_answers
+                    """, str(scope_id), str(user_id), 1 if passed else 0,
+                    int(score), percent, int(answered), int(time.time() * 1000),
+                )
+        return dict(row)
+
     async def next_question(self, game: str, scope_id: str, questions: tuple) -> tuple:
         if not questions:
             raise ValueError(f"No {game} questions are available.")
@@ -478,6 +560,24 @@ async def create_store(database_url: str) -> DiscordGameStore:
               loss_streak INTEGER NOT NULL DEFAULT 0,
               updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
               PRIMARY KEY (guild_or_scope_id, discord_user_id)
+            )
+            """
+        )
+        await pool.execute(
+            """
+            CREATE TABLE IF NOT EXISTS eclipse_discord_exam_profiles (
+              scope_id TEXT NOT NULL,
+              discord_user_id TEXT NOT NULL,
+              recent_ids TEXT[] NOT NULL DEFAULT ARRAY[]::text[],
+              exams BIGINT NOT NULL DEFAULT 0,
+              passed BIGINT NOT NULL DEFAULT 0,
+              best_score INTEGER NOT NULL DEFAULT 0,
+              best_percent INTEGER NOT NULL DEFAULT 0,
+              questions_answered BIGINT NOT NULL DEFAULT 0,
+              correct_answers BIGINT NOT NULL DEFAULT 0,
+              last_exam_at BIGINT NOT NULL DEFAULT 0,
+              updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              PRIMARY KEY (scope_id, discord_user_id)
             )
             """
         )
