@@ -18,6 +18,7 @@ on:
       - "migrations/20261204_discord_chamber.sql"
       - "migrations/20261204_discord_question_cycles.sql"
       - "migrations/20261204_discord_exam_profiles.sql"
+      - "migrations/20261204_discord_question_cycles.sql"
       - "test/python/test_discord_chamber.py"
       - "test/python/test_discord_social_games.py"
       - "shared/game-catalog.json"
