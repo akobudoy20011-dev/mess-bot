@@ -5,6 +5,8 @@ on:
     paths:
       - "shared/game-rules/**"
       - "test/shared-rps-rules.test.js"
+      - "test/messenger-rps-adapter.test.js"
+      - "test/game-catalog.test.js"
       - "test/python/**"
       - ".github/workflows/shared-game-rules.yml"
   push:
@@ -28,7 +30,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Test JavaScript rules
-        run: node --test test/shared-rps-rules.test.js
+        run: node --test test/shared-rps-rules.test.js test/messenger-rps-adapter.test.js test/game-catalog.test.js
       - name: Test Python rules against the same vectors
         env:
           PYTHONPATH: shared/game-rules/python
