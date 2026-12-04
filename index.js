@@ -4687,46 +4687,40 @@ app.get(
 app.post(
   "/api/dashboard/connect-session",
   requireDashboardAccess,
-  (req, res) => {
+  async (req, res) => {
     let incoming;
-
     try {
       incoming = normalizeFacebookAppState(req.body?.appState, "Facebook appState");
     } catch (error) {
       return res.status(400).json({ ok: false, error: error?.message || "Invalid Facebook session export." });
     }
 
-    // An explicit replacement upload must be able to recover a login attempt
-    // that has stalled after a disconnect. Invalidate its callback generation
-    // before starting the new attempt; late callbacks from the old login are
-    // ignored by the generation checks inside attemptLogin().
-    if (loginInProgress) {
-      loginInProgress = false;
-      console.warn("[AUTH] Superseding a stalled Messenger login with an explicit replacement session.");
-    }
-
-    // Validate the replacement session before touching the currently
-    // working Messenger listener. If Facebook rejects these cookies,
-    // ECLIPSE stays connected with the previous valid session.
     pendingFacebookAppState = incoming;
-
-    dashboardBotPaused = false;
-    pushDashboardEvent("messenger", "Facebook session validation requested from Command Center. The session will be checkpointed after successful login.");
     listenerGeneration++;
-
     if (loginRetryTimer) {
       clearTimeout(loginRetryTimer);
       loginRetryTimer = null;
     }
-
     loginAttempt = 0;
     listenFailureCount = 0;
-    attemptLogin();
 
-    return res.status(202).json({
-      ok: true,
-      action: "facebook_session_connect_requested",
-    });
+    try {
+      if (!messengerRuntimeActive) {
+        const platform = await setPlatformRuntimeEnabled("messenger", true, "dashboard-session-upload");
+        return res.status(202).json({
+          ok: true,
+          action: "facebook_session_connect_requested",
+          platform,
+        });
+      }
+      dashboardBotPaused = false;
+      pushDashboardEvent("messenger", "Facebook session validation requested from Command Center.");
+      attemptLogin();
+      return res.status(202).json({ ok: true, action: "facebook_session_connect_requested" });
+    } catch (error) {
+      console.error("[AUTH] Session upload could not start Messenger:", error?.message || error);
+      return res.status(503).json({ ok: false, error: "Facebook session was saved, but Messenger could not be started." });
+    }
   }
 );
 
@@ -4734,10 +4728,7 @@ app.post(
   "/api/dashboard/reconnect",
   requireDashboardAccess,
   async (_req, res) => {
-    dashboardBotPaused = false;
-
     const diagnostics = await getMessengerAuthDiagnostics();
-
     if (
       !diagnostics.connected &&
       diagnostics.durable_checkpoint !== "available" &&
@@ -4746,7 +4737,6 @@ app.post(
       dashboardLoginError =
         "No durable Messenger session or FB_COOKIES is available. Upload a fresh Facebook session export or cookie header.";
       pushDashboardEvent("messenger", dashboardLoginError);
-
       return res.status(409).json({
         ok: false,
         action: "session_required",
@@ -4755,67 +4745,53 @@ app.post(
       });
     }
 
-    pushDashboardEvent("messenger", "Messenger reconnect requested from Command Center.");
-
-    if (
-      !activeMessengerApi ||
-      activeListenerGeneration <= 0
-    ) {
-      if (loginRetryTimer) {
-        clearTimeout(loginRetryTimer);
-        loginRetryTimer = null;
+    try {
+      let platform = null;
+      if (!messengerRuntimeActive) {
+        platform = await setPlatformRuntimeEnabled("messenger", true, "dashboard-reconnect");
+      } else if (!activeMessengerApi || activeListenerGeneration <= 0) {
+        dashboardBotPaused = false;
+        if (loginRetryTimer) {
+          clearTimeout(loginRetryTimer);
+          loginRetryTimer = null;
+        }
+        loginAttempt = 0;
+        attemptLogin();
       }
-      loginAttempt = 0;
-      attemptLogin();
+      pushDashboardEvent("messenger", "Messenger reconnect requested from Command Center.");
+      return res.json({
+        ok: true,
+        action: "reconnect_requested",
+        platform,
+        auth: await getMessengerAuthDiagnostics(),
+      });
+    } catch (error) {
+      console.error("[AUTH] Messenger reconnect request failed:", error?.message || error);
+      return res.status(503).json({ ok: false, error: "Messenger runtime could not be started." });
     }
-
-    return res.json({
-      ok: true,
-      action: "reconnect_requested",
-      auth: await getMessengerAuthDiagnostics(),
-    });
   }
 );
 
 app.post(
   "/api/dashboard/disconnect",
   requireDashboardAccess,
-  (_req, res) => {
-    dashboardBotPaused = true;
-    pushDashboardEvent("messenger", "Messenger listener disconnected from Command Center.");
-    listenerGeneration++;
-    let listenerDetachError = null;
+  async (_req, res) => {
     try {
-      detachActiveMessengerListener();
+      const platform = await setPlatformRuntimeEnabled("messenger", false, "dashboard-disconnect");
+      activeThreads.clear();
+      dashboardKnownGroups.clear();
+      archivedDashboardGroups.clear();
+      archivedDashboardGroupsLoadedAt = 0;
+      pushDashboardEvent("messenger", "Messenger runtime stopped from Command Center. Discord and the dashboard remain online.");
+      return res.json({ ok: true, action: "messenger_runtime_stopped", platform });
     } catch (error) {
-      listenerDetachError = error;
-      console.error("[LISTENER] Dashboard disconnect could not confirm MQTT detach:", error?.message || error);
-    }
-    activeThreads.clear();
-    dashboardKnownGroups.clear();
-    archivedDashboardGroups.clear();
-    archivedDashboardGroupsLoadedAt = 0;
-    watchdogSetMessengerConnected(false);
-    dashboardLastDisconnectedAt = new Date().toISOString();
-
-    if (loginRetryTimer) {
-      clearTimeout(loginRetryTimer);
-      loginRetryTimer = null;
-    }
-
-    if (listenerDetachError) {
+      console.error("[LISTENER] Dashboard Messenger stop failed:", error?.message || error);
       return res.status(503).json({
         ok: false,
-        action: "listener_detach_failed",
-        error: "Messenger was marked disconnected, but MQTT shutdown could not be confirmed. Check the runtime logs before reconnecting.",
+        action: "runtime_stop_failed",
+        error: "Messenger could not be stopped cleanly. Check runtime diagnostics before retrying.",
       });
     }
-
-    res.json({
-      ok: true,
-      action: "listener_disconnected",
-      note: "The MQTT listener was stopped. The durable Facebook session checkpoint remains available for the next reconnect.",
-    });
   }
 );
 
@@ -9000,7 +8976,9 @@ async function initializeMessengerSession() {
   // loadPersistedFacebookSessionState() leaves the deployment-provided
   // FB_COOKIES fallback in place. attemptLogin() owns the single shared
   // login path so startup and every dashboard login route behave identically.
-  await loadPersistedFacebookSessionState();
+  if (!pendingFacebookAppState) {
+    await loadPersistedFacebookSessionState();
+  }
   attemptLogin();
 }
 
