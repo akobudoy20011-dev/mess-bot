@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import unicodedata
 from pathlib import Path
 from typing import Callable
 
@@ -214,7 +215,11 @@ def blackjack_outcome(player: list[str], dealer: list[str]) -> str:
 
 def normalize_answer(value: str) -> str:
     import re
-    return " ".join(re.sub(r"[.!?,;:]+$", "", re.sub(r"\s+", " ", str(value).strip().lower())).split())
+    text = unicodedata.normalize("NFKC", str(value or "")).strip().lower()
+    text = re.sub(r"^(?:the\s+)?answer\s*(?:is|:)?\s*", "", text)
+    text = re.sub(r"[.!?,;:]+$", "", text)
+    return re.sub(r"\s+", " ", text)
+
 
 def stable_score(kind: str, target: str) -> int:
     digest = hashlib.sha256(f"{kind}:{target.strip().lower()}".encode()).digest()
