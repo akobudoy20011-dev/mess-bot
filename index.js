@@ -4758,8 +4758,13 @@ app.post(
     dashboardBotPaused = true;
     pushDashboardEvent("messenger", "Messenger listener disconnected from Command Center.");
     listenerGeneration++;
-    activeListenerGeneration = 0;
-    activeMessengerApi = null;
+    let listenerDetachError = null;
+    try {
+      detachActiveMessengerListener();
+    } catch (error) {
+      listenerDetachError = error;
+      console.error("[LISTENER] Dashboard disconnect could not confirm MQTT detach:", error?.message || error);
+    }
     activeThreads.clear();
     dashboardKnownGroups.clear();
     archivedDashboardGroups.clear();
@@ -4772,10 +4777,18 @@ app.post(
       loginRetryTimer = null;
     }
 
+    if (listenerDetachError) {
+      return res.status(503).json({
+        ok: false,
+        action: "listener_detach_failed",
+        error: "Messenger was marked disconnected, but MQTT shutdown could not be confirmed. Check the runtime logs before reconnecting.",
+      });
+    }
+
     res.json({
       ok: true,
       action: "listener_disconnected",
-      note: "The Messenger listener was detached. The durable session checkpoint remains available for the next reconnect.",
+      note: "The MQTT listener was stopped. The durable Facebook session checkpoint remains available for the next reconnect.",
     });
   }
 );
@@ -7633,6 +7646,61 @@ function stopMqttActivityWatchdog() {
     mqttReconnectTimer = null;
   }
   mqttReconnectInProgress = false;
+}
+
+/**
+ * Detach only the active Messenger MQTT listener. This deliberately preserves
+ * the Facebook session, shared dashboard/API server, Neon pool, and process.
+ */
+function detachActiveMessengerListener() {
+  const api = activeMessengerApi;
+  const rawApi = api?.__eclipseTrafficRawApi || api;
+  const stopHandle = activeMqttStopHandle;
+
+  // Invalidate callbacks before asking ws3-fca to stop, so queued events from
+  // the old listener cannot reach command handlers during shutdown.
+  activeListenerGeneration = 0;
+  activeMessengerApi = null;
+  activeMqttStopHandle = null;
+  activeMqttListenerCallback = null;
+
+  stopMqttActivityWatchdog();
+  if (loginRetryTimer) {
+    clearTimeout(loginRetryTimer);
+    loginRetryTimer = null;
+  }
+
+  let detached = false;
+  let stopError = null;
+  try {
+    if (typeof stopHandle === "function") {
+      stopHandle();
+      detached = true;
+    } else if (api && typeof api.stopListenMqtt === "function") {
+      api.stopListenMqtt();
+      detached = true;
+    } else if (rawApi && typeof rawApi.stopListenMqtt === "function") {
+      rawApi.stopListenMqtt();
+      detached = true;
+    } else if (!api) {
+      // No active API means there is no listener to detach.
+      detached = true;
+    } else {
+      throw new Error("The active Messenger API did not expose an MQTT stop handle.");
+    }
+  } catch (error) {
+    stopError = error;
+  }
+
+  if (detached && rawApi) {
+    listenerStartedApis.delete(rawApi);
+  }
+
+  if (stopError) {
+    throw stopError;
+  }
+
+  return { detached, hadActiveListener: Boolean(api || stopHandle) };
 }
 
 const MAX_LOGIN_BACKOFF_MS = 5 * 60_000;
