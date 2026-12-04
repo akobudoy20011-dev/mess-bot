@@ -633,8 +633,8 @@ async def games_command(interaction: discord.Interaction) -> None:
         "/game math · quick calculation\n"
         "/game riddle · answer a riddle\n"
         "/game 8ball · Magic 8-Ball\n"
-        "/game exam · 20-question examination\n"
-        "/daily · daily reward · /work · hourly work shift\n"
+        "/game exam · mixed 20-question examination\n/exam · mixed or subject-specific 20-question exam\n"
+        "/daily · daily reward · /work · hourly work shift\n/chamber · multiplayer Last Chamber\n"
         "/social · Social Chaos games",
         ephemeral=True,
     )
@@ -902,6 +902,39 @@ async def game_command(
         view.start_timer()
         return
 
+
+
+
+@bot.tree.command(name="exam", description="Start a 20-question ECLIPSE exam track")
+@app_commands.describe(track="Choose an examination track")
+@app_commands.choices(track=[
+    app_commands.Choice(name="Mixed", value="mixed"),
+    app_commands.Choice(name="Mathematics", value="math"),
+    app_commands.Choice(name="English", value="english"),
+    app_commands.Choice(name="Science", value="science"),
+    app_commands.Choice(name="Physics", value="physics"),
+    app_commands.Choice(name="Chemistry", value="chemistry"),
+    app_commands.Choice(name="Biology", value="biology"),
+    app_commands.Choice(name="Logic", value="logic"),
+    app_commands.Choice(name="Geography", value="geography"),
+])
+async def exam_command(interaction: discord.Interaction, track: app_commands.Choice[str]) -> None:
+    key = session_key(interaction)
+    if key in ACTIVE_SESSIONS:
+        await interaction.response.send_message("♡ Finish your current ECLIPSE game first.", ephemeral=True)
+        return
+    try:
+        questions = await bot.store.select_exam_questions(
+            scope_for(interaction), str(interaction.user.id), EXAM_QUESTIONS, track.value, 20,
+        )
+    except ValueError as error:
+        await interaction.response.send_message(str(error), ephemeral=True)
+        return
+    view = ExamView(interaction.user.id, scope_for(interaction), questions)
+    ACTIVE_SESSIONS.add(key)
+    await interaction.response.send_message(view.prompt(), view=view, ephemeral=True)
+    view.message = await interaction.original_response()
+    view.start_timer()
 
 @bot.tree.command(name="daily", description="Claim your daily ECLIPSE reward")
 async def daily_command(interaction: discord.Interaction) -> None:
