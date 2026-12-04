@@ -104,7 +104,7 @@ const express = require("express");
 const { createDashboardSecurity } = require("./dashboardSecurity");
 const { createDashboardSseClients } = require("./dashboardSseClients");
 const { createDashboardAccessRoutes } = require("./dashboardAccessRoutes");
-const { getPlatformRuntimeStatus, setPlatformRuntimeEnabled } = require("./platformRuntimeControl");
+const { getPlatformRuntimeStatus, setPlatformRuntimeEnabled, stopDiscordRuntimeForHostShutdown } = require("./platformRuntimeControl");
 const { createSpotifyListeningRooms } = require("./spotifyListeningRooms");
 const { registerZenithStoryRoutes } = require("./zenithStory");
 const { registerZenithStoryAdvancedRoutes } = require("./zenithStoryAdvanced");
@@ -15149,6 +15149,12 @@ async function gracefulShutdown(
       "[SYSTEM] Music cleanup failed:",
       error
     );
+  }
+
+  try {
+    await stopDiscordRuntimeForHostShutdown();
+  } catch (error) {
+    console.error("[SYSTEM] Discord child shutdown failed:", error?.message || error);
   }
 
   // End long-lived dashboard event streams before server.close(). Otherwise
