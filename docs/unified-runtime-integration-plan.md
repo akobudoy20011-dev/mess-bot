@@ -279,3 +279,10 @@ Discord profiles currently use a Discord-only Neon table with a starter balance 
 5. Verify the selected Render service's build/runtime configuration, Python executable path, memory limits, and container support without changing production.
 6. Run controlled staging checks with Discord disabled, Discord enabled, Discord crash/recovery, Messenger unaffected by Discord OFF, and both platforms running.
 7. Obtain explicit approval before changing Render configuration, applying production schema changes, merging, or deploying.
+
+
+### Render workspace audit — read-only
+
+The Yram Render workspace currently has the existing mess-bot web service linked to akobudoy20011-dev/mess-bot on main. It is configured as a native Node service with build command npm install and start command npm start, on the Free plan in Singapore. The existing messenger-bot-admin service is linked to akobudoy20011-dev/messenger-bot-admin. No separate Discord service is present in the workspace.
+
+This confirms the deployable dashboard PR must target the akobudoy20011-dev dashboard repository (PR #211), not the Yram mirror. It also means Dockerfile.unified is not active on the current bot service: the existing Node service will not automatically run the Python child until its Render runtime/build configuration is deliberately changed to use the unified Dockerfile. That change is intentionally deferred until approval and staging validation. The workspace, services, environment variables, and deployments were not modified during this audit.
