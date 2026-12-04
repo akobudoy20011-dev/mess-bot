@@ -326,6 +326,8 @@ test("Troll Control profile management is owner-only while catalogue and status 
       ["PUT", "/api/dashboard/troll-control/profiles/123"],
       ["POST", "/api/dashboard/troll-control/profiles/123/apply"],
       ["POST", "/api/dashboard/troll-control/profiles/123/rollback"],
+      ["PUT", "/api/dashboard/zenith/story"],
+      ["POST", "/api/dashboard/zenith/story/publish"],
     ]) {
       const res = fakeResponse();
       let continued = false;
