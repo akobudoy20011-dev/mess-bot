@@ -459,7 +459,8 @@ function createJaidenTargetCountdown(options = {}) {
         await removePersisted(threadId, targetId);
         continue;
       }
-      if (stopped || restoreGeneration !== runtimeGeneration || states.has(threadId)) return;
+      if (stopped || restoreGeneration !== runtimeGeneration) return;
+      if (states.has(threadId)) continue;
       const state = { targetId, targetName: String(saved.targetName || currentTarget?.target_name || ''),
         lockedAt: Number(saved.lockedAt) || Date.now(), lastActivityAt: Number(saved.lastActivityAt) || Date.now(),
         countdownStartedAt: Number(saved.countdownStartedAt) || null, nextNumber: Math.max(1, Number(saved.nextNumber) || 1), retryNotBeforeAt: 0, retryBlocked: saved.status === "send_failed" || saved.status === "force_send_failed", timer: null, pendingWaits: new Set(), generation: 0, counting: false, forceMode: saved.status === "force_counting", api };
