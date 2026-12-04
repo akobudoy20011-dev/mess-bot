@@ -8519,9 +8519,10 @@ function attemptLogin() {
         );
       }
 
-      // Restore unfinished Jaiden Target countdowns from PostgreSQL.
+      // Start/restart the Jaiden managers only after Messenger has a valid API.
       try {
-        await jaidenTargetCountdown.restore(api);
+        await jaidenTargetCountdown.start(api);
+        jaidenMessageQueue.start();
       } catch (error) {
         console.error("[JAIDEN COUNTDOWN] Startup restore failed:", error?.message || error);
       }
@@ -15077,6 +15078,13 @@ async function gracefulShutdown(
     shutdownGames();
   } catch (error) {
     console.error("[SYSTEM] Game shutdown failed:", error);
+  }
+
+  try {
+    jaidenTargetCountdown.stop();
+    jaidenMessageQueue.stop();
+  } catch (error) {
+    console.error("[SYSTEM] Jaiden feature shutdown failed:", error);
   }
 
   try {
