@@ -84,8 +84,10 @@ RIDDLES = tuple(
     if isinstance(item, dict) and item.get("question") and item.get("answers")
 )
 EXAM_QUESTIONS = tuple(
-    (str(item.get("q", "")), tuple(str(option) for option in item.get("options", [])),
-     int(item.get("answer", 0)), str(item.get("subject", "General")))
+    (str(item.get("id", "")), str(item.get("q", "")),
+     tuple(str(option) for option in item.get("options", [])),
+     int(item.get("answer", 0)), str(item.get("subject", "General")),
+     str(item.get("difficulty", "Intermediate")))
     for item in _load_bank("exam.json")
     if isinstance(item, dict) and len(item.get("options", [])) >= 4
 )
