@@ -740,6 +740,7 @@ async def game_command(
                 f"Lost: {wager:,} · Protection: {settled['protection']:,}\n{profile_line(settled)}"
             )
             return
+        await bot.store.record_gambling_win(scope_for(interaction), str(interaction.user.id))
         view = LadderView(interaction.user.id, scope_for(interaction), wager_id, result["payout"], "roll", 3)
         ACTIVE_SESSIONS.add(key)
         await interaction.response.send_message(
@@ -768,6 +769,7 @@ async def game_command(
                 f"Lost: {wager:,} · Protection: {settled['protection']:,}\n{profile_line(settled)}"
             )
             return
+        await bot.store.record_gambling_win(scope_for(interaction), str(interaction.user.id))
         view = LadderView(interaction.user.id, scope_for(interaction), wager_id, wager * 2, "coinflip", 5)
         ACTIVE_SESSIONS.add(key)
         await interaction.response.send_message(
