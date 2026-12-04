@@ -23,7 +23,6 @@ function createJaidenMessageQueue(options = {}) {
       pending.resolve = finish;
       pending.timer = setTimeout(finish, ms);
       pendingWaits.add(pending);
-      if (typeof pending.timer.unref === "function") pending.timer.unref();
     });
   }
 
