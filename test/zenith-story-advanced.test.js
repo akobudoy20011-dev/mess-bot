@@ -11,7 +11,7 @@ test("profile creation is owner-only and seeds a normalized private draft",async
  registerZenithStoryAdvancedRoutes({app,db,auth:(req,res,next)=>{req.dashboardAccount={role};return next();}});
  const handlers=app.routes.get("POST /api/dashboard/zenith/profiles");
  const denied=await invoke(handlers,{body:{name:"A story",slug:"a-story"}});assert.equal(denied.statusCode,403);assert.equal(inserted,undefined);
- role="owner";const allowed=await invoke(handlers,{body:{name:"A story",slug:"a-story"}});assert.equal(allowed.statusCode,201);assert.equal(inserted.slug,"a-story");assert.equal(inserted.draft.portals.length,6);
+ role="owner";const allowed=await invoke(handlers,{body:{name:"A story",slug:"a-story"}});assert.equal(allowed.statusCode,201);assert.equal(inserted.slug,"a-story");assert.equal(inserted.draft.portals.length,7);
 });
 test("profile slug validation rejects unsafe names before persistence",async()=>{
  const app=fakeApp();const db={async connect(){},async query(){throw Error("Invalid slug must not reach the database");}};

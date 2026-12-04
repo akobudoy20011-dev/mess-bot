@@ -3,8 +3,108 @@
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500&family=DM+Sans:wght@300;400&display=swap');
 :root{--bg:#18070e;--wine:#421629;--gold:#d9b98e;--cream:#f4e9df;--rose:#d7a8b3}*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--cream);font-family:'DM Sans',sans-serif;font-weight:300}a{color:inherit;text-decoration:none}.serif{font-family:'Cormorant Garamond',serif}.eyebrow{font-size:.6rem;letter-spacing:.25em;text-transform:uppercase;color:var(--gold)}nav{position:fixed;z-index:5;top:0;width:100%;padding:18px 6vw;display:flex;justify-content:space-between;background:linear-gradient(#18070eee,transparent);font-size:.58rem;letter-spacing:.18em;text-transform:uppercase}.hero{min-height:100svh;display:grid;place-items:center;text-align:center;padding:80px 22px;background:radial-gradient(ellipse at 50% 42%,#71314a,#391326 44%,#18070e 78%);position:relative;overflow:hidden}.hero:before,.hero:after{content:"";position:absolute;width:min(75vw,650px);aspect-ratio:1;border:1px solid #d9b98e33;border-radius:50%;box-shadow:0 0 0 35px #d9b98e0a,0 0 0 80px #d9b98e08}.hero:after{width:min(52vw,430px);border-style:dashed}.hero-inner{z-index:1}.moon{width:70px;height:70px;margin:0 auto 35px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff1d8,#d6a1a1 43%,#74344b 75%);box-shadow:0 0 70px #e6b9ad99}.hero h1{font:300 clamp(5rem,17vw,10rem)/.72 'Cormorant Garamond',serif;margin:25px 0 32px}.hero h1 em{color:#edc4b5}.hero p{max-width:390px;margin:0 auto 30px;line-height:2;color:#e0c9ce;font-size:.85rem}.button{display:inline-block;border:1px solid #d9b98e99;border-radius:40px;padding:14px 22px;font-size:.58rem;letter-spacing:.18em;text-transform:uppercase}.meta{margin-top:28px;font-size:.58rem;letter-spacing:.2em;color:#d0aeb8;text-transform:uppercase}section{padding:100px 22px}.intro{text-align:center;background:#f0e4dc;color:#32111f}.intro h2,.heading{font:300 clamp(3rem,9vw,6rem)/.9 'Cormorant Garamond',serif;margin:20px 0}.intro h2 em,.heading em{color:#9d6375}.intro p,.sub{max-width:570px;margin:22px auto 0;line-height:2;color:#795e68;font-size:.84rem}.dark{background:linear-gradient(145deg,#351020,#18070e)}.center{text-align:center}.portals{max-width:950px;margin:40px auto 0;display:grid;grid-template-columns:repeat(3,1fr);gap:13px}.portal{border:1px solid #f4e9df25;padding:25px;min-height:190px;background:linear-gradient(145deg,#67263e77,#1e0913);transition:.3s}.portal:hover{transform:translateY(-4px);border-color:#d9b98e99}.portal small{color:var(--gold);letter-spacing:.18em}.portal h3{font:300 2rem 'Cormorant Garamond',serif;margin:35px 0 5px}.portal p{color:#d0b9c0;font-size:.7rem;line-height:1.7}.gallery{max-width:960px;margin:40px auto;display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.photo{height:300px;border:1px solid #d9b98e44;background:radial-gradient(circle at 50% 35%,#a15f74,#4c1c30 65%,#210b15);display:grid;place-items:center;text-align:center;padding:15px;color:#f2d9d1}.photo span{font:300 2rem 'Cormorant Garamond',serif}.photo small{display:block;font: .55rem 'DM Sans',sans-serif;letter-spacing:.16em;text-transform:uppercase;margin-top:9px;color:#e4c5cc}.chapters{max-width:900px;margin:40px auto;display:grid;grid-template-columns:repeat(5,1fr);gap:9px}.chapter{border:1px solid #f4e9df25;padding:17px;min-height:125px}.chapter b{font:300 2rem 'Cormorant Garamond',serif;color:var(--gold)}.chapter span{display:block;font-size:.56rem;letter-spacing:.14em;text-transform:uppercase;margin-top:8px;color:#d4b8c1}.chapter small{display:block;margin-top:12px;color:#e2d1d5;font-size:.65rem;line-height:1.5}.letter{max-width:680px;margin:35px auto;padding:45px;background:#f8efe9;color:#351522;box-shadow:0 20px 65px #0006}.letter h3{font:300 2.8rem 'Cormorant Garamond',serif}.letter p{font:400 1.25rem/1.65 'Cormorant Garamond',serif}.letter .hint{font: .68rem 'DM Sans',sans-serif;color:#926c7b}.stars{height:310px;max-width:750px;margin:40px auto;position:relative;border:1px solid #d9b98e22;border-radius:50%;background:radial-gradient(ellipse,#d9b98e0c,transparent 70%)}.star{position:absolute;border:0;border-radius:50%;width:10px;height:10px;background:#f5e2c8;box-shadow:0 0 18px 5px #e9c6b766;cursor:pointer}.star:after{content:"";position:absolute;inset:-12px;border:1px solid #d9b98e55;border-radius:50%}.star-label{position:absolute;color:#e9c9ca;font:italic 1rem 'Cormorant Garamond',serif}.note{min-height:45px;color:#d7bdc4;line-height:1.8}.reasons{max-width:950px;margin:35px auto;display:grid;grid-template-columns:repeat(5,1fr);gap:9px}.reason{border:1px solid #f4e9df25;padding:16px;min-height:125px;font-size:.68rem;line-height:1.6}.reason b{display:block;font:300 1.8rem 'Cormorant Garamond',serif;color:var(--gold);margin-bottom:18px}.secret{text-align:center;background:#f0e4dc;color:#32111f}.seal{display:grid;place-items:center;width:90px;height:90px;margin:28px auto;border-radius:50%;background:linear-gradient(145deg,#e8c6b5,#a75d72);color:#4b172d;font:2.5rem 'Cormorant Garamond',serif;box-shadow:0 0 45px #d9a7a755;cursor:pointer;border:0}.hidden{max-height:0;overflow:hidden;opacity:0;transition:all .7s}.hidden.open{max-height:220px;opacity:1}.hidden p{font:1.4rem/1.6 'Cormorant Garamond',serif;color:#694457;max-width:540px;margin:20px auto}.ending{min-height:75svh;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse at 50%,#63223c,#18070e 70%)}.ending h2{font:300 clamp(4rem,14vw,8rem)/.8 'Cormorant Garamond',serif}.ending em{color:#e5b9ab}.ending p{max-width:420px;margin:25px auto;line-height:1.9;color:#d9c0c6}.footer{text-align:center;padding:24px;color:#927580;font-size:.55rem;letter-spacing:.2em;text-transform:uppercase}
+
+/* CINEMATIC EXPERIENCE */
+:root{scroll-padding-top:82px}
+body{overflow-x:hidden;background-image:radial-gradient(ellipse at 12% 18%,#6b29401c,transparent 32%),radial-gradient(ellipse at 88% 72%,#8b43501a,transparent 35%)}
+body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.28;background-image:radial-gradient(1px 1px at 12% 22%,#f4e9df 98%,transparent),radial-gradient(1px 1px at 78% 34%,#f4e9df 98%,transparent),radial-gradient(1px 1px at 44% 78%,#f4e9df 98%,transparent),radial-gradient(1px 1px at 91% 88%,#f4e9df 98%,transparent);background-size:240px 240px,310px 310px,280px 280px,360px 360px}
+.scroll-progress{position:fixed;top:0;left:0;width:100%;height:2px;z-index:30;background:#ffffff12}
+.scroll-progress span{display:block;width:100%;height:100%;transform:scaleX(0);transform-origin:left;background:linear-gradient(90deg,var(--rose),var(--gold));box-shadow:0 0 14px var(--rose)}
+nav{backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:padding .35s,background .35s}
+nav.scrolled{padding-top:12px;padding-bottom:12px;background:#18070ee8;border-bottom:1px solid #d9b98e20}
+.hero{isolation:isolate}
+.hero:before{animation:orbit 34s linear infinite}
+.hero:after{animation:orbit 48s linear infinite reverse}
+.moon{animation:moonPulse 5s ease-in-out infinite;position:relative}
+.moon:after{content:"";position:absolute;inset:-15px;border:1px solid #edc4b555;border-radius:50%;animation:moonRing 4s ease-out infinite}
+.hero-inner{animation:heroArrive 1.2s cubic-bezier(.2,.7,.2,1) both}
+.button{position:relative;overflow:hidden;transition:transform .3s,border-color .3s,background .3s}
+.button:after{content:"";position:absolute;inset:-80% auto -80% -35%;width:22%;transform:rotate(25deg);background:#ffffff35;transition:left .65s}
+.button:hover{transform:translateY(-3px);border-color:var(--gold);background:#d9b98e12}
+.button:hover:after{left:125%}
+section{position:relative;isolation:isolate}
+section:not(.intro):not(.secret):after{content:"";position:absolute;top:0;left:50%;width:min(72%,720px);height:1px;transform:translateX(-50%);background:linear-gradient(90deg,transparent,#d9b98e35,transparent);pointer-events:none}
+.intro,.secret{position:relative;overflow:hidden}
+.intro:before,.secret:before{content:"✦";position:absolute;right:9%;top:14%;font-size:clamp(4rem,10vw,9rem);color:#9d637510;transform:rotate(14deg)}
+.intro:after,.secret:after{content:"";position:absolute;width:260px;height:260px;border:1px solid #9d63751a;border-radius:50%;left:-130px;bottom:-150px;box-shadow:0 0 0 25px #9d637508,0 0 0 55px #9d637506;pointer-events:none}
+.reveal{opacity:0;transform:translateY(34px);transition:opacity .9s ease,transform .9s cubic-bezier(.2,.7,.2,1)}
+.reveal.is-visible{opacity:1;transform:translateY(0)}
+.reveal-child{opacity:0;transform:translateY(22px) scale(.985);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+.reveal-child.is-visible{opacity:1;transform:translateY(0) scale(1)}
+.portal,.photo,.chapter,.reason{position:relative;overflow:hidden}
+.portal:after,.chapter:after,.reason:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 20%,#ffffff0a 48%,transparent 70%);transform:translateX(-120%);transition:transform .9s}
+.portal:hover:after,.chapter:hover:after,.reason:hover:after{transform:translateX(120%)}
+.portal{border-radius:3px;min-height:205px}
+.portal:hover{transform:translateY(-8px) scale(1.015);box-shadow:0 18px 45px #0005}
+.photo{border-radius:2px;cursor:zoom-in;transition:transform .45s,box-shadow .45s}
+.photo:hover{transform:translateY(-6px);box-shadow:0 22px 45px #0007}
+.photo img{transition:transform .8s cubic-bezier(.2,.7,.2,1),filter .5s}
+.photo:hover img{transform:scale(1.055);filter:saturate(1.12)}
+.chapters{position:relative}
+.chapters:before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:linear-gradient(90deg,transparent,#d9b98e55,transparent)}
+.chapter{background:#ffffff06;backdrop-filter:blur(3px);transition:transform .35s,border-color .35s,background .35s}
+.chapter:hover{transform:translateY(-5px);border-color:#d9b98e77;background:#ffffff0c}
+.letter{position:relative;border-radius:2px 2px 5px 5px;background:linear-gradient(135deg,#fff8f1,#f0dfd7);transform:rotate(-.4deg);transition:transform .5s,box-shadow .5s}
+.letter:before{content:"";position:absolute;inset:10px;border:1px solid #9d63752c;pointer-events:none}
+.letter:hover{transform:rotate(0) translateY(-4px);box-shadow:0 28px 75px #0008}
+.stars{overflow:hidden}
+.stars:before,.stars:after{content:"";position:absolute;inset:10%;border:1px solid #d9b98e12;border-radius:50%;pointer-events:none}
+.stars:after{inset:22%;border-style:dashed;animation:orbit 80s linear infinite}
+.star{transition:transform .25s,box-shadow .25s;animation:starTwinkle 3.5s ease-in-out infinite}
+.star:nth-of-type(2n){animation-delay:1.2s}
+.star:hover,.star:focus-visible{transform:scale(1.65);box-shadow:0 0 24px 9px #e9c6b799;outline:1px solid var(--gold);outline-offset:5px}
+.star-label{pointer-events:none;text-shadow:0 2px 12px #18070e}
+.note{transition:opacity .3s}
+.reason{background:#ffffff05;transition:transform .35s,border-color .35s}
+.reason:hover{transform:translateY(-5px);border-color:#d9b98e66}
+.seal{transition:transform .45s,box-shadow .45s}
+.seal:hover{transform:scale(1.08) rotate(-8deg);box-shadow:0 0 65px #d9a7a799}
+.seal.opening{animation:sealOpen .65s ease}
+.ending{overflow:hidden}
+.ending:before,.ending:after{content:"";position:absolute;width:min(90vw,720px);aspect-ratio:1;border:1px solid #d9b98e22;border-radius:50%;pointer-events:none}
+.ending:after{width:min(68vw,520px);border-style:dashed;animation:orbit 55s linear infinite}
+.ending>div{position:relative;z-index:1}
+.ending h2{animation:endingGlow 5s ease-in-out infinite alternate}
+.ambient-heart{position:fixed;bottom:-35px;left:var(--x);z-index:1;pointer-events:none;color:#e7bdc2;opacity:0;font-size:var(--size);animation:floatHeart var(--duration) linear var(--delay) infinite}
+.back-top{position:fixed;right:20px;bottom:20px;z-index:8;width:42px;height:42px;border:1px solid #d9b98e55;border-radius:50%;background:#18070edb;color:var(--cream);font-size:17px;opacity:0;pointer-events:none;transform:translateY(10px);transition:opacity .3s,transform .3s;backdrop-filter:blur(10px)}
+.back-top.visible{opacity:1;pointer-events:auto;transform:translateY(0)}
+.lightbox{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:24px;background:#080308ed;opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s}
+.lightbox.open{opacity:1;visibility:visible}
+.lightbox img{max-width:min(92vw,1100px);max-height:82svh;object-fit:contain;box-shadow:0 25px 90px #0009}
+.lightbox p{margin:14px 0 0;text-align:center;color:#e9c9ca;font:italic 1.2rem 'Cormorant Garamond',serif}
+.lightbox-close{position:absolute;top:20px;right:22px;width:42px;height:42px;border:1px solid #ffffff55;border-radius:50%;background:#ffffff10;color:white;font-size:24px}
+@keyframes orbit{to{transform:translateX(-50%) rotate(360deg)}}
+@keyframes moonPulse{50%{box-shadow:0 0 95px #e6b9adbb,0 0 150px #d7a8b333}}
+@keyframes moonRing{0%{transform:scale(.85);opacity:.8}100%{transform:scale(1.55);opacity:0}}
+@keyframes heroArrive{from{opacity:0;transform:translateY(22px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes starTwinkle{0%,100%{filter:brightness(.8)}50%{filter:brightness(1.5)}}
+@keyframes endingGlow{from{text-shadow:0 0 0 #edc4b500}to{text-shadow:0 0 35px #edc4b544}}
+@keyframes sealOpen{50%{transform:scale(1.18) rotate(10deg)}}
+@keyframes floatHeart{0%{opacity:0;transform:translate3d(0,0,0) rotate(-15deg)}12%{opacity:.35}85%{opacity:.18}100%{opacity:0;transform:translate3d(30px,-110vh,0) rotate(35deg)}}
+@media(max-width:700px){section{padding:78px 18px}.chapters:before{display:none}.portal{min-height:175px}.portal h3{margin-top:24px}.ambient-heart{font-size:12px}.back-top{right:13px;bottom:13px}}
+
+.open-when-grid{max-width:900px;margin:36px auto;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.open-when-card{border:1px solid #d9b98e35;background:linear-gradient(145deg,#67263e44,#1e0913);padding:22px;text-align:left;color:var(--cream);cursor:pointer;min-height:170px;transition:transform .3s,border-color .3s}
+.open-when-card:hover,.open-when-card[aria-expanded="true"]{transform:translateY(-4px);border-color:#d9b98e99}
+.open-when-card b{display:block;font:300 1.65rem/1.1 "Cormorant Garamond",serif;color:var(--gold);margin-bottom:12px}
+.open-when-card span{display:block;font-size:.68rem;line-height:1.7;color:#d0b9c0}
+.open-when-card .open-when-message{display:none;margin-top:14px;padding-top:13px;border-top:1px solid #d9b98e33;color:#f4e9df;font:1.05rem/1.6 "Cormorant Garamond",serif}
+.open-when-card[aria-expanded="true"] .open-when-message{display:block}
+.scratch-card{max-width:650px;margin:30px auto;padding:35px 25px;border:1px solid #d9b98e55;background:radial-gradient(ellipse,#7a354c55,#1e0913);text-align:center}
+.scratch-card button,.surprise-button{border:1px solid #d9b98e88;border-radius:40px;padding:13px 22px;background:#d9b98e12;color:var(--cream);font-size:.62rem;letter-spacing:.16em;text-transform:uppercase;cursor:pointer}
+.scratch-reveal{max-height:0;overflow:hidden;opacity:0;transition:max-height .7s,opacity .5s;margin:0 auto;max-width:500px;font:1.5rem/1.5 "Cormorant Garamond",serif;color:#f2d4d4}
+.scratch-reveal.open{max-height:260px;opacity:1;margin:22px auto}
+.surprise-output{min-height:60px;max-width:550px;margin:20px auto;font:1.5rem/1.5 "Cormorant Garamond",serif;color:#edc4b5}
+.countdown{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:24px auto}
+.countdown span{min-width:72px;padding:12px 10px;border:1px solid #d9b98e33;background:#ffffff08}
+.countdown b{display:block;font:300 2rem "Cormorant Garamond",serif;color:var(--gold)}
+.countdown small{font-size:.52rem;letter-spacing:.14em;text-transform:uppercase;color:#d0b9c0}
+@media(max-width:700px){.open-when-grid{grid-template-columns:1fr}.open-when-card{min-height:130px}.scratch-card{padding:26px 18px}}
+\n@media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.reveal,.reveal-child{opacity:1;transform:none}}
+
 @media(max-width:700px){.portals{grid-template-columns:repeat(2,1fr)}.gallery{grid-template-columns:repeat(2,1fr)}.photo{height:230px}.chapters{grid-template-columns:repeat(2,1fr)}.chapter:last-child{grid-column:span 2}.reasons{grid-template-columns:repeat(2,1fr)}.letter{padding:28px}.stars{height:260px}}@media(max-width:390px){.portal{padding:16px}.portal h3{font-size:1.7rem}}
 </style></head><body>
+<div class="scroll-progress" aria-hidden="true"><span id="scrollProgress"></span></div>
 <div id="introGate" style="position:fixed;inset:0;z-index:10;display:grid;place-items:center;text-align:center;padding:25px;background:radial-gradient(ellipse at 50% 40%,#63243c,#18070e 75%);transition:opacity .9s,visibility .9s"><div><div class="eyebrow">A private little universe</div><div style="font:300 clamp(4rem,16vw,6rem)/1 'Cormorant Garamond',serif;margin:20px 0">For baby.</div><p style="max-width:300px;line-height:1.9;color:#ddc4cb">Before you explore this little world, there's just one thing I want you to know…</p><button class="button" id="enter">Open your universe</button><div class="eyebrow" style="margin-top:30px">ZENITH · CHAPTER X</div></div></div>
 <nav><span>ZENITH</span><span>Ten months of us</span></nav><header class="hero"><div class="hero-inner"><div class="moon"></div><div class="eyebrow">A universe, made for one</div><h1>For<br><em>baby.</em></h1><p>Somewhere in this enormous universe, two lives found a way to become a story. This little world is a celebration of ours.</p><a class="button" href="#world">Step inside our universe</a><div class="meta">Ten months of us · Chapter X</div></div></header>
 <section class="intro"><div class="eyebrow">A note before you wander</div><h2>Of all the places<br>in this universe,<br><em>I'd still find you.</em></h2><p>Happy 10th monthsary, baby. I made this little universe for you — a place for the memories we keep, the words I want you to remember, and all the beautiful things still waiting for us.</p></section>
@@ -14,11 +114,94 @@
 <section class="dark" id="chapters"><div class="center"><div class="eyebrow">03 — The timeline</div><h2 class="heading">Ten months.<br><em>Ten chapters.</em></h2><p class="sub" style="color:#c9afb5">No need to know every date. Add a memory to each chapter whenever you want.</p></div><div class="chapters"><div class="chapter"><b>01</b><span>Chapter 1</span><small>A little piece of our story, waiting for your memory.</small></div><div class="chapter"><b>02</b><span>Chapter 2</span><small>A little piece of our story, waiting for your memory.</small></div><div class="chapter"><b>03</b><span>Chapter 3</span><small>A little piece of our story, waiting for your memory.</small></div><div class="chapter"><b>04</b><span>Chapter 4</span><small>A little piece of our story, waiting for your memory.</small></div><div class="chapter"><b>05</b><span>Chapter 5</span><small>A little piece of our story, waiting for your memory.</small></div><div class="chapter"><b>06</b><span>Chapter 6</span><small>A little piece of our story, waiting for your memory.</small></div><div class="chapter"><b>07</b><span>Chapter 7</span><small>A little piece of our story, waiting for your memory.</small></div><div class="chapter"><b>08</b><span>Chapter 8</span><small>A little piece of our story, waiting for your memory.</small></div><div class="chapter"><b>09</b><span>Chapter 9</span><small>A little piece of our story, waiting for your memory.</small></div><div class="chapter"><b>10</b><span>Chapter 10</span><small>Here we are, baby. Happy us.</small></div></div></section>
 <section class="dark" id="letter"><div class="center"><div class="eyebrow">04 — A letter from me to you</div><h2 class="heading">Words I'll leave<br><em>for you.</em></h2></div><article class="letter"><div class="eyebrow">To my baby · Our tenth month</div><h3>My dearest baby,</h3><p>This is your space. When you're ready, write the words you want baby to keep — the memories, the promises, and all the things only you can say.</p><p class="hint">Your personal letter can be added here later. Nothing has been invented on your behalf.</p><div style="font:italic 1.6rem 'Cormorant Garamond',serif;color:#8d4e63">Yours, with love ♡</div></article></section>
 <section class="dark center" id="stars"><div class="eyebrow">05 — Our constellation</div><h2 class="heading">Every star<br><em>has a little meaning.</em></h2><p class="sub" style="color:#c9afb5">Tap a star to reveal its note.</p><div class="stars"><button class="star" style="left:18%;top:35%" data-t="The beginning" data-n="The first page of a story I am so glad we're writing."></button><span class="star-label" style="left:7%;top:23%">Our beginning</span><button class="star" style="left:44%;top:18%" data-t="Your smile" data-n="A little reminder that your happiness matters to me."></button><span class="star-label" style="left:38%;top:7%">Your smile</span><button class="star" style="left:72%;top:39%" data-t="Little things" data-n="The ordinary moments become special when they're shared with you."></button><span class="star-label" style="left:69%;top:26%">Little things</span><button class="star" style="left:34%;top:70%" data-t="Ten months" data-n="Ten months of us. A milestone worth holding close."></button><span class="star-label" style="left:22%;top:79%">Ten months</span><button class="star" style="left:80%;top:76%" data-t="What's ahead" data-n="So many memories and dreams still waiting for us."></button><span class="star-label" style="left:73%;top:86%">Our future</span></div><p class="note" id="starNote" aria-live="polite">Choose a star to reveal its message.</p></section>
+
+<section class="dark center" id="openWhen"><div class="eyebrow">A little care, saved for later</div><h2 class="heading" id="openWhenHeading">Open when you need a little love.</h2><p class="sub" id="openWhenSubtitle" style="color:#c9afb5">Choose the letter that feels right for today.</p><div class="open-when-grid" id="openWhenGrid"><button class="open-when-card" type="button"><b>Open when you miss me</b><span>For the days the distance feels a little bigger.</span></button></div><div class="scratch-card"><div class="eyebrow">A hidden note</div><h3 class="heading" id="scratchHeading" style="font-size:clamp(2rem,6vw,3.5rem)">A little something hidden for you</h3><p id="scratchSubtitle" class="sub" style="color:#c9afb5">Tap to uncover the message underneath.</p><button id="scratchRevealButton" type="button">Reveal your note</button><p id="scratchReveal" class="scratch-reveal" aria-live="polite">Surprise, baby. You are one of my favorite things in this whole universe. ♡</p></div></section>
+<section class="dark center" id="surprise"><div class="eyebrow">A little magic, on demand</div><h2 class="heading" id="surpriseHeading">Let the universe pick a surprise</h2><p class="surprise-output" id="surpriseOutput" aria-live="polite">Whenever you need a little reminder, let the universe choose one.</p><button class="surprise-button" id="surpriseButton" type="button">Surprise me</button><div style="margin-top:48px"><div class="eyebrow" id="countdownHeading">Counting down to our next chapter</div><div class="countdown" id="storyCountdown" aria-live="off"></div></div></section>
 <section class="dark" id="reasons"><div class="center"><div class="eyebrow">06 — Ten little reasons</div><h2 class="heading">Why it's <em>you.</em></h2></div><div class="reasons"><div class="reason"><b>01</b>Your smile can soften even the longest day.</div><div class="reason"><b>02</b>Your voice feels familiar in the best way.</div><div class="reason"><b>03</b>You make ordinary moments mean more.</div><div class="reason"><b>04</b>Your little habits — all the things that make you you.</div><div class="reason"><b>05</b>You inspire me to keep growing.</div><div class="reason"><b>06</b>I can miss you even moments after goodbye.</div><div class="reason"><b>07</b>Your laugh is a sound I want more of.</div><div class="reason"><b>08</b>We get to make a world that is ours.</div><div class="reason"><b>09</b>I want to understand every version of you.</div><div class="reason"><b>10</b>Because you are you. And I adore that.</div></div></section>
 <section class="secret" id="secret"><div class="eyebrow">07 — A little secret</div><h2 class="heading">Something I saved<br><em>just for you.</em></h2><p class="sub">Tap the seal to open your surprise.</p><button class="seal" id="seal" aria-label="Open secret">♡</button><div class="hidden" id="secretNote"><p>Baby, if you ever forget how special you are to me, come back to this little universe. Out of all the stars, you're the one I keep looking for. Happy 10th monthsary. ♡</p></div></section>
 <section class="ending"><div><div class="eyebrow">The next chapter is unwritten</div><h2>Still you.<br><em>Always you.</em></h2><p>Ten months down, and so much life left to discover. Thank you for being my favorite part of this story, baby.</p><div class="eyebrow">Made with all my love · For baby</div></div></section><footer class="footer">ZENITH · A universe made for baby · 10 months of us</footer>
+<button class="back-top" id="backTop" type="button" aria-label="Back to top">↑</button>
+<div class="lightbox" id="memoryLightbox" role="dialog" aria-modal="true" aria-label="Memory photo"><button class="lightbox-close" id="lightboxClose" type="button" aria-label="Close photo">×</button><div><img id="lightboxImage" alt=""><p id="lightboxCaption"></p></div></div>
 <script>
 document.getElementById('enter').addEventListener('click',()=>{const g=document.getElementById('introGate');g.style.opacity='0';g.style.visibility='hidden';setTimeout(()=>g.remove(),950)});
 document.querySelectorAll('.star').forEach(s=>s.addEventListener('click',()=>{document.getElementById('starNote').textContent=s.dataset.t+' — '+s.dataset.n}));
-document.getElementById('seal').addEventListener('click',()=>{document.getElementById('secretNote').classList.toggle('open');document.getElementById('seal').textContent=document.getElementById('secretNote').classList.contains('open')?'♥':'♡'});
+document.getElementById('seal').addEventListener('click',()=>{document.getElementById('secretNote').classList.toggle('open');document.getElementById('seal').textContent=document.getElementById('secretNote').classList.contains('open')?'♥':'♡'});\n
+document.getElementById('scratchRevealButton')?.addEventListener('click',()=>{const note=document.getElementById('scratchReveal');note?.classList.toggle('open');const button=document.getElementById('scratchRevealButton');if(button)button.textContent=note?.classList.contains('open')?'Hide the note':'Reveal your note'});
+document.getElementById('surpriseButton')?.addEventListener('click',()=>{const choices=window.zenithSurprises||[];const output=document.getElementById('surpriseOutput');if(output&&choices.length){const next=choices[Math.floor(Math.random()*choices.length)];output.textContent=next;output.animate?.([{opacity:.2,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:450});}});
+const countdown=document.getElementById('storyCountdown');const renderCountdown=()=>{const target=Date.parse(window.zenithCountdownDate||'');if(!countdown||!Number.isFinite(target)||target<=Date.now()){if(countdown)countdown.replaceChildren();return;}const distance=target-Date.now();const days=Math.floor(distance/86400000),hours=Math.floor(distance%86400000/3600000),minutes=Math.floor(distance%3600000/60000),seconds=Math.floor(distance%60000/1000);countdown.innerHTML=[[days,'days'],[hours,'hours'],[minutes,'minutes'],[seconds,'seconds']].map(([value,label])=>'<span><b>'+String(value).padStart(2,'0')+'</b><small>'+label+'</small></span>').join('');};renderCountdown();setInterval(renderCountdown,1000);
+
+
+/* Cinematic interactions: progressive reveal, reading progress, ambient details and memory lightbox. */
+(() => {
+ const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const progress=document.getElementById('scrollProgress');
+ const topButton=document.getElementById('backTop');
+ const nav=document.querySelector('nav');
+ let ticking=false;
+ const updateScroll=()=>{
+  const max=document.documentElement.scrollHeight-window.innerHeight;
+  if(progress)progress.style.transform='scaleX('+(max>0?Math.min(1,window.scrollY/max):0)+')';
+  if(topButton)topButton.classList.toggle('visible',window.scrollY>650);
+  if(nav)nav.classList.toggle('scrolled',window.scrollY>30);
+  ticking=false;
+ };
+ window.addEventListener('scroll',()=>{if(!ticking){requestAnimationFrame(updateScroll);ticking=true;}},{passive:true});
+ updateScroll();
+ topButton?.addEventListener('click',()=>window.scrollTo({top:0,behavior:reduced?'auto':'smooth'}));
+ const revealSelector='section,.hero-inner,.footer';
+ const childSelector='.portal,.photo,.chapter,.reason,.letter,.seal';
+ let observer;
+ const observeNode=el=>{
+  if(!el||el.dataset.revealBound)return;
+  el.dataset.revealBound='1';
+  if(observer)observer.observe(el);else el.classList.add('is-visible');
+ };
+ if(!reduced&&'IntersectionObserver'in window){
+  observer=new IntersectionObserver(entries=>entries.forEach(entry=>{
+   if(entry.isIntersecting){entry.target.classList.add('is-visible');observer.unobserve(entry.target);}
+  }),{threshold:.12,rootMargin:'0px 0px -45px 0px'});
+  document.querySelectorAll(revealSelector).forEach(el=>{el.classList.add('reveal');observeNode(el);});
+  document.querySelectorAll(childSelector).forEach((el,i)=>{el.classList.add('reveal-child');el.style.transitionDelay=(i%6)*65+'ms';observeNode(el);});
+  const mutations=new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(node=>{
+   if(node.nodeType!==1)return;
+   const el=node;
+   if(el.matches?.(childSelector)){el.classList.add('reveal-child');observeNode(el);}
+   el.querySelectorAll?.(childSelector).forEach((child,i)=>{child.classList.add('reveal-child');child.style.transitionDelay=(i%6)*65+'ms';observeNode(child);});
+  })));
+  document.querySelectorAll('.gallery,.portals,.chapters,.reasons').forEach(el=>mutations.observe(el,{childList:true}));
+ }else{
+  document.querySelectorAll(revealSelector+','+childSelector).forEach(el=>el.classList.add('is-visible'));
+ }
+ if(!reduced){
+  for(let i=0;i<11;i++){
+   const heart=document.createElement('span');heart.className='ambient-heart';heart.textContent=i%3===0?'✦':'♡';
+   heart.style.setProperty('--x',(4+Math.random()*92)+'vw');
+   heart.style.setProperty('--size',(10+Math.random()*13)+'px');
+   heart.style.setProperty('--duration',(17+Math.random()*15)+'s');
+   heart.style.setProperty('--delay',(-Math.random()*28)+'s');
+   document.body.append(heart);
+  }
+ }
+ const lightbox=document.getElementById('memoryLightbox');
+ const image=document.getElementById('lightboxImage');
+ const caption=document.getElementById('lightboxCaption');
+ const close=()=>{lightbox?.classList.remove('open');document.body.style.overflow='';};
+ document.querySelector('.gallery')?.addEventListener('click',event=>{
+  const target=event.target.closest('.photo');
+  const source=target?.querySelector('img');
+  if(!source||!lightbox||!image)return;
+  image.src=source.currentSrc||source.src;image.alt=source.alt||'A memory';
+  caption.textContent=target.querySelector('span')?.textContent||source.alt||'A memory';
+  lightbox.classList.add('open');document.body.style.overflow='hidden';
+  document.getElementById('lightboxClose')?.focus();
+ });
+ document.getElementById('lightboxClose')?.addEventListener('click',close);
+ lightbox?.addEventListener('click',event=>{if(event.target===lightbox)close();});
+ document.addEventListener('keydown',event=>{if(event.key==='Escape')close();});
+ document.getElementById('seal')?.addEventListener('click',event=>{
+  const button=event.currentTarget;
+  button.classList.remove('opening');void button.offsetWidth;button.classList.add('opening');
+ });
+})();
+
 </script><script src="/zenith/story.js" defer></script></body></html>

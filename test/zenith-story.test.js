@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test");const assert=require("node:assert/strict");
 const {DEFAULT_STORY,normalizeStory,registerZenithStoryRoutes}=require("../zenithStory");
-test("default ZENITH story retains its six portals and ten chapters",()=>{assert.equal(DEFAULT_STORY.portals.length,6);assert.equal(DEFAULT_STORY.chapters.length,10);assert.equal(DEFAULT_STORY.reasons.length,10);});
+test("default ZENITH story retains its seven portals and ten chapters",()=>{assert.equal(DEFAULT_STORY.portals.length,7);assert.equal(DEFAULT_STORY.chapters.length,10);assert.equal(DEFAULT_STORY.reasons.length,10);});
 test("story normalization limits text, rejects unsafe URLs and clamps stars",()=>{const s=normalizeStory({...DEFAULT_STORY,heroCopy:"x".repeat(5000),backgroundMusicUrl:"javascript:alert(1)",memories:[{title:"One",caption:"Two",imageUrl:"http://bad.test/a"}],stars:[{x:500,y:-4,label:"Star",title:"Title",message:"Note"}],theme:{bg:"red",wine:"#123456"}});assert.equal(s.heroCopy.length,1200);assert.equal(s.backgroundMusicUrl,"");assert.equal(s.memories[0].imageUrl,"");assert.equal(s.stars[0].x,97);assert.equal(s.stars[0].y,3);assert.equal(s.theme.bg,DEFAULT_STORY.theme.bg);assert.equal(s.theme.wine,"#123456");assert.equal(normalizeStory({...DEFAULT_STORY,letterClosing:""}).letterClosing,"");});
 test("normalization rejects oversized collections and invalid entries",()=>{assert.throws(()=>normalizeStory({...DEFAULT_STORY,portals:Array(13).fill({title:"x"})}),/at most 12/);assert.throws(()=>normalizeStory({...DEFAULT_STORY,chapters:["bad"]}),/must be an object/);});
 function fakeApp(){const routes=new Map();return{routes,get(p,...h){routes.set("GET "+p,h);},put(p,...h){routes.set("PUT "+p,h);},post(p,...h){routes.set("POST "+p,h);}};}
@@ -15,4 +15,11 @@ test("story normalization accepts only canonical same-origin Neon media paths",(
  assert.equal(story.backgroundMusicUrl,media);assert.equal(story.memories[0].imageUrl,media);assert.equal(story.chapters[0].audioUrl,media);
  const rejected=normalizeStory({...DEFAULT_STORY,backgroundMusicUrl:"/private/file",memories:[{title:"Memory",caption:"Caption",imageUrl:"//evil.example/image"}]});
  assert.equal(rejected.backgroundMusicUrl,"");assert.equal(rejected.memories[0].imageUrl,"");
+});
+
+test("interactive Love Story content is normalized and safely bounded",()=>{
+ const s=normalizeStory({...DEFAULT_STORY,openWhenLetters:[{title:"Miss me",prompt:"A note",message:"Hello"}],surprises:["A surprise"],countdownDate:"2027-01-01"});
+ assert.equal(s.openWhenLetters[0].title,"Miss me");assert.equal(s.openWhenLetters[0].message,"Hello");assert.deepEqual(s.surprises,["A surprise"]);assert.equal(s.countdownDate,"2027-01-01");
+ assert.throws(()=>normalizeStory({...DEFAULT_STORY,openWhenLetters:Array(13).fill({title:"x",prompt:"y",message:"z"})}),/at most 12/);
+ assert.throws(()=>normalizeStory({...DEFAULT_STORY,surprises:Array(21).fill("x")}),/at most 20/);
 });
