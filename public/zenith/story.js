@@ -5,6 +5,83 @@
  const text=(n,v)=>{if(n&&typeof v==="string")n.textContent=personal(v);};
  const node=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(typeof value==="string")n.textContent=personal(value);return n;};
  const heading=(n,v)=>{if(!n||typeof v!=="string")return;n.replaceChildren();v.split("\n").forEach((p,i)=>{if(i)n.append(document.createElement("br"));n.append(document.createTextNode(p));});};
+
+ const SCENE_NODES={hero:"header.hero",intro:"#intro",world:"#world",gallery:"#gallery",chapters:"#chapters",letter:"#letter",stars:"#stars",openWhen:"#openWhen",surprise:"#surprise",reasons:"#reasons",secret:"#secret",ending:".ending",footer:".footer"};
+ function setupGuidedReveal(config={}){
+  const body=document.body;if(!body||body.dataset.zenithRevealReady==="1")return;
+  body.dataset.zenithRevealReady="1";
+  const order=Array.isArray(config.sceneOrder)?config.sceneOrder:[];
+  const keys=[...new Set([...order,...Object.keys(SCENE_NODES)])].filter(key=>SCENE_NODES[key]);
+  const hidden=new Set(Array.isArray(config.hiddenScenes)?config.hiddenScenes:[]);
+  const scenes=keys.map(key=>({key,node:document.querySelector(SCENE_NODES[key])})).filter(x=>x.node&&!hidden.has(x.key));
+  hidden.forEach(key=>{const node=document.querySelector(SCENE_NODES[key]);if(node){node.hidden=true;node.setAttribute("aria-hidden","true");}});
+  const backTop=document.getElementById("backTop");
+  if(backTop&&scenes.length){const fragment=document.createDocumentFragment();scenes.forEach(x=>fragment.append(x.node));body.insertBefore(fragment,backTop);}
+  if(!scenes.length)return;
+  body.classList.add("story-sequenced");
+  const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const mode=["guided","tap","hold","choice"].includes(config.mode)?config.mode:"guided";
+  const effect=["fade","rise","zoom","blur"].includes(config.effect)?config.effect:"fade";
+  const itemSelector=".portal,.photo,.chapter,.letter,.star,.star-label,.reason,.open-when-card,.seal";
+  const lockItems=scene=>{
+   if(config.revealItems===false)return;
+   scene.querySelectorAll(itemSelector).forEach(item=>{if(!item.classList.contains("story-item-revealed"))item.classList.add("story-item-locked");});
+  };
+  scenes.forEach(({node},index)=>{
+   node.dataset.storyEffect=effect;
+   if(index>0){node.classList.add("story-scene-locked");node.setAttribute("aria-hidden","true");node.inert=true;}
+   lockItems(node);
+  });
+  const revealScene=(index,shouldScroll=true)=>{
+   const entry=scenes[index];if(!entry)return;
+   entry.node.classList.remove("story-scene-locked");entry.node.classList.add("story-scene-visible");
+   entry.node.removeAttribute("aria-hidden");entry.node.inert=false;
+   if(shouldScroll)entry.node.scrollIntoView({behavior:reduced?"auto":"smooth",block:"start"});
+  };
+  const controls=[];
+  const advance=(index)=>{
+   const scene=scenes[index]?.node;if(!scene)return;
+   const nextItem=config.revealItems===false?null:scene.querySelector(itemSelector+".story-item-locked");
+   if(nextItem){
+    nextItem.classList.remove("story-item-locked");nextItem.classList.add("story-item-revealed");
+    nextItem.setAttribute("aria-label",nextItem.getAttribute("aria-label")||"Revealed story moment");
+    nextItem.scrollIntoView({behavior:reduced?"auto":"smooth",block:"nearest"});
+    const remaining=scene.querySelectorAll(itemSelector+".story-item-locked").length;
+    const button=controls[index];if(button)button.textContent=remaining?"Reveal the next moment":"Continue the story";
+    return;
+   }
+   if(index<scenes.length-1)revealScene(index+1,true);
+   else{
+    const button=controls[index];if(button){button.textContent="You've reached the end";button.disabled=true;}
+   }
+  };
+  scenes.forEach(({node},index)=>{
+   const wrap=document.createElement("div");wrap.className="story-next-wrap";
+   const button=document.createElement("button");button.type="button";button.className="story-next";
+   button.textContent=config.revealItems===false||!node.querySelector(itemSelector)?"Continue the story":"Reveal the first moment";
+   button.setAttribute("aria-label","Continue the ZENITH story");
+   button.addEventListener("click",()=>{if(mode==="hold"&&button.dataset.holdReady!=="1"){button.textContent="Hold to reveal";return;}button.dataset.holdReady="0";advance(index);});
+   if(mode==="hold"){
+    let timer=null;
+    const start=()=>{button.dataset.holdReady="0";timer=window.setTimeout(()=>{button.dataset.holdReady="1";advance(index);button.dataset.holdReady="0";},850);};
+    const stop=()=>{if(timer!==null){clearTimeout(timer);timer=null;}};
+    button.addEventListener("pointerdown",start);button.addEventListener("pointerup",stop);button.addEventListener("pointerleave",stop);button.addEventListener("pointercancel",stop);
+    button.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();advance(index);}});
+    button.addEventListener("click",event=>event.preventDefault());
+   }
+   wrap.append(button);node.append(wrap);controls[index]=button;
+  });
+  revealScene(0,false);
+  document.addEventListener("click",event=>{
+   const link=event.target.closest?.('a[href^="#"]');if(!link)return;
+   const id=link.getAttribute("href").slice(1);if(!id)return;
+   const destination=document.getElementById(id);if(!destination)return;
+   const index=scenes.findIndex(x=>x.node===destination||x.node.contains(destination));if(index<0)return;
+   if(scenes[index].node.classList.contains("story-scene-locked")){
+    event.preventDefault();revealScene(index,true);history.replaceState(null,"","#"+id);
+   }
+  });
+ }
  function apply(s){
   if(!s||typeof s!=="object")return;recipientName=String(s.recipient||"baby").trim()||"baby";document.title=personal(s.siteTitle||document.title);
   const vars={bg:"--bg",wine:"--wine",gold:"--gold",cream:"--cream",rose:"--rose"};for(const [k,v]of Object.entries(vars))if(/^#[0-9a-f]{6}$/i.test(s.theme?.[k]||""))document.documentElement.style.setProperty(v,s.theme[k]);
@@ -22,6 +99,21 @@
   const reasons=document.querySelector("#reasons");heading(reasons?.querySelector(".heading"),s.reasonsHeading);const rg=reasons?.querySelector(".reasons");if(rg&&Array.isArray(s.reasons)){rg.replaceChildren();s.reasons.forEach((r,i)=>{const card=node("div","reason");card.append(node("b","",String(i+1).padStart(2,"0")),document.createTextNode(r));rg.append(card);});}
   const secret=document.querySelector("#secret");text(secret?.querySelector(".eyebrow"),s.secretEyebrow);heading(secret?.querySelector(".heading"),s.secretHeading);text(secret?.querySelector(".sub"),s.secretSubtitle);text(secret?.querySelector("#secretNote p"),s.secretMessage);
   const ending=document.querySelector(".ending");text(ending?.querySelector(".eyebrow"),s.endingEyebrow);const eh=ending?.querySelector("h2");if(eh)eh.replaceChildren(document.createTextNode(personal(s.endingTitle||"")),document.createElement("br"),node("em","",s.endingAccent||""));text(ending?.querySelector("p"),s.endingCopy);text(document.querySelector(".footer"),s.footer);
+  if(ending){
+   let interactive=ending.querySelector(".ending-interactive");
+   if(!interactive){interactive=node("div","ending-interactive");ending.querySelector("div")?.append(interactive);}
+   interactive.replaceChildren();
+   if(s.endingQuestion)interactive.append(node("p","ending-question",s.endingQuestion));
+   if(Array.isArray(s.endingChoices))s.endingChoices.forEach(choice=>{
+    const button=node("button","ending-choice",choice.label||"Choose this");button.type="button";button.setAttribute("aria-expanded","false");
+    const answer=node("span","ending-choice-message",choice.message||"");
+    button.addEventListener("click",()=>{const open=button.getAttribute("aria-expanded")!=="true";button.setAttribute("aria-expanded",String(open));answer.classList.toggle("open",open);});
+    interactive.append(button,answer);
+   });
+   if(safeMediaUrl(s.endingVoiceUrl)){const audio=node("audio");audio.controls=true;audio.preload="none";audio.src=s.endingVoiceUrl;audio.setAttribute("aria-label","A personal voice message");interactive.append(audio);}
+  }
+  window.zenithRevealConfig={mode:s.revealMode||"guided",effect:s.revealEffect||"fade",revealItems:s.revealItems!==false,sceneOrder:Array.isArray(s.sceneOrder)?s.sceneOrder:[],hiddenScenes:Array.isArray(s.hiddenScenes)?s.hiddenScenes:[]};
+  setupGuidedReveal(window.zenithRevealConfig);
   const audio=document.querySelector("#zenithMusic");if(safeMediaUrl(s.backgroundMusicUrl)){const a=audio||node("audio");a.id="zenithMusic";a.controls=true;a.preload="none";a.src=s.backgroundMusicUrl;a.setAttribute("aria-label","Love Story background music");a.style.cssText="position:fixed;bottom:14px;right:14px;z-index:8;width:min(280px,calc(100vw - 28px));opacity:.88";if(!audio)document.body.append(a);}else audio?.remove();
  }
  const pathParts=location.pathname.split("/").filter(Boolean);const profileSlug=pathParts.length===2&&pathParts[0].toLowerCase()==="zenith"?pathParts[1]:"";const previewToken=new URLSearchParams(location.search).get("preview");const storyEndpoint=profileSlug?"/api/zenith/story/"+encodeURIComponent(profileSlug):"/api/zenith/story";const query=previewToken?"?preview="+encodeURIComponent(previewToken):"";
