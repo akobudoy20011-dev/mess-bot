@@ -88,7 +88,7 @@ function registerZenithStoryAdvancedRoutes({ app, db, auth } = {}) {
       const digest=crypto.createHash("sha256").update(req.body).digest("hex");
       await ensureSchema();
       await db.query("INSERT INTO eclipse_zenith_story_media (id,mime_type,file_name,byte_size,sha256,data) VALUES ($1,$2,$3,$4,$5,$6)",[id,mime,rawName,req.body.length,digest,req.body]);
-      return res.status(201).json({ok:true,url:"/api/zenith/media/"+id,resourceType:mime.startsWith("image/")?"image":"video",format:mime.split("/")[1],bytes:req.body.length});
+      return res.status(201).json({ok:true,url:"/api/zenith/media/"+id,resourceType:mime.startsWith("image/")?"image":"audio",format:mime.split("/")[1],bytes:req.body.length});
     } catch(e){return fail(res,e,"Could not upload story media.");}
   });
   app.get("/api/zenith/media/:id", async (req,res) => {
