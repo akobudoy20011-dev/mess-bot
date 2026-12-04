@@ -505,6 +505,35 @@ class DiscordGameStore:
                 )
         return total
 
+
+    async def forfeit_reserved_wager(self, wager_id: str) -> dict:
+        """Close a won game's pending ladder without recording a second gambling loss."""
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                wager = await conn.fetchrow(
+                    "SELECT * FROM eclipse_discord_game_wagers WHERE wager_id = $1 FOR UPDATE",
+                    str(wager_id),
+                )
+                if not wager or wager["state"] != "pending":
+                    raise ValueError("wager is not pending or was already settled")
+                profile = await conn.fetchrow(
+                    "SELECT balance, xp FROM eclipse_discord_game_profiles WHERE guild_or_scope_id = $1 AND discord_user_id = $2 FOR UPDATE",
+                    wager["guild_or_scope_id"], wager["discord_user_id"],
+                )
+                await conn.execute(
+                    """
+                    UPDATE eclipse_discord_game_profiles
+                    SET games_played = games_played + 1, wins = wins + 1, updated_at = NOW()
+                    WHERE guild_or_scope_id = $1 AND discord_user_id = $2
+                    """, wager["guild_or_scope_id"], wager["discord_user_id"],
+                )
+                await conn.execute(
+                    "UPDATE eclipse_discord_game_wagers SET state = 'settled', settled_at = NOW() WHERE wager_id = $1",
+                    str(wager_id),
+                )
+        return {"balance": int(profile["balance"]), "xp": int(profile["xp"]),
+                "wager": int(wager["amount"]), "won": True}
+
     async def refund_reserved_wager(self, wager_id: str, reason: str = "cancelled") -> bool:
         async with self.pool.acquire() as conn:
             async with conn.transaction():
