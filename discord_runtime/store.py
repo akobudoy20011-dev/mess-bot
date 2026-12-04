@@ -261,6 +261,7 @@ class DiscordGameStore:
 
     async def settle_reserved_wager(
         self, wager_id: str, *, gross_payout: int = 0, xp_delta: int = 0, won: bool = False,
+        refund: bool = False,
     ) -> dict:
         if any(isinstance(v, bool) or not isinstance(v, int) for v in (gross_payout, xp_delta)):
             raise ValueError("payout and XP must be integers")
@@ -284,7 +285,9 @@ class DiscordGameStore:
                 balance = int(profile["balance"]) + net
                 loss_streak = int(profile["loss_streak"])
                 protection = 0
-                if won:
+                if refund:
+                    balance += int(wager["amount"])
+                elif won:
                     loss_streak = 0
                 else:
                     loss_streak += 1
@@ -308,6 +311,34 @@ class DiscordGameStore:
         return {"balance": balance, "xp": xp, "gross_payout": gross_payout,
                 "tax": tax, "net_payout": net, "protection": protection,
                 "wager": int(wager["amount"]), "won": bool(won)}
+
+    async def increase_reserved_wager(self, wager_id: str, amount: int) -> int:
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0 or amount > 10_000_000:
+            raise ValueError("additional wager must be between 1 and 10,000,000")
+        async with self.pool.acquire() as conn:
+            async with conn.transaction():
+                wager = await conn.fetchrow(
+                    "SELECT * FROM eclipse_discord_game_wagers WHERE wager_id = $1 FOR UPDATE",
+                    str(wager_id),
+                )
+                if not wager or wager["state"] != "pending":
+                    raise ValueError("wager is not pending")
+                profile = await conn.fetchrow(
+                    "SELECT balance FROM eclipse_discord_game_profiles WHERE guild_or_scope_id = $1 AND discord_user_id = $2 FOR UPDATE",
+                    wager["guild_or_scope_id"], wager["discord_user_id"],
+                )
+                if int(profile["balance"]) < amount:
+                    raise ValueError("Not enough wallet coins to double the wager.")
+                await conn.execute(
+                    "UPDATE eclipse_discord_game_profiles SET balance = balance - $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                    wager["guild_or_scope_id"], wager["discord_user_id"], amount,
+                )
+                total = int(wager["amount"]) + amount
+                await conn.execute(
+                    "UPDATE eclipse_discord_game_wagers SET amount = $2 WHERE wager_id = $1",
+                    str(wager_id), total,
+                )
+        return total
 
     async def refund_reserved_wager(self, wager_id: str, reason: str = "cancelled") -> bool:
         async with self.pool.acquire() as conn:
