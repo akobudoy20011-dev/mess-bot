@@ -171,3 +171,14 @@ This is a bounded resource-ownership improvement, not a Messenger adapter. It do
 - Delayed milestone reactions are scheduled with untracked `setTimeout` calls. Their callback has a generation predicate, but the timeout itself is not centrally cancellable; a Messenger lifecycle generation fence is still required.
 
 These findings are blockers for a truthful independent Messenger OFF/ON control. Do not wire the supervisor to the current managers as though their stop methods were all restart-safe.
+
+
+### Jaiden countdown and FIFO lifecycle slice (2026-12-04)
+
+The Jaiden Target countdown manager now exposes an idempotent `start(api)` contract alongside `stop()`. Stop invalidates the manager generation, clears inactivity timers and cancellable inter-number waits, and clears in-memory states without deleting the persisted checkpoint. Start restores those checkpoints into the same manager instance. Asynchronous target lookup, persistence, restore, forced-start, and receipt operations are fenced against stop/restart generations so stale completions cannot recreate timers or continue a prior countdown.
+
+The dedicated Jaiden FIFO now exposes idempotent `start()` / `stop()`. Stop invalidates active drain generations, cancels queue delay/retry waits, resolves queued work as stopped, and detaches old queue states. A network send already in flight cannot be recalled, but its old drain cannot consume newly enqueued work after restart. The Messenger login-success path starts both managers; process shutdown stops both.
+
+Focused regressions cover same-instance countdown checkpoint restore, cancellation of pending countdown waits, idempotent lifecycle calls, queue restart, and the critical case where a send is still in flight while the queue is stopped and restarted.
+
+These two Jaiden managers are now restart-capable in isolation, but they do not complete Messenger lifecycle extraction. The general Jaiden cooldown timers, broadcast stagger timers, app-state persistence, MQTT/login recovery, in-flight Messenger sends, and remaining game/debate/maintenance callbacks still need explicit ownership and generation policy. A Messenger-only OFF control remains blocked until those are integrated and tested together.
