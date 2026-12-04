@@ -155,7 +155,7 @@ test("stopping during an in-flight Jaiden send cannot let an old drain consume p
   const fresh = queue.enqueue("thread-generation", job("fresh"), 0);
   assert.equal((await fresh).sent, true);
   releaseOld();
-  await sleep(10);
+  await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(sent, ["old-in-flight", "fresh"]);
   assert.deepEqual(queue.stats("thread-generation"), { pending: 0, running: false });
   queue.stop();
