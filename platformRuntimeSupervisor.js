@@ -33,6 +33,9 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
     if (!adapter || typeof adapter.start !== "function") {
       throw new Error(`No start adapter configured for ${platform}.`);
     }
+    if (typeof adapter.stop !== "function") {
+      throw new Error(`A stop adapter is required for ${platform}; platform runtimes must be independently stoppable.`);
+    }
     return adapter;
   }
 
