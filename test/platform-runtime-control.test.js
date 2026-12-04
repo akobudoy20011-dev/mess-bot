@@ -1,0 +1,86 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const {
+  initializePlatformRuntimeControl,
+  getPlatformRuntimeStatus,
+  setPlatformRuntimeEnabled,
+  stopDiscordRuntimeForHostShutdown,
+} = require("../platformRuntimeControl");
+const { EVENT_PREFIX } = require("../discordRuntimeAdapter");
+
+class FakeChild extends EventEmitter {
+  constructor() {
+    super();
+    this.stdout = new EventEmitter();
+    this.stderr = new EventEmitter();
+    this.exitCode = null;
+  }
+  kill(signal) {
+    setImmediate(() => {
+      this.exitCode = 0;
+      this.emit("exit", 0, signal);
+    });
+    return true;
+  }
+}
+
+test("Discord can be toggled independently while Messenger remains legacy-managed", async () => {
+  const oldToken = process.env.DISCORD_BOT_TOKEN;
+  process.env.DISCORD_BOT_TOKEN = "test-token-not-real";
+  const states = new Map([["messenger", false], ["discord", false]]);
+  const store = {
+    async getState(platform) { return { platform, enabled: states.get(platform) === true }; },
+    async setEnabled(platform, enabled) {
+      states.set(platform, enabled);
+      return { platform, enabled };
+    },
+    async listStates() {
+      return ["messenger", "discord"].map(platform => ({ platform, enabled: states.get(platform) === true }));
+    },
+  };
+  const child = new FakeChild();
+  await initializePlatformRuntimeControl({
+    db: { async getPlatformRuntimeStore() { return store; } },
+    logger: { info() {}, warn() {}, error() {} },
+    adapterOptions: {
+      spawn() {
+        setImmediate(() => child.stdout.emit("data", Buffer.from(
+          EVENT_PREFIX + JSON.stringify({ type: "ready" }) + "\n"
+        )));
+        return child;
+      },
+      startupTimeoutMs: 100,
+      stopTimeoutMs: 100,
+    },
+  });
+
+  const before = await getPlatformRuntimeStatus();
+  assert.equal(before.messenger.state, "LEGACY_MANAGED");
+  assert.equal(before.messenger.can_toggle, false);
+  assert.equal(before.discord.state, "STOPPED");
+
+  await assert.rejects(
+    setPlatformRuntimeEnabled("messenger", false),
+    /Messenger platform controls are not available/
+  );
+  assert.equal(states.get("messenger"), false);
+
+  const started = await setPlatformRuntimeEnabled("discord", true);
+  assert.equal(started.state, "RUNNING");
+  assert.equal(states.get("discord"), true);
+
+  const after = await getPlatformRuntimeStatus();
+  assert.equal(after.discord.healthy, true);
+  assert.equal(after.discord.can_toggle, true);
+
+  const stopped = await setPlatformRuntimeEnabled("discord", false);
+  assert.equal(stopped.state, "STOPPED");
+  assert.equal(states.get("discord"), false);
+
+  await stopDiscordRuntimeForHostShutdown();
+  if (oldToken === undefined) delete process.env.DISCORD_BOT_TOKEN;
+  else process.env.DISCORD_BOT_TOKEN = oldToken;
+});
