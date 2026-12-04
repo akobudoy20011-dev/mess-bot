@@ -671,34 +671,42 @@ class DiscordChamberManager:
             return
         winner = alive[0]
         session["phase"] = "settling"
+        already_settled = False
         try:
             async with self.pool.acquire() as conn:
                 async with conn.transaction():
                     row = await conn.fetchrow(
-                        "SELECT status, pot FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                        "SELECT status, pot, winner_id FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
                         session["id"],
                     )
-                    if not row or row["status"] != "active":
+                    if not row:
                         return
-                    prize = int(row["pot"])
-                    await conn.execute(
+                    if row["status"] == "ended":
+                        already_settled = True
+                        prize = int(row["pot"])
+                    elif row["status"] == "active":
+                        prize = int(row["pot"])
+                    else:
+                        return
+                    if not already_settled:
+                        await conn.execute(
                         """
                         UPDATE eclipse_discord_chamber_sessions
                         SET status = 'ended', ended_at = $2, winner_id = $3
                         WHERE id = $1
                         """, session["id"], int(time.time() * 1000), winner["user_id"],
                     )
-                    await conn.execute(
-                        """
-                        UPDATE eclipse_discord_chamber_players
-                        SET status = 'winner', payout = $3
-                        WHERE session_id = $1 AND discord_user_id = $2
-                        """, session["id"], winner["user_id"], prize,
-                    )
-                    await conn.execute(
-                        "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
-                        session["wallet_scope_id"], winner["user_id"], prize,
-                    )
+                        await conn.execute(
+                            """
+                            UPDATE eclipse_discord_chamber_players
+                            SET status = 'winner', payout = $3
+                            WHERE session_id = $1 AND discord_user_id = $2
+                            """, session["id"], winner["user_id"], prize,
+                        )
+                        await conn.execute(
+                            "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                            session["wallet_scope_id"], winner["user_id"], prize,
+                        )
         except Exception as error:
             session["finish_retry_count"] = int(session.get("finish_retry_count", 0)) + 1
             if self.logger:
