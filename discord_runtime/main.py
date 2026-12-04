@@ -57,12 +57,12 @@ def reward_result(game: str, won: bool) -> dict:
 
 async def settle_game(
     interaction: discord.Interaction, game: str, won: bool,
-    *, wager: int = 0, gross_payout: int = 0, xp_delta: int | None = None,
+    *, wager: int = 0, gross_payout: int | None = None, xp_delta: int | None = None,
 ) -> dict:
     reward = reward_result(game, won)
     return await bot.store.settle_game(
         scope_for(interaction), str(interaction.user.id),
-        wager=wager, gross_payout=gross_payout,
+        wager=wager, gross_payout=reward["gross_coins"] if gross_payout is None else gross_payout,
         xp_delta=reward["xp_delta"] if xp_delta is None else xp_delta,
         won=won,
     )
@@ -546,7 +546,7 @@ async def game_command(
     wager: app_commands.Range[int, 1, MAX_BET] | None = None,
     choice: app_commands.Choice[str] | None = None,
     guess: app_commands.Range[int, 1, 10] | None = None,
-    question: app_commands.Range[str, 1, 180] | None = None,
+    question: str | None = None,
     tier: app_commands.Choice[str] | None = None,
     sides: app_commands.Range[int, 2, 1000] = 100,
 ) -> None:
@@ -562,7 +562,7 @@ async def game_command(
         if choice is None or choice.value not in {"rock", "paper", "scissors"}:
             await interaction.response.send_message("Choose rock, paper, or scissors.", ephemeral=True)
             return
-        match = rps_match(choice.value)
+        match = rps_match(choice.value, resolver=resolve_rps)
         streak = await bot.store.update_rps_streak(scope_for(interaction), str(interaction.user.id), match["won"])
         multiplier = min(1 + streak * 0.1, 2.5) if match["won"] else 1
         gross = int(GAME_COINS["rps"] * multiplier) if match["won"] else 0
@@ -598,6 +598,7 @@ async def game_command(
             )
             return
         view = LadderView(interaction.user.id, scope_for(interaction), wager_id, result["payout"], "roll", 3)
+        ACTIVE_SESSIONS.add(key)
         await interaction.response.send_message(
             f"♡ HIGH ROLL ♡\nResult: {result['result']}/{sides} · Tier: {result['tier'].upper()}\n"
             f"Pending payout: {result['payout']:,}\nCash out or risk a 50/50 double-down (max 3).",
@@ -625,6 +626,7 @@ async def game_command(
             )
             return
         view = LadderView(interaction.user.id, scope_for(interaction), wager_id, wager * 2, "coinflip", 5)
+        ACTIVE_SESSIONS.add(key)
         await interaction.response.send_message(
             f"♡ CORRECT CALL ♡\nIt landed on {result}.\nPending payout: {wager * 2:,}\n"
             "Cash out or risk another 50/50 double-down (max 5).", view=view,
