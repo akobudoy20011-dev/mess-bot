@@ -189,3 +189,18 @@ These two Jaiden managers are now restart-capable in isolation, but they do not 
 The delayed Jaiden reply cooldown timers have been extracted from `index.js` into `jaiden-cooldown-runtime.js`. The helper owns its timer map and exposes `start()`, `stop()`, `schedule()`, and thread-scoped `clear()`. Stop invalidates pending callbacks and clears every timeout; a restarted runtime accepts fresh work. Existing `extend`, `ignore`, and dedicated FIFO `queue` modes retain their behavior. Messenger login success starts this runtime, and process shutdown stops it.
 
 Focused tests cover timer extension/latest-job behavior, ignore semantics, stop/restart generation fencing, thread-scoped clearing, and idempotent lifecycle calls. This removes another module-level delayed-work owner from the Messenger lifecycle inventory. The general Banat burst queues and their per-thread timers remain separate and still require their own stop/drain contract.
+
+
+### Shared game catalogue foundation (2026-12-04)
+
+A versioned, language-neutral catalogue now lives at `shared/game-catalog.json`, with JavaScript validation/query helpers in `shared/game-catalog.js`.
+
+- The catalogue identifies eight initial shared games: trivia, RPS, roll, guess, coin flip, blackjack, slots, and 8-ball.
+- Messenger-only entries retain the current Messenger experiences (riddle, math, exam, daily/work rewards, Last Chamber, Social Chaos).
+- Discord-only entries preserve the audited Discord collection (roulette, odd/even, war, baccarat, higher/lower, target, reaction, scramble, hangman, mastermind, mines, arcade, tournaments, RPG).
+- Each entry has a stable ID, display name, category, parity classification, and explicit platform list. The validator rejects duplicate IDs, unsupported platforms, malformed entries, and parity/platform mismatches.
+- The catalogue is descriptive metadata only. It does not register commands, change runtime availability, move game logic, or migrate player data.
+
+Focused Node tests cover the schema, shared-game set, platform-only visibility, duplicate detection, parity consistency, and invalid platform requests. The same JSON contract is intended to be consumed by the Python Discord adapter; a corresponding Discord-side reader and test suite still need to be added. The linked GitHub integration currently denied branch creation in `discord-music-bot`, so no Discord repository files were changed.
+
+Next game integration slice: define and test platform-neutral deterministic rules with shared golden vectors for the first common game (RPS), then adapt the existing Messenger and Discord handlers without changing their command UX or economy semantics. Do not expose a dashboard toggle until each adapter actually implements the game and lifecycle contract.
