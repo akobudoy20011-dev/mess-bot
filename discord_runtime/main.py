@@ -252,7 +252,7 @@ class LadderView(SessionView):
             self.release()
             await interaction.response.edit_message(
                 content=f"୨୧ THE STREAK BREAKS\nPending payout forfeited.\n"
-                        f"Protection: {format_coins(result['protection'])}\n{profile_line(result)}",
+                        f"Your original wager remains spent.\n{profile_line(result)}",
                 view=None,
             )
             return
