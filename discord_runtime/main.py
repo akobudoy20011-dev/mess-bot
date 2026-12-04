@@ -468,48 +468,98 @@ class BlackjackView(SessionView):
 
 class ExamView(SessionView):
     def __init__(self, owner_id: int, scope_id: str, questions: list):
-        super().__init__(owner_id, scope_id, timeout=900)
+        super().__init__(owner_id, scope_id, timeout=None)
         self.questions = questions
         self.index = 0
         self.correct = 0
+        self.answered = 0
+        self.started_at = time.monotonic()
+        self.message = None
+        self.deadline_task: asyncio.Task | None = None
         self._install_buttons()
+
+    def start_timer(self) -> None:
+        self.deadline_task = asyncio.create_task(self._deadline())
+
+    async def _deadline(self) -> None:
+        await asyncio.sleep(15 * 60)
+        await self.finish(timed_out=True)
+
+    def release(self) -> None:
+        current = asyncio.current_task()
+        if self.deadline_task and self.deadline_task is not current and not self.deadline_task.done():
+            self.deadline_task.cancel()
+        super().release()
 
     def _install_buttons(self):
         self.clear_items()
-        for index, option in enumerate(self.questions[self.index][1]):
+        for index, option in enumerate(self.questions[self.index][2]):
             button = discord.ui.Button(label=f"{chr(65 + index)} · {option[:60]}", row=index // 2)
             button.callback = self._answer(index)
             self.add_item(button)
 
     def prompt(self) -> str:
-        question, _options, _answer, subject = self.questions[self.index]
-        return f"🎓 ECLIPSE EXAM · {self.index + 1}/{len(self.questions)}\n{subject}\n\n{question}"
+        _qid, question, _options, _answer, subject, difficulty = self.questions[self.index]
+        elapsed = max(0, 15 * 60 - int(time.monotonic() - self.started_at))
+        minutes, seconds = divmod(elapsed, 60)
+        return (
+            f"🎓 ECLIPSE EXAM · QUESTION {self.index + 1}/20\n"
+            f"Subject: {subject} · {difficulty}\n\n{question}\n\n"
+            f"⏳ {minutes}:{seconds:02d} remaining"
+        )
 
     def _answer(self, selected: int):
         async def callback(interaction: discord.Interaction):
-            if selected == self.questions[self.index][2]:
+            if selected == self.questions[self.index][3]:
                 self.correct += 1
+            self.answered += 1
             self.index += 1
             if self.index < len(self.questions):
                 self._install_buttons()
                 await interaction.response.edit_message(content=self.prompt(), view=self)
                 return
-            passed = self.correct >= 14
-            result = await bot.store.settle_game(
-                self.scope_id, self.owner_id, xp_delta=100 if passed else -50,
-                gross_payout=250 if passed else 0, won=passed,
-            )
-            self.release()
-            await interaction.response.edit_message(
-                content=f"{'♡ EXAM PASSED' if passed else '୨୧ EXAM NOT PASSED'}\n"
-                        f"Score: {self.correct}/20 · {self.correct * 5}%\n"
-                        f"{'Reward: +250 coins · +100 XP' if passed else 'XP: -50'}\n{profile_line(result)}",
-                view=None,
-            )
+            await self.finish(interaction=interaction, timed_out=False)
         return callback
 
-    async def on_timeout(self):
-        await super().on_timeout()
+    async def finish(self, interaction: discord.Interaction | None = None, timed_out: bool = False):
+        if self.closed:
+            return
+        passed = not timed_out and (self.correct / max(1, len(self.questions))) * 100 >= 70
+        xp = 100 if passed else -50
+        coins = 250 if passed else 0
+        result = await bot.store.settle_game(
+            self.scope_id, self.owner_id, xp_delta=xp, gross_payout=coins, won=passed,
+        )
+        stats = await bot.store.record_exam_result(
+            self.scope_id, self.owner_id, score=self.correct,
+            total=len(self.questions), answered=self.answered, passed=passed,
+        )
+        percent = round(self.correct / max(1, len(self.questions)) * 100)
+        grade = (
+            "S" if percent >= 95 else "A+" if percent >= 90 else "A" if percent >= 85
+            else "B+" if percent >= 80 else "B" if percent >= 75 else "C" if percent >= 70
+            else "D" if percent >= 60 else "F"
+        )
+        self.release()
+        title = "⏳ TIME EXPIRED" if timed_out else "♡ EXAM PASSED" if passed else "୨୧ EXAM FAILED"
+        text = (
+            f"🎓 ECLIPSE EXAM · RESULTS\n{title}\n\n"
+            f"Score: {self.correct}/{len(self.questions)}\n"
+            f"Answered: {self.answered}/{len(self.questions)}\n"
+            f"Accuracy: {percent}% · Grade: {grade}\nPass mark: 70%\n\n"
+            f"XP: {xp:+,} · Coins: {coins:+,}\n"
+            f"Exams: {stats['exams']} · Passed: {stats['passed']}\n"
+            f"Best: {stats['best_percent']}% · Questions answered: {stats['questions_answered']}\n"
+            f"{profile_line(result)}"
+        )
+        if interaction is not None:
+            await interaction.response.edit_message(content=text, view=None)
+        elif self.message is not None:
+            try:
+                await self.message.edit(content=text, view=None)
+            except Exception as error:
+                emit("exam_timeout_message_edit_failed", error_type=type(error).__name__)
+
 
 
 class EclipseBot(commands.Bot):
@@ -842,10 +892,14 @@ async def game_command(
         return
 
     if game == "exam":
-        questions = random.sample(list(EXAM_QUESTIONS), 20)
+        questions = await bot.store.select_exam_questions(
+            scope_for(interaction), str(interaction.user.id), EXAM_QUESTIONS, "mixed", 20,
+        )
         view = ExamView(interaction.user.id, scope_for(interaction), questions)
         ACTIVE_SESSIONS.add(key)
         await interaction.response.send_message(view.prompt(), view=view, ephemeral=True)
+        view.message = await interaction.original_response()
+        view.start_timer()
         return
 
 
