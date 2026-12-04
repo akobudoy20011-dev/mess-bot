@@ -22,10 +22,10 @@ from eclipse_rps import resolve_rps
 from discord_runtime.chamber import DiscordChamberManager
 from discord_runtime.social_games import render_social_game
 from discord_runtime.game_rules import (
-    BALL_ANSWERS, EXAM_QUESTIONS, GAME_COINS, GAME_XP, MAX_BET,
+    BALL_ANSWERS, EXAM_QUESTIONS, GAME_COINS, GAME_XP, MAX_BET, RIDDLES, TRIVIA_QUESTIONS,
     blackjack_deal, blackjack_total, blackjack_outcome, choose_riddle,
-    choose_trivia, choose_work, coinflip, eight_ball, evaluate_slots,
-    guess_result, make_slots_grid, normalize_answer, reward_for_game,
+    choose_work, coinflip, eight_ball, evaluate_slots,
+    make_slots_grid, normalize_answer, reward_for_game,
     resolve_roll, rps_match, score_band, stable_score, winning_tax,
 )
 
@@ -754,7 +754,7 @@ async def game_command(
         return
 
     if game == "trivia":
-        prompt, options, answer = choose_trivia()
+        prompt, options, answer = await bot.store.next_question("trivia", scope_for(interaction), TRIVIA_QUESTIONS)
         view = ChoiceAnswerView(interaction.user.id, scope_for(interaction), "trivia", prompt, options, answer)
         ACTIVE_SESSIONS.add(key)
         await interaction.response.send_message(f"🧠 {prompt}", view=view, ephemeral=True)
@@ -827,7 +827,7 @@ async def game_command(
         return
 
     if game == "riddle":
-        prompt, answers = choose_riddle()
+        prompt, answers = await bot.store.next_question("riddle", scope_for(interaction), RIDDLES)
         view = TextAnswerView(interaction.user.id, scope_for(interaction), "riddle", prompt, accepted_answers=answers)
         ACTIVE_SESSIONS.add(key)
         await interaction.response.send_message(f"୨୧ A LITTLE MYSTERY ୨୧\n{prompt}", view=view, ephemeral=True)
