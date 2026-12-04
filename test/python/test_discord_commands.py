@@ -4,7 +4,7 @@ from discord_runtime.main import bot
 
 class DiscordCommandRegistrationTests(unittest.TestCase):
     def test_core_game_and_economy_commands_are_registered(self):
-        expected = {"games", "balance", "game", "daily", "work", "social"}
+        expected = {"games", "balance", "game", "daily", "work", "social", "exam", "chamber"}
         actual = {command.name for command in bot.tree.get_commands()}
         self.assertTrue(expected.issubset(actual))
 
@@ -17,6 +17,10 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
             "rps", "roll", "coinflip", "guess", "trivia", "blackjack",
             "slots", "math", "riddle", "8ball", "exam",
         }.issubset(values))
+
+    def test_exam_and_chamber_commands_are_registered(self):
+        self.assertIsNotNone(bot.tree.get_command("exam"))
+        self.assertIsNotNone(bot.tree.get_command("chamber"))
 
     def test_social_chaos_command_exposes_social_games(self):
         command = bot.tree.get_command("social")
