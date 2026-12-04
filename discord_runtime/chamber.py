@@ -525,12 +525,13 @@ class DiscordChamberManager:
             f"Survivors have {DECISION_SECONDS}s to /chamber cashout or /chamber continue. "
             "No response means continue.",
         )
-        self._spawn(scope_id, self._decision_expiry(scope_id))
+        self._spawn(scope_id, self._decision_expiry(scope_id, session["round"]))
 
-    async def _decision_expiry(self, scope_id: str) -> None:
+    async def _decision_expiry(self, scope_id: str, expected_round: int) -> None:
         await asyncio.sleep(DECISION_SECONDS)
         session = self.sessions.get(scope_id)
-        if not session or session["phase"] != "decision":
+        if (not session or session["phase"] != "decision"
+                or session["round"] != expected_round):
             return
         await self.run_round(scope_id)
 
@@ -678,8 +679,10 @@ class DiscordChamberManager:
         if not session or session["status"] != "lobby":
             return
         try:
-            await self.cancel(scope_id, session["host_id"])
-            await self._send(scope_id, "🌑 THE CHAMBER HAS CLOSED. All lobby wagers were refunded.")
+            channel = await self._channel(session["channel_id"])
+            refunded = await self.cancel(scope_id, session["host_id"])
+            if channel is not None:
+                await channel.send(f"🌑 THE CHAMBER HAS CLOSED. {refunded} lobby wager(s) were refunded.")
         except Exception as error:
             if self.logger:
                 self.logger.error("[DISCORD CHAMBER] lobby expiry failed: %s", type(error).__name__)
