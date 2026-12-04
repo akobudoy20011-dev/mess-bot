@@ -586,12 +586,12 @@ class DiscordChamberManager:
                             already_recorded = True
                         if not already_recorded:
                             await conn.execute(
-                            """
-                            UPDATE eclipse_discord_chamber_players
-                            SET status = 'eliminated', eliminated_at = $3
-                            WHERE session_id = $1 AND discord_user_id = $2 AND status = 'alive'
-                            """, session["id"], doomed["user_id"], int(time.time() * 1000),
-                        )
+                                """
+                                UPDATE eclipse_discord_chamber_players
+                                SET status = 'eliminated', eliminated_at = $3
+                                WHERE session_id = $1 AND discord_user_id = $2 AND status = 'alive'
+                                """, session["id"], doomed["user_id"], int(time.time() * 1000),
+                            )
                             await conn.execute(
                                 """
                                 UPDATE eclipse_discord_chamber_players
