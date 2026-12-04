@@ -15324,3 +15324,108 @@ setInterval(() => {
 
 
 
+
+
+async function stopMessengerRuntime() {
+  if (!messengerRuntimeActive && !messengerRuntimeScope) {
+    dashboardBotPaused = true;
+    return { stopped: true, alreadyStopped: true };
+  }
+  messengerRuntimeActive = false;
+  dashboardBotPaused = true;
+  dashboardLoginError = "Messenger runtime is disabled from ECLIPSE platform controls.";
+  dashboardLastDisconnectedAt = new Date().toISOString();
+  watchdogSetMessengerConnected(false);
+
+  const scope = messengerRuntimeScope;
+  messengerRuntimeScope = null;
+  const errors = scope ? await scope.disposeAll() : [];
+  for (const item of errors) {
+    console.error("[MESSENGER RUNTIME] Resource cleanup failed:", item?.label || "unknown", item?.error?.message || item?.message || item);
+  }
+  pushDashboardEvent("messenger-runtime", "Messenger runtime stopped. Discord and the dashboard remain online.");
+  if (errors.length) {
+    throw new AggregateError(
+      errors.map((item) => item?.error || new Error(item?.message || "Unknown Messenger cleanup error")),
+      "One or more Messenger resources did not stop cleanly.",
+    );
+  }
+  return { stopped: true };
+}
+
+async function startMessengerRuntime() {
+  if (messengerRuntimeActive) {
+    return { stop: stopMessengerRuntime, health: () => messengerRuntimeActive && Boolean(activeMessengerApi && activeListenerGeneration > 0) };
+  }
+
+  messengerRuntimeActive = true;
+  dashboardBotPaused = false;
+  dashboardLoginError = null;
+  dashboardLastDisconnectedAt = null;
+
+  const scope = createMessengerResourceScope();
+  messengerRuntimeScope = scope;
+  scope.register(() => stopWatchdog(), { label: "watchdog" });
+  scope.register(() => messengerHousekeeping.stop(), { label: "messenger-housekeeping" });
+  scope.register(() => jaidenTargetCountdown.stop(), { label: "jaiden-target-countdown" });
+  scope.register(() => jaidenMessageQueue.stop(), { label: "jaiden-message-queue" });
+  scope.register(() => jaidenCooldownRuntime.stop(), { label: "jaiden-cooldown-runtime" });
+  scope.register(() => stopBibleVerseScheduler(), { label: "bible-verse-scheduler" });
+  scope.register(() => stopDebateRuntime(), { label: "debate-runtime" });
+  scope.register(() => shutdownGames(), { label: "messenger-games" });
+  scope.register(() => {
+    for (const timer of pendingBroadcastTimers) clearTimeout(timer);
+    pendingBroadcastTimers.clear();
+    pendingBroadcastComposers.clear();
+  }, { label: "pending-broadcasts" });
+  scope.register(() => {
+    musicPaused = true;
+    for (const job of musicPendingJobs) if (job && typeof job === "object") job.cancelled = true;
+    musicPendingJobs.length = 0;
+    for (const queue of musicQueues.values()) {
+      if (Array.isArray(queue)) {
+        for (const job of queue) if (job && typeof job === "object") job.cancelled = true;
+      }
+    }
+    musicQueues.clear();
+  }, { label: "music-queues" });
+  scope.register(() => detachActiveMessengerListener(), { label: "messenger-mqtt-listener" });
+  scope.register(() => stopTrafficGovernor(), { label: "messenger-traffic-governor" });
+
+  try {
+    startTrafficGovernor();
+    startWatchdog();
+    messengerHousekeeping.start();
+    jaidenMessageQueue.start();
+    jaidenCooldownRuntime.start();
+    musicPaused = false;
+    resumeMusicProcessing();
+    await initializeMessengerSession();
+  } catch (error) {
+    try { await stopMessengerRuntime(); }
+    catch (cleanupError) {
+      console.error("[MESSENGER RUNTIME] Startup rollback failed:", cleanupError?.message || cleanupError);
+    }
+    throw error;
+  }
+
+  pushDashboardEvent("messenger-runtime", "Messenger runtime enabled. Facebook session connection is being established.");
+  return {
+    stop: stopMessengerRuntime,
+    health: () => messengerRuntimeActive && Boolean(activeMessengerApi && activeListenerGeneration > 0),
+  };
+}
+
+registerMessengerRuntimeAdapter({
+  start: startMessengerRuntime,
+  stop: stopMessengerRuntime,
+  health: () => messengerRuntimeActive && Boolean(activeMessengerApi && activeListenerGeneration > 0),
+});
+
+restoreMessengerRuntimeState({ defaultEnabled: true })
+  .then((status) => {
+    console.log("[MESSENGER RUNTIME] Restored platform state:", status.state);
+  })
+  .catch((error) => {
+    console.error("[MESSENGER RUNTIME] Could not restore platform state:", error?.message || error);
+  });
