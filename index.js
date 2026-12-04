@@ -3837,6 +3837,7 @@ app.use(express.json({
     !/^\/api\/dashboard\/groups\/[^/]+\/profile$/.test(req.path) &&
     !/^\/api\/dashboard\/auto-welcome(?:\/|$)/.test(req.path) &&
     !/^\/api\/dashboard\/jaiden-auto-target\/personality$/.test(req.path) &&
+    !/^\/api\/dashboard\/zenith\/media$/.test(req.path) &&
     Boolean(req.is("application/json")),
 }));
 
