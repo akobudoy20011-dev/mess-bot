@@ -180,7 +180,7 @@ class DiscordGameStore:
                 await self._ensure_profile(conn, scope_id, user_id)
                 row = await conn.fetchrow(
                     """
-                    SELECT balance, loss_streak FROM eclipse_discord_game_profiles
+                    SELECT balance, xp, loss_streak FROM eclipse_discord_game_profiles
                     WHERE guild_or_scope_id = $1 AND discord_user_id = $2 FOR UPDATE
                     """,
                     str(scope_id), str(user_id),
@@ -209,7 +209,8 @@ class DiscordGameStore:
                     str(scope_id), str(user_id), balance, loss_streak,
                 )
         return {"won": bool(won), "gross_payout": gross, "tax": tax,
-                "net_payout": net, "protection": protection, "balance": balance}
+                "net_payout": net, "protection": protection, "balance": balance,
+                "xp": int(row["xp"])}
 
     async def update_rps_streak(self, scope_id: str, user_id: str, won: bool) -> int:
         async with self.pool.acquire() as conn:
