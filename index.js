@@ -1,6 +1,7 @@
 "use strict";
 
 const createMessengerHousekeeping = require("./messenger-housekeeping");
+const { createJaidenCooldownRuntime } = require("./jaiden-cooldown-runtime");
 
 const { invokeMessengerSend, resolveMessengerIsGroup } = require("./messengerSendRouting");
 const { loadDashboardGroupSettings } = require("./dashboardGroupSettings");
@@ -8523,6 +8524,7 @@ function attemptLogin() {
       try {
         await jaidenTargetCountdown.start(api);
         jaidenMessageQueue.start();
+        jaidenCooldownRuntime.start();
       } catch (error) {
         console.error("[JAIDEN COUNTDOWN] Startup restore failed:", error?.message || error);
       }
@@ -13841,7 +13843,9 @@ const BANAT_DECISION_MIN_MS = Math.max(
 // for each turn. The queue survives the 5s inter-reply gap, so Banat does
 // not reset into an immediate reply every time someone talks.
 const banatBurstState = new Map();
-const jaidenCooldownState = new Map();
+const jaidenCooldownRuntime = createJaidenCooldownRuntime({
+  accept: (threadId, job) => acceptBanatBurstMessage(threadId, job),
+});
 
 function scheduleJaidenReply(threadID, targetID, job, settings = {}) {
   const threadKey = String(threadID || "").trim();
@@ -13871,39 +13875,13 @@ function scheduleJaidenReply(threadID, targetID, job, settings = {}) {
     return true;
   }
 
-  let state = jaidenCooldownState.get(key);
-  if (!state) {
-    state = { timer: null, latest: null, queue: [] };
-    jaidenCooldownState.set(key, state);
-  }
-  if (mode === "ignore" && state.timer) return true;
-  state.latest = job;
-  if (state.timer) clearTimeout(state.timer);
-  state.timer = setTimeout(() => {
-    state.timer = null;
-    const latest = state.latest;
-    state.latest = null;
-    if (latest) acceptBanatBurstMessage(threadKey, latest);
-    if (!state.queue.length) jaidenCooldownState.delete(key);
-  }, interval);
-  return true;
+  return jaidenCooldownRuntime.schedule(threadKey, targetKey, job, settings);
 }
 
 function clearJaidenCooldownState(threadID) {
   // Target changes/removal must also discard pending dedicated Jaiden jobs.
   jaidenMessageQueue.clear(threadID);
-  const prefix = String(threadID || "").trim() + ":";
-  let cleared = false;
-  for (const [key, state] of jaidenCooldownState) {
-    if (!key.startsWith(prefix)) continue;
-    if (state.timer) clearTimeout(state.timer);
-    state.timer = null;
-    state.latest = null;
-    state.queue.length = 0;
-    jaidenCooldownState.delete(key);
-    cleared = true;
-  }
-  return cleared;
+  return jaidenCooldownRuntime.clear(threadID) > 0;
 }
 
 function acceptBanatBurstMessage(threadID, job) {
@@ -15083,6 +15061,7 @@ async function gracefulShutdown(
   try {
     jaidenTargetCountdown.stop();
     jaidenMessageQueue.stop();
+    jaidenCooldownRuntime.stop();
   } catch (error) {
     console.error("[SYSTEM] Jaiden feature shutdown failed:", error);
   }
