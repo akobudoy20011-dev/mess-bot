@@ -86,7 +86,11 @@ test("dashboard disconnect stops only the active MQTT listener and preserves sha
   assert.match(helper, /activeMqttListenerCallback = null/);
   assert.match(helper, /stopMqttActivityWatchdog\(\)/);
   assert.match(helper, /clearTimeout\(loginRetryTimer\)/);
+  assert.match(helper, /clearTimeout\(proxyGateRetryTimer\)/);
+  assert.match(helper, /proxyGatePending = false/);
+  assert.match(helper, /loginInProgress = false/);
   assert.match(helper, /listenerStartedApis\.delete\(rawApi\)/);
+  assert.match(index, /function attemptLogin\(\) \{[\s\S]{0,220}if \(dashboardBotPaused\)/);
   assert.doesNotMatch(helper, /logout|process\.exit|server\.close|pool\.end/i);
 
   const routeStart = index.indexOf('app.post(\n  "/api/dashboard/disconnect"');
