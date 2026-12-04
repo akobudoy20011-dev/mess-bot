@@ -15063,71 +15063,22 @@ async function gracefulShutdown(
   );
 
   await persistAppStateFile();
-  stopMqttActivityWatchdog();
   if (appStatePersistenceTimer) clearInterval(appStatePersistenceTimer);
-  stopWatchdog();
-  stopTrafficGovernor();
-  messengerHousekeeping.stop();
-
-  try {
-    shutdownGames();
-  } catch (error) {
-    console.error("[SYSTEM] Game shutdown failed:", error);
-  }
-
-  try {
-    jaidenTargetCountdown.stop();
-    jaidenMessageQueue.stop();
-    jaidenCooldownRuntime.stop();
-  } catch (error) {
-    console.error("[SYSTEM] Jaiden feature shutdown failed:", error);
-  }
-
-  try {
-    stopBibleVerseScheduler();
-  } catch (error) {
-    console.error("[SYSTEM] Bible verse scheduler shutdown failed:", error);
-  }
-
-  try {
-    stopDebateRuntime();
-  } catch (error) {
-    console.error("[SYSTEM] Debate runtime shutdown failed:", error);
-  }
-
   try {
     stopCleanupScheduler();
   } catch (error) {
     console.error("[SYSTEM] Cleanup scheduler shutdown failed:", error);
   }
 
-  if (loginRetryTimer) {
-    clearTimeout(loginRetryTimer);
-    loginRetryTimer = null;
-  }
-  if (proxyGateRetryTimer) {
-    clearTimeout(proxyGateRetryTimer);
-    proxyGateRetryTimer = null;
-  }
-
   console.log(
-    `[SYSTEM] Received ${signal}. Cleaning up ECLIPSE...`
+    \`[SYSTEM] Received \${signal}. Cleaning up ECLIPSE...\`
   );
 
-  for (const timer of pendingBroadcastTimers) {
-    clearTimeout(timer);
+  try {
+    await stopDiscordRuntimeForHostShutdown();
+  } catch (error) {
+    console.error("[SYSTEM] Platform runtime shutdown failed:", error?.message || error);
   }
-
-  pendingBroadcastTimers.clear();
-
-  for (
-    const job of musicPendingJobs
-  ) {
-    job.cancelled =
-      true;
-  }
-
-  musicPendingJobs.length = 0;
 
   try {
     await cleanupMusicFiles();
@@ -15136,12 +15087,6 @@ async function gracefulShutdown(
       "[SYSTEM] Music cleanup failed:",
       error
     );
-  }
-
-  try {
-    await stopDiscordRuntimeForHostShutdown();
-  } catch (error) {
-    console.error("[SYSTEM] Discord child shutdown failed:", error?.message || error);
   }
 
   // End long-lived dashboard event streams before server.close(). Otherwise
