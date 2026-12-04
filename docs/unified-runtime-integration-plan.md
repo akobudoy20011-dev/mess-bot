@@ -9,7 +9,7 @@ The unified platform runtime foundation is implemented on `feat/unified-platform
 - A dependency-injected supervisor with independent Messenger/Discord transitions.
 - Tests for independent lifecycle operations, serialized transitions, failure isolation, restoration, health checks, and platform validation.
 
-The supervisor is intentionally not connected to either production bot yet.
+The supervisor is intentionally not connected to either production bot yet. Each configured adapter must provide an explicit `stop(handle)` operation before it can be started; the supervisor rejects incomplete adapters before invoking their start function.
 
 ## Integration audit: blockers
 
@@ -17,11 +17,23 @@ The supervisor is intentionally not connected to either production bot yet.
 
 The current Messenger application is not a clean runtime module. Requiring `index.js` starts `initializeMessengerSession()` at module load. The same module also owns the Express/dashboard server, global process error handlers, watchdogs, MQTT recovery timers, schedulers, and shutdown logic.
 
+Observed module-evaluation and runtime side effects (feature-branch source audit):
+
+- The Express app binds the public `PORT` during module evaluation; the listen callback starts the process watchdog.
+- `initializeMessengerSession()` is invoked directly at module scope. It restores the durable Facebook session, loads proxy/reaction/personality settings, then calls `attemptLogin()`.
+- A 20-minute app-state persistence interval and a 60-second memory-monitor interval are created at module scope.
+- Process-wide `uncaughtException`, `unhandledRejection`, `SIGTERM`, and `SIGINT` handlers are registered by the module.
+- A successful Messenger login starts the MQTT listener, MQTT activity watchdog, Bible scheduler, Jaiden countdown restoration, Last Chamber restoration, Debate restoration, and cleanup scheduler.
+- Login/proxy/MQTT recovery owns additional timeout handles. Message handlers also create delayed reaction, typing, nickname, countdown, and queue work.
+- The active MQTT stop handle is retained in module state, but the existing dashboard disconnect route invalidates the active generation/API without invoking that stop handle. This needs a focused listener-detach correction and regression test before it can serve as a platform lifecycle stop.
+- The existing `gracefulShutdown()` also stops shared traffic/game/scheduler services, closes SSE clients and the public HTTP server, closes Neon, and calls `process.exit()`.
+
 Consequences:
 
 - Importing the module from a new supervisor is not a safe way to start Messenger.
 - Stopping the MQTT listener alone does not stop all Messenger-owned timers and background tasks.
 - Calling the existing process-wide graceful shutdown would also close the dashboard server and Neon connection.
+- The current module has no exported Messenger start/stop contract; a safe extraction needs an explicit ownership boundary, not just moving the existing call into a wrapper.
 
 Required work before Messenger can be independently toggled:
 
