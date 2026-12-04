@@ -57,7 +57,7 @@ class DiscordGameRulesTests(unittest.TestCase):
             blackjack_total(["not-a-card"])
 
     def test_rps_best_of_three_and_reward_contract(self):
-        values = iter((0, 0, 0))
+        values = iter((2, 2))
         match = rps_match("rock", lambda low, high: next(values))
         self.assertEqual(len(match["rounds"]), 2)
         self.assertTrue(match["won"])
