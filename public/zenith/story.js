@@ -1,6 +1,6 @@
 (() => {
  let recipientName="baby";
- const personal=v=>typeof v==="string"?v.replace(/\\bbaby\\b/gi,recipientName):v;
+ const personal=v=>typeof v==="string"?v.replace(/\bbaby\b/gi,recipientName):v;
  const text=(n,v)=>{if(n&&typeof v==="string")n.textContent=personal(v);};
  const node=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(typeof value==="string")n.textContent=personal(value);return n;};
  const heading=(n,v)=>{if(!n||typeof v!=="string")return;n.replaceChildren();v.split("\n").forEach((p,i)=>{if(i)n.append(document.createElement("br"));n.append(document.createTextNode(p));});};
