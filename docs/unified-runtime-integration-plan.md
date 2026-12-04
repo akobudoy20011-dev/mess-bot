@@ -123,7 +123,7 @@ A targeted source pass over `index.js` and the scheduler modules identified the 
 | `heartbeatTimer` per dashboard SSE response | Dashboard SSE client | `dashboardEventClients.remove/closeAll` | Shared dashboard resource; must remain active when Messenger is OFF |
 | `loginRetryTimer`, `proxyGateRetryTimer`, `mqttReconnectTimer`, MQTT activity watchdog | Messenger login/listener recovery | Existing targeted clear/stop helpers and `detachActiveMessengerListener()` | Messenger-owned; already partially detached, but retry callbacks and all generations still need one lifecycle owner |
 | Bible scheduler interval | Bible feature | `stopBibleVerseScheduler()` | Messenger feature scheduler; start/stop functions are idempotent and restartable, but the startup tick is asynchronous |
-| Cleanup scheduler interval + 30-second startup timeout | Maintenance scheduler | `stopCleanupScheduler()` now clears both handles | Messenger-associated maintenance; pending startup timeout cancellation is covered by a focused lifecycle test |
+| Cleanup scheduler interval + 30-second startup timeout | Maintenance scheduler | `stopCleanupScheduler()` now clears both handles | Messenger-associated maintenance; pending startup timeout cancellation and restart-after-stop are covered by a focused lifecycle test |
 | Last Chamber session timers | Games feature | `shutdownGames()` exists | Messenger feature runtime; must prove that shutdown clears all session timers and can be safely reinitialized |
 | Debate timers | Debate manager | `stopDebateRuntime()` | Messenger feature runtime; must inspect in-flight async callbacks and restart behavior |
 | Jaiden countdown per-thread timers | Countdown feature | Per-state `clearTimer` and restore logic | Messenger feature runtime; requires a top-level stop-all operation and generation invalidation |
@@ -139,7 +139,7 @@ A targeted source pass over `index.js` and the scheduler modules identified the 
 4. Register each long-lived acquisition with `messengerResourceScope` immediately after creation; unregister it when the resource completes naturally or is replaced. Do not register dashboard SSE, Express, Neon, process signal handlers, or host watchdog resources in this scope.
 5. Test stop while each asynchronous operation is pending, then restart and assert exactly one listener/scheduler per feature. A successful MQTT detach alone is not an acceptance test.
 
-The inventory exposed a concrete cleanup gap: `stopCleanupScheduler()` previously left its initial 30-second startup timeout alive. The scheduler now retains and clears that timeout as well as its recurring interval; a focused test covers cancellation, duplicate starts, and idempotent stops. In-flight maintenance still needs an explicit cancellation/drain policy before the scheduler can be treated as a complete Messenger disposer.
+The inventory exposed a concrete cleanup gap: `stopCleanupScheduler()` previously left its initial 30-second startup timeout alive. The scheduler now retains and clears that timeout as well as its recurring interval. The Messenger login-success path now relies on the scheduler's own idempotency rather than a one-way startup flag, allowing a future stop/start cycle to recreate it. A focused test covers cancellation, duplicate starts, idempotent stops, and restart-after-stop. In-flight maintenance still needs an explicit cancellation/drain policy before the scheduler can be treated as a complete Messenger disposer.
 
 
 ### Cross-platform games strategy (2026-12-04)
