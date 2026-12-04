@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncpg
-import uuid
 
 STARTING_BALANCE = 100
 WIN_TAX_RATE = 0.10
@@ -237,7 +236,7 @@ class DiscordGameStore:
     async def reserve_wager(self, scope_id: str, user_id: str, amount: int, game: str) -> str:
         if isinstance(amount, bool) or not isinstance(amount, int) or not 1 <= amount <= 10_000_000:
             raise ValueError("wager must be between 1 and 10,000,000")
-        wager_id = str(uuid.uuid4())
+        wager_id = __import__("secrets").token_hex(16)
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 await self._ensure_profile(conn, scope_id, user_id)
@@ -417,7 +416,7 @@ async def create_store(database_url: str) -> DiscordGameStore:
         await pool.execute(
             """
             CREATE TABLE IF NOT EXISTS eclipse_discord_game_wagers (
-              wager_id UUID PRIMARY KEY,
+              wager_id TEXT PRIMARY KEY,
               guild_or_scope_id TEXT NOT NULL,
               discord_user_id TEXT NOT NULL,
               amount BIGINT NOT NULL CHECK (amount > 0),
