@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "shared" / "game-rules" / "python"))
 
 from eclipse_rps import resolve_rps
 from discord_runtime.chamber import DiscordChamberManager
+from discord_runtime.social_games import render_social_game
 from discord_runtime.game_rules import (
     BALL_ANSWERS, EXAM_QUESTIONS, GAME_COINS, GAME_XP, MAX_BET,
     blackjack_deal, blackjack_total, blackjack_outcome, choose_riddle,
@@ -891,17 +892,6 @@ async def work_command(interaction: discord.Interaction) -> None:
     )
 
 
-SOCIAL_PROFILES = {
-    "rizz": ("RIZZ CHECK", "THE STRUGGLER", "APPRENTICE", "SMOOTH OPERATOR", "HEART THIEF", "CHARISMA RAID BOSS"),
-    "simp": ("SIMP CHECK", "INDEPENDENT", "SOFT SPOT", "DEVOTED", "DOWN BAD", "CATASTROPHIC"),
-    "clown": ("CLOWN CHECK", "CITIZEN", "ASSISTANT CLOWN", "CIRCUS REGULAR", "RINGMASTER", "CLOWN EMPEROR"),
-    "aura": ("AURA CHECK", "DIMMED", "NOTICEABLE", "PRESENT", "MAIN CHARACTER", "EVENT BOSS"),
-    "npc": ("NPC CHECK", "MAIN CHARACTER", "SIDE QUEST", "NPC", "QUEST GIVER", "FINAL QUEST"),
-    "delulu": ("DELULU CHECK", "GROUNDED", "OPTIMIST", "HOPEFUL", "VISIONARY", "ARCHMAGE"),
-    "menace": ("MENACE CHECK", "CITIZEN", "MISCHIEF", "SUSPECT", "THREAT", "FINAL BOSS"),
-}
-
-
 @bot.tree.command(name="social", description="Play ECLIPSE Social Chaos")
 @app_commands.describe(mode="Social Chaos game", target="First player or name", other="Second player for pair games")
 @app_commands.choices(mode=[
@@ -927,167 +917,12 @@ async def social_command(
 ) -> None:
     kind = mode.value
     first = (target or interaction.user.display_name).strip()[:80]
-    if kind in {"compat", "ship", "battle"}:
-        if not other:
-            await interaction.response.send_message("Provide a second name for this pair game.", ephemeral=True)
-            return
-        score = stable_score(kind, f"{first}|{other}")
-        if kind == "ship":
-            title = "♡ ECLIPSE SHIP CHECK ♡"
-        elif kind == "battle":
-            title = "⚔ ECLIPSE BATTLE ⚔"
-        else:
-            title = "୨୧ COMPATIBILITY CHECK ୨୧"
-        await interaction.response.send_message(
-            f"{title}\n{first} × {other}\nScore: {score}% · {score_band(score)}\n"
-            f"{'A legendary duo.' if score >= 75 else 'The council has questions.'}"
-        )
-        return
-    if kind in SOCIAL_PROFILES:
-        score = stable_score(kind, first)
-        bands = SOCIAL_PROFILES[kind]
-        rank_index = min(4, score // 21)
-        await interaction.response.send_message(
-            f"╭────── ♡ ECLIPSE ──────╮\n{bands[0]}\n╰───────────────────────╯\n"
-            f"Player: {first}\nRank: {bands[rank_index + 1]}\n"
-            f"Score: {score}% · {score_band(score)}\n"
-            f"{'▰' * round(score / 10)}{'▱' * (10 - round(score / 10))}"
-        )
-        return
-    if kind == "grass":
-        score = stable_score("grass", first)
-        outside = 100 - score
-        await interaction.response.send_message(
-            f"🌱 TOUCH GRASS\n{first}\nGrass proximity: {outside}%\n"
-            f"Outdoor readiness: {stable_score('outdoor', first)}%\n"
-            f"{'Please go outside. Respectfully.' if score >= 70 else 'Grass contact is acceptable.'}"
-        )
-        return
-    if kind == "bro":
-        score = stable_score("bro", first)
-        verdicts = ("bro is locked in.", "bro is cooked.", "bro has aura.", "bro should not be trusted with the aux.", "bro needs sleep.", "bro is suspicious.")
-        await interaction.response.send_message(f"♡ BRO CHECK ♡\n{first}\n{verdicts[score % len(verdicts)]}\nScore: {score}%")
-        return
-    if kind == "roast":
-        score = stable_score("roast", first)
-        roasts = (
-            "your Wi-Fi signal has more presence than you.",
-            "you bring tutorial-level confidence to boss-level situations.",
-            "even your autocorrect has stopped defending you.",
-            "your aura filed for annual leave.",
-            "your character build has one stat point and it is confidence.",
-        )
-        await interaction.response.send_message(f"🔥 ECLIPSE ROAST 🔥\n{first}\n{roasts[score % len(roasts)]}")
-        return
-
-
-
-
-def chamber_scope_for(interaction: discord.Interaction) -> str:
-    return f"{scope_for(interaction)}:channel:{interaction.channel_id}"
-
-
-@bot.tree.command(name="chamber", description="Play ECLIPSE Last Chamber with your server")
-@app_commands.describe(action="Chamber action", wager="Your wager (100,000–2,000,000)", mode="Standard or jackpot lobby")
-@app_commands.choices(action=[
-    app_commands.Choice(name="Create lobby", value="create"),
-    app_commands.Choice(name="Join lobby", value="join"),
-    app_commands.Choice(name="Join jackpot", value="jackpot"),
-    app_commands.Choice(name="Leave lobby", value="leave"),
-    app_commands.Choice(name="Start game", value="start"),
-    app_commands.Choice(name="Status", value="status"),
-    app_commands.Choice(name="Cash out", value="cashout"),
-    app_commands.Choice(name="Continue", value="continue"),
-    app_commands.Choice(name="Cancel lobby", value="cancel"),
-    app_commands.Choice(name="Rules", value="rules"),
-])
-@app_commands.choices(mode=[
-    app_commands.Choice(name="Standard · 2+ players", value="standard"),
-    app_commands.Choice(name="Jackpot · 4+ players", value="jackpot"),
-])
-async def chamber_command(
-    interaction: discord.Interaction,
-    action: app_commands.Choice[str],
-    wager: app_commands.Range[int, 100_000, 2_000_000] | None = None,
-    mode: app_commands.Choice[str] | None = None,
-) -> None:
-    manager = bot.chamber
-    if manager is None:
-        await interaction.response.send_message("Last Chamber is not initialized.", ephemeral=True)
-        return
-    session_scope = chamber_scope_for(interaction)
-    wallet_scope = scope_for(interaction)
-    user_id = str(interaction.user.id)
-    selected = action.value
     try:
-        if selected == "rules":
-            await interaction.response.send_message(await manager.rules(), ephemeral=True)
-            return
-        if selected == "create":
-            session = await manager.create(
-                session_scope, wallet_scope, str(interaction.channel_id), user_id,
-                mode.value if mode else "standard",
-            )
-            await interaction.response.send_message(manager.status_text(session))
-            return
-        if selected in {"join", "jackpot"}:
-            if wager is None:
-                await interaction.response.send_message("Provide a wager. Standard minimum is 100,000; jackpot minimum is 500,000.", ephemeral=True)
-                return
-            selected_mode = "jackpot" if selected == "jackpot" else (mode.value if mode else None)
-            session = await manager.join(
-                session_scope, wallet_scope, str(interaction.channel_id), user_id,
-                interaction.user.display_name, wager, selected_mode,
-            )
-            await interaction.response.send_message(manager.status_text(session))
-            return
-        if selected == "status":
-            session = manager.sessions.get(session_scope)
-            if not session:
-                await interaction.response.send_message("No chamber is open in this channel.", ephemeral=True)
-            else:
-                await interaction.response.send_message(manager.status_text(session))
-            return
-        if selected == "leave":
-            session = await manager.leave(session_scope, user_id)
-            await interaction.response.send_message(
-                "Your lobby wager was refunded.\n" + (
-                    manager.status_text(session) if session["status"] == "lobby"
-                    else "The empty chamber was closed."
-                )
-            )
-            return
-        if selected == "start":
-            session = await manager.start(session_scope, user_id)
-            await interaction.response.send_message(
-                "🌑 THE CHAMBER IS SEALED.\n" + manager.status_text(session)
-            )
-            return
-        if selected == "cashout":
-            result = await manager.cashout(session_scope, user_id)
-            await interaction.response.send_message(
-                f"♡ You cashed out {result['amount']:,} coins.\n" +
-                manager.status_text(result["session"]),
-                ephemeral=True,
-            )
-            return
-        if selected == "continue":
-            session = await manager.continue_game(session_scope, user_id)
-            await interaction.response.send_message(
-                "🌑 You chose to continue. The chamber keeps turning.\n" +
-                manager.status_text(session),
-                ephemeral=True,
-            )
-            return
-        if selected == "cancel":
-            refunded = await manager.cancel(session_scope, user_id)
-            await interaction.response.send_message(
-                f"🌑 Lobby cancelled. {refunded} player wager(s) refunded."
-            )
-            return
-        await interaction.response.send_message("Unknown chamber action.", ephemeral=True)
+        text = render_social_game(kind, first, other.strip()[:80] if other else None)
     except ValueError as error:
         await interaction.response.send_message(str(error), ephemeral=True)
+        return
+    await interaction.response.send_message(text)
 
 
 async def run() -> None:
