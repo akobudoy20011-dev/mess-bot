@@ -670,33 +670,49 @@ class DiscordChamberManager:
         if len(alive) != 1:
             return
         winner = alive[0]
-        async with self.pool.acquire() as conn:
-            async with conn.transaction():
-                row = await conn.fetchrow(
-                    "SELECT status, pot FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
-                    session["id"],
+        session["phase"] = "settling"
+        try:
+            async with self.pool.acquire() as conn:
+                async with conn.transaction():
+                    row = await conn.fetchrow(
+                        "SELECT status, pot FROM eclipse_discord_chamber_sessions WHERE id = $1 FOR UPDATE",
+                        session["id"],
+                    )
+                    if not row or row["status"] != "active":
+                        return
+                    prize = int(row["pot"])
+                    await conn.execute(
+                        """
+                        UPDATE eclipse_discord_chamber_sessions
+                        SET status = 'ended', ended_at = $2, winner_id = $3
+                        WHERE id = $1
+                        """, session["id"], int(time.time() * 1000), winner["user_id"],
+                    )
+                    await conn.execute(
+                        """
+                        UPDATE eclipse_discord_chamber_players
+                        SET status = 'winner', payout = $3
+                        WHERE session_id = $1 AND discord_user_id = $2
+                        """, session["id"], winner["user_id"], prize,
+                    )
+                    await conn.execute(
+                        "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
+                        session["wallet_scope_id"], winner["user_id"], prize,
+                    )
+        except Exception as error:
+            session["finish_retry_count"] = int(session.get("finish_retry_count", 0)) + 1
+            if self.logger:
+                self.logger.error("[DISCORD CHAMBER] winner settlement failed (%s/%s): %s",
+                                  session["finish_retry_count"], MAX_ROUND_RETRIES, type(error).__name__)
+            if session["finish_retry_count"] <= MAX_ROUND_RETRIES:
+                self._spawn(scope_id, self._retry_finish(scope_id))
+            else:
+                await self._send(
+                    scope_id,
+                    "🌑 THE CHAMBER CANNOT PAY OUT YET.\nThe winner's pot remains safe in Neon. An operator must inspect the session.",
                 )
-                if not row or row["status"] != "active":
-                    return
-                prize = int(row["pot"])
-                await conn.execute(
-                    """
-                    UPDATE eclipse_discord_chamber_sessions
-                    SET status = 'ended', ended_at = $2, winner_id = $3
-                    WHERE id = $1
-                    """, session["id"], int(time.time() * 1000), winner["user_id"],
-                )
-                await conn.execute(
-                    """
-                    UPDATE eclipse_discord_chamber_players
-                    SET status = 'winner', payout = $3
-                    WHERE session_id = $1 AND discord_user_id = $2
-                    """, session["id"], winner["user_id"], prize,
-                )
-                await conn.execute(
-                    "UPDATE eclipse_discord_game_profiles SET balance = balance + $3, updated_at = NOW() WHERE guild_or_scope_id = $1 AND discord_user_id = $2",
-                    session["wallet_scope_id"], winner["user_id"], prize,
-                )
+            return
+        session["finish_retry_count"] = 0
         session["status"] = "ended"
         session["phase"] = "done"
         session["pot"] = prize
@@ -710,13 +726,19 @@ class DiscordChamberManager:
         )
         self.sessions.pop(scope_id, None)
 
-    async def cancel(self, scope_id: str, user_id: str) -> int:
+    async def _retry_finish(self, scope_id: str) -> None:
+        await asyncio.sleep(RETRY_SECONDS)
+        session = self.sessions.get(scope_id)
+        if session and session["status"] == "active" and session["phase"] == "settling":
+            await self._finish(scope_id, session)
+
+    async def cancel(self, scope_id: str, user_id: str, is_admin: bool = False) -> int:
         async with self._lock(scope_id):
             session = self.sessions.get(scope_id)
             if not session or session["status"] != "lobby":
                 raise ValueError("Only an open lobby can be cancelled.")
-            if user_id != session["host_id"]:
-                raise ValueError("Only the host can cancel the lobby.")
+            if user_id != session["host_id"] and not is_admin:
+                raise ValueError("Only the host or a server administrator can cancel the lobby.")
             refunded = 0
             async with self.pool.acquire() as conn:
                 async with conn.transaction():
@@ -764,6 +786,7 @@ class DiscordChamberManager:
         if not session or session["status"] != "active":
             return
         await self._send(scope_id, "🌑 THE CHAMBER FLICKERS BACK TO LIFE. The game resumes.")
+        await asyncio.sleep(3)
         await self.run_round(scope_id)
 
 
