@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "shared" / "game-rules" / "python"))
 
 from eclipse_rps import resolve_rps
 from discord_runtime.chamber import DiscordChamberManager
+from discord_runtime.banat_queue import DurableBanatQueue
 from discord_runtime.social_games import render_social_game
 from discord_runtime.game_rules import (
     BALL_ANSWERS, EXAM_QUESTIONS, GAME_COINS, GAME_XP, MAX_BET, RIDDLES, TRIVIA_QUESTIONS,
@@ -793,6 +794,9 @@ class EclipseBot(commands.Bot):
             emit("pending_wagers_refunded", count=recovered)
         self.chamber = DiscordChamberManager(self, self.store.pool, logger=__import__("logging").getLogger("eclipse.discord.chamber"))
         await self.chamber.initialize()
+        self.banat_queue = DurableBanatQueue(self.store.pool, self._send_banat_queue_message)
+        await self.banat_queue.initialize()
+        await self.banat_queue.resume()
         async with self.store.pool.acquire() as connection:
             await connection.execute("""
                 CREATE TABLE IF NOT EXISTS eclipse_discord_moderation_settings (
@@ -878,6 +882,12 @@ class EclipseBot(commands.Bot):
             if reply:
                 await message.channel.send(reply, allowed_mentions=discord.AllowedMentions.none())
 
+    async def _send_banat_queue_message(self, channel_id: str, content: str) -> None:
+        channel = self.get_channel(int(channel_id))
+        if channel is None:
+            channel = await self.fetch_channel(int(channel_id))
+        await channel.send(content[:1900], allowed_mentions=discord.AllowedMentions.none())
+
     async def on_ready(self) -> None:
         emit("ready", user=str(self.user), user_id=str(self.user.id if self.user else ""))
         if self._heartbeat_task is None or self._heartbeat_task.done():
@@ -905,6 +915,9 @@ class EclipseBot(commands.Bot):
                 pass
             self._heartbeat_task = None
         try:
+            if getattr(self, "banat_queue", None) is not None:
+                await self.banat_queue.shutdown()
+                self.banat_queue = None
             if self.chamber is not None:
                 await self.chamber.shutdown()
                 self.chamber = None
@@ -1125,27 +1138,28 @@ async def banat_command(
     ):
         await interaction.response.send_message("Manage Messages permission is required in a server.", ephemeral=True)
         return
-    key = (str(interaction.guild.id), str(interaction.channel_id))
+    queue = getattr(bot, "banat_queue", None)
+    if queue is None:
+        await interaction.response.send_message("Durable Banat queue is not ready.", ephemeral=True)
+        return
+    guild_id, channel_id = str(interaction.guild.id), str(interaction.channel_id)
     selected_action = action.value
-    current = BANAT_JOBS.get(key)
     if selected_action == "status":
-        if current and not current["task"].done():
+        status = await queue.status(guild_id, channel_id)
+        if not status:
+            await interaction.response.send_message("No Banat queue is running in this channel.", ephemeral=True)
+        else:
             await interaction.response.send_message(
-                f"Banat is running: {current['sent']}/{current['total']} messages sent.",
+                f"Banat {status['status']}: {status['sent_count']}/{status['total']} messages sent.",
                 ephemeral=True,
             )
-        else:
-            await interaction.response.send_message("No Banat queue is running in this channel.", ephemeral=True)
         return
     if selected_action == "stop":
-        if not current or current["task"].done():
-            await interaction.response.send_message("No Banat queue is running in this channel.", ephemeral=True)
-            return
-        current["task"].cancel()
-        await interaction.response.send_message("Banat queue stopped.", ephemeral=True)
-        return
-    if current and not current["task"].done():
-        await interaction.response.send_message("A Banat queue is already running here. Stop it before starting another.", ephemeral=True)
+        stopped = await queue.stop(guild_id, channel_id)
+        await interaction.response.send_message(
+            "Banat queue stopped." if stopped else "No Banat queue is running in this channel.",
+            ephemeral=True,
+        )
         return
     if mode is None:
         await interaction.response.send_message("Choose Normal Spam, Dogmode, or Custom Text.", ephemeral=True)
@@ -1153,8 +1167,9 @@ async def banat_command(
     if mode.value == "custom" and text is None:
         await interaction.response.send_message("Provide the exact Custom Text to send.", ephemeral=True)
         return
-    requested_count = 1 if mode.value == "custom" else (
-        min(int(count or (100 if mode.value == "normal" else 200)), 100 if mode.value == "normal" else 200)
+    requested_count = 1 if mode.value == "custom" else min(
+        int(count or (100 if mode.value == "normal" else 200)),
+        100 if mode.value == "normal" else 200,
     )
     await interaction.response.defer(thinking=True, ephemeral=True)
     try:
@@ -1162,33 +1177,20 @@ async def banat_command(
         if not result.get("ok"):
             await interaction.followup.send(str(result.get("error") or "Banat mode failed."), ephemeral=True)
             return
-        messages = [str(item)[:1900] for item in result.get("messages", []) if str(item)]
+        messages = [str(item)[:1900] for item in result.get("messages", []) if str(item).strip()]
         if not messages:
             await interaction.followup.send("The selected Banat mode returned no messages.", ephemeral=True)
             return
-        channel = interaction.channel
-        async def run_queue() -> None:
-            job = BANAT_JOBS.get(key)
-            if job is None:
-                return
-            try:
-                for content in messages:
-                    await channel.send(content, allowed_mentions=discord.AllowedMentions.none())
-                    job["sent"] += 1
-                    if job["sent"] < job["total"]:
-                        await asyncio.sleep(2.5)
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                emit("banat_queue_failed", guild_id=key[0], channel_id=key[1], error_type=type(error).__name__)
-            finally:
-                if BANAT_JOBS.get(key) is job:
-                    BANAT_JOBS.pop(key, None)
-        job = {"task": None, "sent": 0, "total": len(messages)}
-        BANAT_JOBS[key] = job
-        job["task"] = asyncio.create_task(run_queue())
+        try:
+            status = await queue.start(
+                guild_id, channel_id, str(interaction.user.id), mode.value, messages, interval_seconds=2.5
+            )
+        except RuntimeError as error:
+            await interaction.followup.send(str(error), ephemeral=True)
+            return
         await interaction.followup.send(
-            f"Banat queue started: {len(messages)} message(s), 2.5-second interval. Use /banat action:stop to cancel.",
+            f"Banat queue started: {status['total']} messages at 2.5-second intervals. "
+            "Progress is saved and resumes after a runtime restart.",
             ephemeral=True,
         )
     except asyncio.TimeoutError:
