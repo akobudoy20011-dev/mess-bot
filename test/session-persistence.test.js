@@ -20,7 +20,9 @@ assert(indexSource.includes("persistFacebookSessionState(appState)"));
 assert(indexSource.includes("encryptSessionState"));
 assert(indexSource.includes("decryptSessionState"));
 assert(indexSource.includes("Replacement session was rejected; the existing Messenger session remains active."));
-assert(indexSource.includes("void initializeMessengerSession();"));
+assert(indexSource.includes("restoreMessengerRuntimeState({ defaultEnabled: true })"));
+assert.match(indexSource, /async function startMessengerRuntime\(\)[\\s\\S]{0,1800}await initializeMessengerSession\(\)/);
+assert.match(indexSource, /function attemptLogin\(\) \\{[\\s\\S]{0,220}if \\(dashboardBotPaused\\)/);
 
 assert(dbSource.includes("messenger_session_states"));
 assert(dbSource.includes("RENDER_SERVICE_ID"));
