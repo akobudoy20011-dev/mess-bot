@@ -218,12 +218,12 @@ test("Discord Banat bridge preserves exact custom text and appends the Dogmode p
 
 
 test("Discord AI bridge routes namespaced Discord identities through the Messenger AI handler privately", async () => {
-  let call;
+  const calls = [];
   const bridge = createDiscordRpgBridge({
     handleRpgCommand: async () => false,
     handleAiMessage: async (api, event, text) => {
-      call = { event, text };
-      await api.sendMessage("Private AI reply.", event.threadID, () => {});
+      calls.push({ event, text });
+      await api.sendMessage(text === "!lucien" ? "Session greeting." : "Private AI reply.", event.threadID, () => {});
       return true;
     },
     handleRpgCharacterMessage: async () => false,
