@@ -3,6 +3,8 @@
 function createDiscordRpgBridge({
   handleRpgCommand,
   handleAiMessage,
+  normalSpamLines = [],
+  dogmodeLines = [],
   handleRpgCharacterMessage,
   matchesRpgCharacterCommand,
   handleLoveQuestCommand,
@@ -45,6 +47,42 @@ function createDiscordRpgBridge({
         ephemeral,
       });
       return true;
+    }
+    if (event.type === "banat_command") {
+      const requestId = String(event.request_id || "");
+      const respond = payload => sendToChild({
+        type: "banat_response",
+        request_id: requestId,
+        ...payload,
+      });
+      try {
+        const mode = String(event.mode || "").trim().toLowerCase();
+        const displayName = String(event.display_name || "Discord Player").trim().slice(0, 80);
+        let message = "";
+        if (mode === "normal") {
+          if (!Array.isArray(normalSpamLines) || !normalSpamLines.length) {
+            throw new Error("The Normal Spam reply pool is unavailable.");
+          }
+          message = String(normalSpamLines[Math.floor(Math.random() * normalSpamLines.length)] || "");
+        } else if (mode === "dogmode") {
+          if (!Array.isArray(dogmodeLines) || !dogmodeLines.length) {
+            throw new Error("The Dogmode reply pool is unavailable.");
+          }
+          message = String(dogmodeLines[Math.floor(Math.random() * dogmodeLines.length)] || "") + " -" + displayName;
+        } else if (mode === "custom") {
+          message = String(event.text ?? "");
+          if (!message.trim()) throw new Error("Custom Text cannot be empty.");
+          if (message.length > 1800) throw new Error("Custom Text must be 1,800 characters or fewer.");
+        } else {
+          throw new Error("Choose Normal Spam, Dogmode, or Custom Text.");
+        }
+        await respond({ ok: true, message });
+        return true;
+      } catch (error) {
+        logger.error?.("[ECLIPSE BANAT] Discord command failed:", error?.message || error);
+        await respond({ ok: false, error: String(error?.message || "Banat mode failed.").slice(0, 300) });
+        return true;
+      }
     }
     if (event.type === "ai_command") {
       const requestId = String(event.request_id || "");
