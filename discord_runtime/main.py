@@ -8,6 +8,7 @@ import random
 import signal
 import sys
 import time
+import uuid
 from pathlib import Path
 
 import discord
@@ -30,11 +31,51 @@ from discord_runtime.game_rules import (
 )
 
 EVENT_PREFIX = "ECLIPSE_DISCORD_EVENT "
-ACTIVE_SESSIONS: set[tuple[str, str]] = set()
+ACTIVE_SESSIONS: set[tuple[str, str]] = set()\nPENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}\nACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
 
 
 def emit(kind: str, **payload) -> None:
     print(EVENT_PREFIX + json.dumps({"type": kind, **payload}), flush=True)
+
+
+async def read_parent_responses() -> None:
+    """Resolve requests sent to the Node host over the child's stdin pipe."""
+    while True:
+        line = await asyncio.to_thread(sys.stdin.readline)
+        if not line:
+            return
+        try:
+            payload = json.loads(line)
+        except (TypeError, json.JSONDecodeError):
+            emit("ipc_invalid_response")
+            continue
+        if payload.get("type") != "rpg_response":
+            continue
+        request_id = str(payload.get("request_id", ""))
+        future = PENDING_RPG_RESPONSES.get(request_id)
+        if future is not None and not future.done():
+            future.set_result(payload)
+
+
+async def request_rpg_command(interaction: discord.Interaction, command: str,
+                              target: discord.User | None = None) -> dict:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_RPG_RESPONSES[request_id] = future
+    emit(
+        "rpg_command",
+        request_id=request_id,
+        command=command,
+        guild_id=str(interaction.guild_id) if interaction.guild_id else None,
+        channel_id=str(interaction.channel_id),
+        user_id=str(interaction.user.id),
+        display_name=str(interaction.user.display_name),
+        target_user_id=str(target.id) if target else None,
+    )
+    try:
+        return await asyncio.wait_for(future, timeout=70)
+    finally:
+        PENDING_RPG_RESPONSES.pop(request_id, None)
 
 
 def scope_for(interaction: discord.Interaction) -> str:
@@ -618,6 +659,52 @@ class EclipseBot(commands.Bot):
 bot = EclipseBot()
 
 
+@bot.tree.command(name="rpg", description="Play the complete ECLIPSE RPG system")
+@app_commands.describe(
+    command="RPG command and mode, e.g. help, profile, hunt, attack, dungeon enter",
+    target="Optional player target for invite, ambush, or owner tools",
+)
+async def rpg_command(
+    interaction: discord.Interaction,
+    command: app_commands.Range[str, 1, 500],
+    target: discord.User | None = None,
+) -> None:
+    scope = str(interaction.guild_id or interaction.channel_id)
+    key = (scope, str(interaction.user.id))
+    if key in ACTIVE_RPG_COMMANDS:
+        await interaction.response.send_message(
+            "Finish your current RPG command before starting another one.", ephemeral=True
+        )
+        return
+    ACTIVE_RPG_COMMANDS.add(key)
+    await interaction.response.defer(thinking=True)
+    try:
+        result = await request_rpg_command(interaction, command, target)
+    except asyncio.TimeoutError:
+        await interaction.followup.send(
+            "The RPG host did not respond in time. Check the ECLIPSE runtime logs before retrying."
+        )
+        return
+    except Exception as error:
+        emit("rpg_command_failed", error_type=type(error).__name__)
+        await interaction.followup.send("The RPG command could not be completed.")
+        return
+    finally:
+        ACTIVE_RPG_COMMANDS.discard(key)
+
+    if not result.get("ok"):
+        await interaction.followup.send(str(result.get("error") or "The RPG command failed.")[:1900])
+        return
+    messages = result.get("messages") or []
+    if not messages:
+        messages = ["RPG command completed."]
+    for message in messages:
+        content = str(message)
+        chunks = [content[index:index + 1900] for index in range(0, len(content), 1900)] or [""]
+        for chunk in chunks:
+            await interaction.followup.send(chunk)
+
+
 @bot.tree.command(name="games", description="Show the ECLIPSE games available on Discord")
 async def games_command(interaction: discord.Interaction) -> None:
     await interaction.response.send_message(
@@ -634,7 +721,7 @@ async def games_command(interaction: discord.Interaction) -> None:
         "/game 8ball · Magic 8-Ball\n"
         "/game exam · mixed 20-question examination\n/exam · mixed or subject-specific 20-question exam\n"
         "/daily · daily reward · /work · hourly work shift\n/chamber · multiplayer Last Chamber\n"
-        "/social · Social Chaos games",
+        "/social · Social Chaos games\\n"\n        "/rpg command:<mode> · Full Messenger RPG command system",
         ephemeral=True,
     )
 
