@@ -719,6 +719,7 @@ async def rpg_command(
     if not result.get("ok"):
         await interaction.followup.send(str(result.get("error") or "The RPG command failed.")[:1900])
         return
+    private_response = bool(result.get("ephemeral"))
     messages = result.get("messages") or []
     if not messages:
         messages = ["RPG command completed."]
@@ -726,7 +727,7 @@ async def rpg_command(
         content = str(message)
         chunks = [content[index:index + 1900] for index in range(0, len(content), 1900)] or [""]
         for chunk in chunks:
-            await interaction.followup.send(chunk)
+            await interaction.followup.send(chunk, ephemeral=private_response)
 
 
 @bot.tree.command(name="games", description="Show the ECLIPSE games available on Discord")
