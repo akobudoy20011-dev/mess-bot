@@ -165,5 +165,33 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
                 {"target"},
             )
 
+
+    def test_core_messenger_games_have_direct_discord_slash_commands(self):
+        expected = {
+            "rps", "roll", "coinflip", "guess", "trivia", "blackjack",
+            "slots", "math", "riddle", "8ball", "flip", "slot", "bj", "8-ball",
+        }
+        actual = {command.name for command in bot.tree.get_commands()}
+        self.assertTrue(expected.issubset(actual))
+
+    def test_direct_game_aliases_keep_their_required_inputs(self):
+        expected_parameters = {
+            "rps": {"choice"},
+            "roll": {"wager", "sides", "tier"},
+            "coinflip": {"wager", "choice"},
+            "guess": {"minimum", "maximum", "wager"},
+            "blackjack": {"wager"},
+            "slots": {"wager"},
+            "8ball": {"question"},
+        }
+        for name, expected in expected_parameters.items():
+            with self.subTest(command=name):
+                command = bot.tree.get_command(name)
+                self.assertIsNotNone(command)
+                self.assertEqual(
+                    {option.name for option in command.parameters},
+                    expected,
+                )
+
 if __name__ == "__main__":
     unittest.main()
