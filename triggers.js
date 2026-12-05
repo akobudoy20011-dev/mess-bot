@@ -680,8 +680,8 @@ function getRecentBanatInteraction(threadId, senderId, addresseeId = null) {
     state.interactions
       .filter((edge) =>
         now - Number(edge.at || 0) < BANAT_INTERACTION_TTL_MS &&
-        String(edge.senderId || "") === sender &&
-        (!addressee || String(edge.addresseeId || "") === addressee)
+        sameBanatIdentity(edge.senderId, sender) &&
+        (!addressee || sameBanatIdentity(edge.addresseeId, addressee))
       )
       .sort((a, b) => Number(b.at || 0) - Number(a.at || 0))[0] ||
     null
