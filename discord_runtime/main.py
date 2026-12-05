@@ -2105,6 +2105,44 @@ async def chamber_command(
 
 
 
+
+# Preserve Messenger's !roulette and !lastchamber Last Chamber aliases.
+def _make_chamber_alias():
+    async def callback(
+        interaction: discord.Interaction,
+        action: app_commands.Choice[str],
+        wager: app_commands.Range[int, 100_000, 2_000_000] | None = None,
+        mode: app_commands.Choice[str] | None = None,
+    ) -> None:
+        await chamber_command.callback(interaction, action, wager, mode)
+
+    callback = app_commands.choices(action=[
+        app_commands.Choice(name="Create lobby", value="create"),
+        app_commands.Choice(name="Join lobby", value="join"),
+        app_commands.Choice(name="Join jackpot", value="jackpot"),
+        app_commands.Choice(name="Leave lobby", value="leave"),
+        app_commands.Choice(name="Start game", value="start"),
+        app_commands.Choice(name="Status", value="status"),
+        app_commands.Choice(name="Cash out", value="cashout"),
+        app_commands.Choice(name="Continue", value="continue"),
+        app_commands.Choice(name="Cancel lobby", value="cancel"),
+        app_commands.Choice(name="History", value="history"),
+        app_commands.Choice(name="Rules", value="rules"),
+    ])(callback)
+    return app_commands.choices(mode=[
+        app_commands.Choice(name="Standard · 2+ players", value="standard"),
+        app_commands.Choice(name="Jackpot · 4+ players", value="jackpot"),
+    ])(callback)
+
+
+for _chamber_alias in ("roulette", "lastchamber"):
+    bot.tree.add_command(app_commands.Command(
+        name=_chamber_alias,
+        description="Play ECLIPSE Last Chamber",
+        callback=_make_chamber_alias(),
+    ))
+
+
 # Messenger exposes Social Chaos as individual commands (for example !rizz and
 # !compat). Keep the grouped /social command, while also registering native
 # Discord slash-command equivalents so each Messenger mode is directly usable.
@@ -2155,6 +2193,24 @@ bot.tree.add_command(app_commands.Command(
     description="Run the ECLIPSE compatibility check for two names",
     callback=_make_social_alias("compat"),
 ))
+
+# Messenger's !vibes / !social / !socialgames aliases open the Social Chaos menu.
+async def _social_menu_alias(interaction: discord.Interaction) -> None:
+    await interaction.response.send_message(
+        "♡ SOCIAL CHAOS ♡\\n"
+        "Single-player: /rizz /simp /clown /aura /npc /delulu /menace /grass /bro /roast\\n"
+        "Pair games: /compat /ship /battle\\n"
+        "Use /social mode:rules for the full rules.",
+        ephemeral=True,
+    )
+
+
+for _social_alias in ("vibes", "socialgames"):
+    bot.tree.add_command(app_commands.Command(
+        name=_social_alias,
+        description="Open the ECLIPSE Social Chaos menu",
+        callback=_social_menu_alias,
+    ))
 
 
 
