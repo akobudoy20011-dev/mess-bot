@@ -132,6 +132,39 @@ test("Discord active AI sessions answer ordinary authorized channel messages", a
 });
 
 
+test("Discord Jaiden target mode ignores non-target speakers while enabled", async () => {
+  let triggerCalled = false;
+  const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
+    db: {
+      async setUserDisplayName() {},
+      async getBanatThreadTarget() {
+        return { target_user_id: "discord:11", target_name: "Target One" };
+      },
+    },
+    getTriggerReply: async () => { triggerCalled = true; return "should not send"; },
+    scoreBanatAddressContext: () => { throw new Error("ambient scorer must not run"); },
+    getBanatConversationReply: async () => "should not run",
+    jaidenRuntime: {
+      async isEnabled() { return true; },
+      async handleCommand() { return true; },
+      async onMessage() { return true; },
+      async start() {},
+      stop() {},
+    },
+    logger: { warn() {}, error() {} },
+  });
+  let response;
+  await bridge({
+    type: "banat_incoming_message", request_id: "non-target-message",
+    guild_id: "77", channel_id: "88", user_id: "22",
+    display_name: "Other Member", message: "hello",
+  }, payload => { response = payload; });
+  assert.equal(triggerCalled, false);
+  assert.equal(response.message, "");
+});
+
+
 test("Discord selected Jaiden target uses the Messenger Jaiden pool and persisted reply queue", async () => {
   let triggerOptions;
   let queued;
