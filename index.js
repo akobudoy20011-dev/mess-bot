@@ -15346,16 +15346,33 @@ async function startMessengerRuntime() {
   };
 }
 
-registerMessengerRuntimeAdapter({
-  start: startMessengerRuntime,
-  stop: stopMessengerRuntime,
-  health: () => messengerRuntimeActive && Boolean(activeMessengerApi && activeListenerGeneration > 0),
-});
-
-restoreMessengerRuntimeState({ defaultEnabled: true })
-  .then((status) => {
-    console.log("[MESSENGER RUNTIME] Restored platform state:", status.state);
-  })
-  .catch((error) => {
-    console.error("[MESSENGER RUNTIME] Could not restore platform state:", error?.message || error);
+let messengerRuntimeAdapterRegistered = false;
+try {
+  registerMessengerRuntimeAdapter({
+    start: startMessengerRuntime,
+    stop: stopMessengerRuntime,
+    health: () => messengerRuntimeActive && Boolean(activeMessengerApi && activeListenerGeneration > 0),
   });
+  messengerRuntimeAdapterRegistered = true;
+} catch (error) {
+  console.error("[MESSENGER RUNTIME] Platform supervisor is unavailable; starting Messenger in legacy-safe mode:", error?.message || error);
+}
+
+function startMessengerWithFallback(reason) {
+  void startMessengerRuntime().catch((error) => {
+    console.error("[MESSENGER RUNTIME] " + reason + " startup failed:", error?.message || error);
+  });
+}
+
+if (messengerRuntimeAdapterRegistered) {
+  restoreMessengerRuntimeState({ defaultEnabled: true })
+    .then((status) => {
+      console.log("[MESSENGER RUNTIME] Restored platform state:", status.state);
+    })
+    .catch((error) => {
+      console.error("[MESSENGER RUNTIME] Could not restore platform state; attempting safe Messenger startup:", error?.message || error);
+      startMessengerWithFallback("Supervisor restore fallback");
+    });
+} else {
+  startMessengerWithFallback("Legacy supervisor fallback");
+}
