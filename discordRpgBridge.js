@@ -19,7 +19,7 @@ function createDiscordRpgBridge({ handleRpgCommand, db, logger = console } = {})
 
     try {
       if (!requestId) throw new Error("Missing RPG request identifier.");
-      const command = String(event.command || "").trim().replace(/^!rpg\s*/i, "");
+      const command = String(event.command || "").trim();
       if (!command || command.length > 500) {
         throw new Error("Enter an RPG command (maximum 500 characters).");
       }
