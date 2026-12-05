@@ -35,6 +35,7 @@ from discord_runtime.game_rules import (
 EVENT_PREFIX = "ECLIPSE_DISCORD_EVENT "
 ACTIVE_SESSIONS: set[tuple[str, str]] = set()
 PENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}
+PENDING_AI_RESPONSES: dict[str, asyncio.Future] = {}
 ACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
 MESSAGE_WINDOWS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 AUTOMOD_ENABLED: dict[str, bool] = {}
@@ -65,10 +66,11 @@ async def read_parent_responses() -> None:
             if not isinstance(payload, dict):
                 emit("ipc_invalid_response")
                 continue
-            if payload.get("type") not in {"rpg_response", "rpg_visibility_response"}:
+            if payload.get("type") not in {"rpg_response", "rpg_visibility_response", "ai_response"}:
                 continue
             request_id = str(payload.get("request_id", ""))
-            future = PENDING_RPG_RESPONSES.get(request_id)
+            pending = PENDING_AI_RESPONSES if payload.get("type") == "ai_response" else PENDING_RPG_RESPONSES
+            future = pending.get(request_id)
             if future is not None and not future.done():
                 future.set_result(payload)
     finally:
@@ -96,6 +98,25 @@ async def request_rpg_visibility(interaction: discord.Interaction, command: str)
         return True
     finally:
         PENDING_RPG_RESPONSES.pop(request_id, None)
+
+
+async def request_ai_command(interaction: discord.Interaction, message: str) -> dict:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_AI_RESPONSES[request_id] = future
+    emit(
+        "ai_command",
+        request_id=request_id,
+        message=message,
+        guild_id=str(interaction.guild_id) if interaction.guild_id else None,
+        channel_id=str(interaction.channel_id),
+        user_id=str(interaction.user.id),
+        display_name=str(interaction.user.display_name),
+    )
+    try:
+        return await asyncio.wait_for(future, timeout=55)
+    finally:
+        PENDING_AI_RESPONSES.pop(request_id, None)
 
 
 async def request_rpg_command(interaction: discord.Interaction, command: str,
@@ -886,6 +907,32 @@ async def games_command(
         "Use /games action:rules for complete rules or /games action:status for your profile.",
         ephemeral=True,
     )
+
+
+@bot.tree.command(name="ai", description="Chat privately with the ECLIPSE AI companion")
+@app_commands.describe(message="Message or AI control, e.g. hello, reset, off")
+async def ai_command(interaction: discord.Interaction, message: app_commands.Range[str, 1, 1000]) -> None:
+    await interaction.response.defer(thinking=True, ephemeral=True)
+    try:
+        result = await request_ai_command(interaction, str(message))
+        if not result.get("ok"):
+            await interaction.followup.send(str(result.get("error") or "The AI request failed."), ephemeral=True)
+            return
+        messages = result.get("messages") or ["No response was generated."]
+        for index, content in enumerate(messages):
+            safe_content = str(content)[:1900]
+            if index == 0:
+                await interaction.followup.send(safe_content, ephemeral=True)
+            else:
+                await interaction.followup.send(safe_content, ephemeral=True)
+    except asyncio.TimeoutError:
+        await interaction.followup.send(
+            "The AI provider did not respond in time. Check the AI provider settings and logs.",
+            ephemeral=True,
+        )
+    except Exception as error:
+        emit("ai_command_failed", error_type=type(error).__name__)
+        await interaction.followup.send("The AI request could not be completed.", ephemeral=True)
 
 
 @bot.tree.command(name="automod", description="Configure ECLIPSE Discord flood protection")
