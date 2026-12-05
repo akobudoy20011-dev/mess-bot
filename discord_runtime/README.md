@@ -30,6 +30,10 @@ The Discord bot lives inside the existing mess-bot repository. It is not a separ
 - /social: the 13 Social Chaos profile/pair games plus a rules mode; single-target and two-player modes are all exposed.
 - /chamber: multiplayer Last Chamber, standard and jackpot lobbies, wager-weighted elimination, timed cash-out windows, and persisted recovery.
 - /rpg: executes the existing Messenger RPG router through a bidirectional host IPC bridge; command syntax and game rules remain owned by the Messenger RPG modules.
+- /automod: per-server on/off/status control for native Discord message-flood protection; enabled servers automatically timeout members who send 9 messages within 8 seconds.
+- /moderate: native Discord warn, timeout, kick, and ban actions with action-specific permission and role-hierarchy checks.
+- /warnings: view the latest 10 persisted warnings for a member; /unban: unban by Discord user ID.
+- Discord message-content intent is enabled in code. It must also be enabled in the Discord Developer Portal. Messenger moderation handlers are not reused for Discord actions; Discord actions use Discord's own permission model and audit log.
 - RPG coverage includes profile/start, classes and skills, magic/spells/affinities, special moves, inventory/equipment, map/world/regions/locations, seasons/weather, property/buildings/defense, kingdoms/pledges/diplomacy, army/training/formations/regiments, marches/travel, combat/hunt/attack/defend/skills/items/casting, exploration, quests, dungeons, rest, scouting, raids/ambushes, guilds/armory/relics/raids, companions/pets, crafting/forge/loot, world bosses/events, siege campaigns, and special-access/GM tools.
 - The optional `target` user argument supplies the Messenger router's mention/reply target for commands that invite, ambush, or administer another player.
 - Character roleplay prefixes (for example `!dorian hello`) can be entered in the same command field; their conversations and the identity-locked Last Star quest return privately as ephemeral Discord replies.
