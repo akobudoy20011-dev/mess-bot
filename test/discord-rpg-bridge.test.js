@@ -7,6 +7,7 @@ const { handleRpgCommand } = require("../rpg");
 
 const defaultHandlers = {
   handleRpgCharacterMessage: async () => false,
+  matchesRpgCharacterCommand: () => false,
   handleLoveQuestCommand: async () => false,
   isSpecialPlayer: () => false,
   isEclipseAdmin: () => false,
@@ -195,4 +196,25 @@ test("configured private player exploration triggers Last Star discovery ephemer
   assert.equal(discovered, true);
   assert.equal(response.ephemeral, true);
   assert.deepEqual(response.messages, ["Exploration result.", "Private discovery."]);
+});
+
+test("Discord RPG visibility is classified before defer for characters and private quest users", async () => {
+  const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
+    db: { async setUserDisplayName() {} },
+    matchesRpgCharacterCommand: text => text.startsWith("!dorian"),
+    isSpecialPlayer: id => id === "discord:11",
+    logger: { error() {} },
+  });
+  const classify = async (user_id, command) => {
+    let response;
+    await bridge({
+      type: "rpg_visibility", request_id: "visibility-" + user_id + command,
+      user_id, command,
+    }, payload => { response = payload; });
+    return response;
+  };
+  assert.equal((await classify("22", "!dorian hello")).ephemeral, true);
+  assert.equal((await classify("11", "profile")).ephemeral, true);
+  assert.equal((await classify("22", "profile")).ephemeral, false);
 });
