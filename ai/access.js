@@ -15,6 +15,7 @@ function getAuthorizedUserId() {
 
 function isPrimaryUser(senderID) {
   const id = String(senderID || "").trim();
+  const rawId = id.startsWith("discord:") ? id.slice("discord:".length) : id;
 
   // Keep the explicit primary-user setting, but also recognize the
   // centralized ECLIPSE owner registry. Banat is intentionally owner-only,
@@ -24,7 +25,7 @@ function isPrimaryUser(senderID) {
   return Boolean(
     id &&
     (
-      (authorizedUserId && id === authorizedUserId) ||
+      (authorizedUserId && (id === authorizedUserId || rawId === authorizedUserId)) ||
       isOwner(id)
     )
   );
