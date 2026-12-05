@@ -38,6 +38,7 @@ PENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_AI_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_BANAT_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_TRIGGER_RESPONSES: dict[str, asyncio.Future] = {}
+PENDING_JAIDEN_RESPONSES: dict[str, asyncio.Future] = {}
 ACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
 MESSAGE_WINDOWS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 AUTOMOD_ENABLED: dict[str, bool] = {}
@@ -68,10 +69,10 @@ async def read_parent_responses() -> None:
             if not isinstance(payload, dict):
                 emit("ipc_invalid_response")
                 continue
-            if payload.get("type") not in {"rpg_response", "rpg_visibility_response", "ai_response", "banat_response", "banat_message_response"}:
+            if payload.get("type") not in {"rpg_response", "rpg_visibility_response", "ai_response", "banat_response", "banat_message_response", "jaiden_response"}:
                 continue
             request_id = str(payload.get("request_id", ""))
-            pending = PENDING_AI_RESPONSES if payload.get("type") == "ai_response" else PENDING_BANAT_RESPONSES if payload.get("type") == "banat_response" else PENDING_TRIGGER_RESPONSES if payload.get("type") == "banat_message_response" else PENDING_RPG_RESPONSES
+            pending = PENDING_AI_RESPONSES if payload.get("type") == "ai_response" else PENDING_BANAT_RESPONSES if payload.get("type") == "banat_response" else PENDING_TRIGGER_RESPONSES if payload.get("type") == "banat_message_response" else PENDING_JAIDEN_RESPONSES if payload.get("type") == "jaiden_response" else PENDING_RPG_RESPONSES
             future = pending.get(request_id)
             if future is not None and not future.done():
                 future.set_result(payload)
@@ -100,6 +101,25 @@ async def request_rpg_visibility(interaction: discord.Interaction, command: str)
         return True
     finally:
         PENDING_RPG_RESPONSES.pop(request_id, None)
+
+
+async def request_jaiden_command(interaction: discord.Interaction, target: discord.Member, context: str) -> dict:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_JAIDEN_RESPONSES[request_id] = future
+    emit(
+        "jaiden_command",
+        request_id=request_id,
+        guild_id=str(interaction.guild_id),
+        channel_id=str(interaction.channel_id),
+        user_id=str(interaction.user.id),
+        target_name=str(target.display_name),
+        context=context,
+    )
+    try:
+        return await asyncio.wait_for(future, timeout=10)
+    finally:
+        PENDING_JAIDEN_RESPONSES.pop(request_id, None)
 
 
 async def request_banat_trigger(message: discord.Message) -> dict:
@@ -962,6 +982,46 @@ async def games_command(
         "Use /games action:rules for complete rules or /games action:status for your profile.",
         ephemeral=True,
     )
+
+
+@bot.tree.command(name="jaiden", description="Generate a Jaiden Target line for a selected server member")
+@app_commands.default_permissions(manage_messages=True)
+@app_commands.describe(target="Member selected as the Jaiden Target", context="Choose the line personality")
+@app_commands.choices(context=[
+    app_commands.Choice(name="General", value="general"),
+    app_commands.Choice(name="Insult / Roast", value="insult"),
+    app_commands.Choice(name="Laugh", value="laugh"),
+    app_commands.Choice(name="Command", value="command"),
+    app_commands.Choice(name="Boast", value="boast"),
+    app_commands.Choice(name="Slow / Delayed", value="slow"),
+])
+async def jaiden_command(
+    interaction: discord.Interaction,
+    target: discord.Member,
+    context: app_commands.Choice[str] | None = None,
+) -> None:
+    if interaction.guild is None or not (
+        interaction.user.guild_permissions.manage_messages or
+        interaction.user.guild_permissions.administrator
+    ):
+        await interaction.response.send_message("Manage Messages permission is required in a server.", ephemeral=True)
+        return
+    if target.bot or target.id == interaction.user.id:
+        await interaction.response.send_message("Choose another human server member as the target.", ephemeral=True)
+        return
+    await interaction.response.defer(thinking=True, ephemeral=True)
+    try:
+        result = await request_jaiden_command(interaction, target, context.value if context else "general")
+        if not result.get("ok"):
+            await interaction.followup.send(str(result.get("error") or "Jaiden Target failed."), ephemeral=True)
+            return
+        await interaction.followup.send(
+            str(result.get("message") or "No Jaiden line was generated."),
+            ephemeral=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+    except asyncio.TimeoutError:
+        await interaction.followup.send("Jaiden Target did not respond in time.", ephemeral=True)
 
 
 @bot.tree.command(name="banat", description="Generate an ECLIPSE Normal Spam, Dogmode, or Custom Text reply")
