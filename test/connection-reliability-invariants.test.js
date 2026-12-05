@@ -97,9 +97,11 @@ test("dashboard disconnect stops only the active MQTT listener and preserves sha
   const routeEnd = index.indexOf('app.post(\n  "/api/dashboard/banat/disable-all"', routeStart);
   const route = index.slice(routeStart, routeEnd);
   assert.ok(routeStart >= 0 && routeEnd > routeStart, "dashboard disconnect route should exist");
-  assert.match(route, /detachActiveMessengerListener\(\)/);
-  assert.match(route, /listener_detach_failed/);
-  assert.match(route, /durable Facebook session checkpoint remains available/);
+  assert.match(route, /setPlatformRuntimeEnabled\("messenger", false, "dashboard-disconnect"\)/);
+  assert.match(route, /messenger_runtime_stopped/);
+  assert.match(route, /Discord and the dashboard remain online/);
+  assert.match(index, /async function stopMessengerRuntime\(\)[\s\S]{0,900}scope\.disposeAll\(\)/);
+  assert.match(index, /async function startMessengerRuntime\(\)[\s\S]{0,1800}await initializeMessengerSession\(\)/);
 });
 
 test("login callback and invocation failures share the same bounded backoff policy", () => {
