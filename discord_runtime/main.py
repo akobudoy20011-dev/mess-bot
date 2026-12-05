@@ -1041,6 +1041,18 @@ class EclipseBot(commands.Bot):
             "registered_command_count": len(self.tree.get_commands()),
             "active_game_sessions": len(ACTIVE_SESSIONS),
             "uptime_seconds": max(0, int(time.monotonic() - self._started_monotonic)),
+            "commands": [
+                {"name": str(command.name)[:80], "description": str(command.description or "")[:100]}
+                for command in self.tree.get_commands()
+            ],
+            "guilds": [
+                {
+                    "id": str(guild.id),
+                    "name": str(guild.name)[:100],
+                    "member_count": int(guild.member_count or len(guild.members)),
+                }
+                for guild in self.guilds
+            ],
         }
 
     async def on_app_command_completion(self, interaction: discord.Interaction, command) -> None:
