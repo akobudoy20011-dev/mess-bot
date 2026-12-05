@@ -87,6 +87,9 @@ async def request_rpg_visibility(interaction: discord.Interaction, command: str)
     except asyncio.TimeoutError:
         # Prefer privacy if the host cannot classify before Discord's 3s ACK deadline.
         return True
+    except Exception as error:
+        emit("rpg_visibility_failed", error_type=type(error).__name__)
+        return True
     finally:
         PENDING_RPG_RESPONSES.pop(request_id, None)
 
@@ -721,34 +724,41 @@ async def rpg_command(
         )
         return
     ACTIVE_RPG_COMMANDS.add(key)
-    private_response = await request_rpg_visibility(interaction, command)
-    await interaction.response.defer(thinking=True, ephemeral=private_response)
     try:
-        result = await request_rpg_command(interaction, command, target)
-    except asyncio.TimeoutError:
-        await interaction.followup.send(
-            "The RPG host did not respond in time. Check the ECLIPSE runtime logs before retrying."
-        )
-        return
-    except Exception as error:
-        emit("rpg_command_failed", error_type=type(error).__name__)
-        await interaction.followup.send("The RPG command could not be completed.")
-        return
+        private_response = await request_rpg_visibility(interaction, command)
+        await interaction.response.defer(thinking=True, ephemeral=private_response)
+        try:
+            result = await request_rpg_command(interaction, command, target)
+        except asyncio.TimeoutError:
+            await interaction.followup.send(
+                "The RPG host did not respond in time. Check the ECLIPSE runtime logs before retrying.",
+                ephemeral=private_response,
+            )
+            return
+        except Exception as error:
+            emit("rpg_command_failed", error_type=type(error).__name__)
+            await interaction.followup.send(
+                "The RPG command could not be completed.", ephemeral=private_response
+            )
+            return
+
+        response_is_private = bool(result.get("ephemeral", private_response))
+        if not result.get("ok"):
+            await interaction.followup.send(
+                str(result.get("error") or "The RPG command failed.")[:1900],
+                ephemeral=response_is_private,
+            )
+            return
+        messages = result.get("messages") or []
+        if not messages:
+            messages = ["RPG command completed."]
+        for message in messages:
+            content = str(message)
+            chunks = [content[index:index + 1900] for index in range(0, len(content), 1900)] or [""]
+            for chunk in chunks:
+                await interaction.followup.send(chunk, ephemeral=response_is_private)
     finally:
         ACTIVE_RPG_COMMANDS.discard(key)
-
-    if not result.get("ok"):
-        await interaction.followup.send(str(result.get("error") or "The RPG command failed.")[:1900])
-        return
-    private_response = bool(result.get("ephemeral"))
-    messages = result.get("messages") or []
-    if not messages:
-        messages = ["RPG command completed."]
-    for message in messages:
-        content = str(message)
-        chunks = [content[index:index + 1900] for index in range(0, len(content), 1900)] or [""]
-        for chunk in chunks:
-            await interaction.followup.send(chunk, ephemeral=private_response)
 
 
 @bot.tree.command(name="games", description="Show the ECLIPSE games available on Discord")
