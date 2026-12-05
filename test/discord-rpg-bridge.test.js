@@ -67,6 +67,35 @@ test("Discord RPG bridge rejects empty commands and never calls the RPG router",
   assert.match(response.error, /Enter an RPG command/);
 });
 
+test("Discord Banat bridge preserves exact custom text and appends the Dogmode player suffix", async () => {
+  const bridge = createDiscordRpgBridge({
+    handleRpgCommand: async () => false,
+    handleAiMessage: async () => false,
+    normalSpamLines: ["normal line"],
+    dogmodeLines: ["dog line"],
+    handleRpgCharacterMessage: async () => false,
+    matchesRpgCharacterCommand: () => false,
+    handleLoveQuestCommand: async () => false,
+    isSpecialPlayer: () => false,
+    isEclipseAdmin: () => false,
+    discoverLoveQuest: async () => false,
+    db: { async setUserDisplayName() {} },
+    logger: { error() {} },
+  });
+  const run = async (mode, text) => {
+    let response;
+    await bridge({
+      type: "banat_command", request_id: "banat-" + mode, mode,
+      text, display_name: "Player One",
+    }, payload => { response = payload; });
+    return response;
+  };
+  assert.equal((await run("normal")).message, "normal line");
+  assert.equal((await run("dogmode")).message, "dog line -Player One");
+  assert.equal((await run("custom", "  exact custom  ")).message, "  exact custom  ");
+});
+
+
 test("Discord AI bridge routes namespaced Discord identities through the Messenger AI handler privately", async () => {
   let call;
   const bridge = createDiscordRpgBridge({
