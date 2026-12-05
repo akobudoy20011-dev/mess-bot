@@ -10,6 +10,8 @@ on:
       - "discordRpgBridge.js"
       - "permissions.js"
       - "test/discord-rpg-bridge.test.js"
+      - "test/love-quest-discord-identity.test.js"
+      - "rpg/love-quest.js"
       - "platformRuntimeControl.js"
       - "bootstrap.js"
       - "index.js"
@@ -63,7 +65,7 @@ jobs:
       - name: Check Node runtime integration syntax
         run: node --check discordRuntimeAdapter.js && node --check discordRpgBridge.js && node --check platformRuntimeControl.js && node --check permissions.js && node --check bootstrap.js && node --check index.js
       - name: Test Node runtime lifecycle and platform controls
-        run: node --test test/discord-runtime-adapter.test.js test/discord-rpg-bridge.test.js test/platform-runtime-control.test.js test/game-catalog.test.js
+        run: node --test test/discord-runtime-adapter.test.js test/discord-rpg-bridge.test.js test/love-quest-discord-identity.test.js test/platform-runtime-control.test.js test/game-catalog.test.js
       - name: Compile Python runtime
         run: python -m compileall -q discord_runtime
       - name: Test Discord game rules
