@@ -3,6 +3,7 @@
 function createDiscordRpgBridge({
   handleRpgCommand,
   handleAiMessage,
+  getTriggerReply,
   normalSpamLines = [],
   dogmodeLines = [],
   handleRpgCharacterMessage,
@@ -47,6 +48,51 @@ function createDiscordRpgBridge({
         ephemeral,
       });
       return true;
+    }
+    if (event.type === "banat_incoming_message") {
+      const requestId = String(event.request_id || "");
+      try {
+        if (typeof getTriggerReply !== "function") return false;
+        const rawText = String(event.message || "").trim();
+        if (!rawText || rawText.length > 2000) return false;
+        const guildId = String(event.guild_id || "");
+        const channelId = String(event.channel_id || "");
+        const userId = String(event.user_id || "");
+        if (!guildId || !channelId || !userId) return false;
+        const threadID = `discord:guild:${guildId}:channel:${channelId}`;
+        const senderID = `discord:${userId}`;
+        const eventForTrigger = {
+          threadID,
+          senderID,
+          body: rawText,
+          messageID: String(event.message_id || ""),
+          mentions: {},
+          messageReply: event.reply_user_id ? { senderID: "discord:" + String(event.reply_user_id) } : null,
+          isGroup: true,
+        };
+        const api = {
+          getUserInfo(_id, callback) {
+            if (typeof callback === "function") callback(null, []);
+            return Promise.resolve([]);
+          },
+        };
+        const reply = await getTriggerReply(rawText, senderID, threadID, api, eventForTrigger);
+        if (reply) {
+          sendToChild({
+            type: "banat_message_response",
+            request_id: requestId,
+            message: String(reply).slice(0, 1900),
+            channel_id: channelId,
+          });
+        } else {
+          sendToChild({ type: "banat_message_response", request_id: requestId, message: "", channel_id: channelId });
+        }
+        return true;
+      } catch (error) {
+        logger.warn?.("[ECLIPSE BANAT] Trigger handler failed:", error?.message || error);
+        sendToChild({ type: "banat_message_response", request_id: requestId, message: "", error: true });
+        return true;
+      }
     }
     if (event.type === "banat_command") {
       const requestId = String(event.request_id || "");
