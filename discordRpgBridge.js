@@ -91,12 +91,12 @@ function createDiscordRpgBridge({
       // gate. Non-authorized players receive no information that it exists.
       if (/^!rpg(?:\\s|$)/i.test(rpgText) &&
           (isSpecialPlayer(senderID) || isEclipseAdmin(senderID))) {
-        privateResponse = true;
         const rpgArgs = rpgText.trim().split(/\\s+/).slice(1);
         const loveQuestHandled = await handleLoveQuestCommand(
           api, threadID, senderID, rpgArgs,
         );
         if (loveQuestHandled) {
+          privateResponse = true;
           await respond({ ok: true, handled: true, ephemeral: true, messages });
           return true;
         }
@@ -104,8 +104,7 @@ function createDiscordRpgBridge({
 
       const handled = await handleRpgCommand(api, eventForRpg, rpgText, rpgText);
       if (/^!rpg\\s+explore(?:\\s|$)/i.test(rpgText) && isSpecialPlayer(senderID)) {
-        privateResponse = true;
-        await discoverLoveQuest(api, threadID, senderID);
+        privateResponse = Boolean(await discoverLoveQuest(api, threadID, senderID));
       }
       if (!handled && messages.length === 0) {
         messages.push("That RPG command is not recognized. Use /rpg command:help.");
