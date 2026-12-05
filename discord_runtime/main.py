@@ -716,7 +716,7 @@ async def rpg_command(
     command: app_commands.Range[str, 1, 500],
     target: discord.User | None = None,
 ) -> None:
-    scope = str(interaction.guild_id or interaction.channel_id)
+    scope = scope_for(interaction)
     key = (scope, str(interaction.user.id))
     if key in ACTIVE_RPG_COMMANDS:
         await interaction.response.send_message(
