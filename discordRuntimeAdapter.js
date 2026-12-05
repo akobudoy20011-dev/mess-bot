@@ -101,6 +101,7 @@ function createDiscordRuntimeAdapter(options = {}) {
     let readyResolve;
     let readyReject;
     let spawnError = null;
+    let childFailureMessage = null;
     let exitInfo = null;
     let stopped = false;
     const readyPromise = new Promise((resolve, reject) => {
@@ -111,7 +112,7 @@ function createDiscordRuntimeAdapter(options = {}) {
       child.once("exit", (code, signal) => {
         exitInfo = { code, signal };
         if (!stopped) {
-          readyReject(new Error("Discord child exited before or during readiness (code " + code + ")."));
+          readyReject(new Error(childFailureMessage || "Discord child exited before or during readiness (code " + code + ")."));
         }
         resolve(exitInfo);
       });
@@ -150,7 +151,8 @@ function createDiscordRuntimeAdapter(options = {}) {
       }
       if (event.type === "ready") readyResolve();
       if (event.type === "fatal") {
-        logger.error?.("[DISCORD child] " + redact(event.message || event.error_type, token));
+        childFailureMessage = redact(event.message || event.error_type, token).slice(0, 500);
+        logger.error?.("[DISCORD child] " + childFailureMessage);
       }
       if (typeof options.onEvent === "function") {
         const sendToChild = payload => {
@@ -175,7 +177,11 @@ function createDiscordRuntimeAdapter(options = {}) {
       }
     });
     child.stderr?.on("data", chunk => {
-      logger.warn?.("[DISCORD child] " + redact(String(chunk).trim(), token).slice(0, 1000));
+      const message = redact(String(chunk).trim(), token).slice(0, 1000);
+      if (/\\b429\\b|global rate limit|blocked from accessing our api/i.test(message)) {
+        childFailureMessage = message.slice(0, 500);
+      }
+      if (message) logger.warn?.("[DISCORD child] " + message);
     });
 
     let startupTimer;
@@ -195,7 +201,7 @@ function createDiscordRuntimeAdapter(options = {}) {
         healthReason() {
           if (stopped) return "Discord runtime is stopped.";
           if (spawnError) return "Discord runtime could not be launched.";
-          if (exitInfo) return "Discord child exited (code " + exitInfo.code + ").";
+          if (exitInfo) return childFailureMessage || ("Discord child exited (code " + exitInfo.code + ").");
           if (lastHeartbeatAt === 0 || Date.now() - lastHeartbeatAt > heartbeatTimeoutMs) {
             return "Discord gateway heartbeat is stale.";
           }
