@@ -67,6 +67,41 @@ test("Discord RPG bridge rejects empty commands and never calls the RPG router",
   assert.match(response.error, /Enter an RPG command/);
 });
 
+test("Discord message trigger bridge evaluates explicit trigger pools without changing unrelated event routing", async () => {
+  let input;
+  const bridge = createDiscordRpgBridge({
+    handleRpgCommand: async () => false,
+    handleAiMessage: async () => false,
+    getTriggerReply: async (text, senderId, threadId) => {
+      input = { text, senderId, threadId };
+      return "triggered reply";
+    },
+    normalSpamLines: [],
+    dogmodeLines: [],
+    handleRpgCharacterMessage: async () => false,
+    matchesRpgCharacterCommand: () => false,
+    handleLoveQuestCommand: async () => false,
+    isSpecialPlayer: () => false,
+    isEclipseAdmin: () => false,
+    discoverLoveQuest: async () => false,
+    db: { async setUserDisplayName() {} },
+    logger: { warn() {}, error() {} },
+  });
+  let response;
+  await bridge({
+    type: "banat_incoming_message", request_id: "trigger-1",
+    guild_id: "77", channel_id: "88", user_id: "11",
+    message: "hello trigger",
+  }, payload => { response = payload; });
+  assert.deepEqual(input, {
+    text: "hello trigger", senderId: "discord:11",
+    threadId: "discord:guild:77:channel:88",
+  });
+  assert.equal(response.type, "banat_message_response");
+  assert.equal(response.message, "triggered reply");
+});
+
+
 test("Discord Banat bridge preserves exact custom text and appends the Dogmode player suffix", async () => {
   const bridge = createDiscordRpgBridge({
     handleRpgCommand: async () => false,
