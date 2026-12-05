@@ -68,6 +68,7 @@ async function boot() {
       const { handleRpgCommand } = require("./rpg");
       const { handleAiMessage } = require("./ai");
       const { getTriggerReply } = require("./triggers");
+      const { pickJaidenAutoTargetLine } = require("./jaiden-auto-target-personality");
       const normalSpamLines = require("./normalSpamBanats");
       const dogmodeLines = require("./dogmodeBanats");
       const { handleRpgCharacterMessage, matchesRpgCharacterCommand } = require("./rpg/character-ai");
@@ -82,6 +83,7 @@ async function boot() {
         handleRpgCommand,
         handleAiMessage,
         getTriggerReply,
+        pickJaidenAutoTargetLine,
         normalSpamLines,
         dogmodeLines,
         handleRpgCharacterMessage,
