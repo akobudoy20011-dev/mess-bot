@@ -39,6 +39,7 @@ The Discord bot lives inside the existing mess-bot repository. It is not a separ
 - RPG state is keyed by `discord:guild:<guild-id>` (or a separate DM scope) and `discord:<user-id>`, preventing collisions with Messenger thread/user identities while sharing the same RPG feature implementation.
 - The Node host returns RPG messages over the child's stdin IPC channel. The child has no direct Messenger session and does not send through Facebook.
 - Configure a Discord owner's raw snowflake in the existing `ADMIN_IDS` setting to preserve owner-only RPG GM actions on Discord. Do not grant server-wide administrator permissions implicitly.
+- The private Last Star quest remains identity-locked. To allow its existing player on Discord, add that Discord snowflake to the comma-separated `SPECIAL_PLAYER_ID` setting alongside any existing Messenger ID; the feature remains unavailable to everyone else.
 
 ## Economy and persistence
 
