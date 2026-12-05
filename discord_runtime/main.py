@@ -37,6 +37,7 @@ ACTIVE_SESSIONS: set[tuple[str, str]] = set()
 PENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_AI_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_BANAT_RESPONSES: dict[str, asyncio.Future] = {}
+PENDING_TRIGGER_RESPONSES: dict[str, asyncio.Future] = {}
 ACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
 MESSAGE_WINDOWS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 AUTOMOD_ENABLED: dict[str, bool] = {}
@@ -67,10 +68,10 @@ async def read_parent_responses() -> None:
             if not isinstance(payload, dict):
                 emit("ipc_invalid_response")
                 continue
-            if payload.get("type") not in {"rpg_response", "rpg_visibility_response", "ai_response", "banat_response"}:
+            if payload.get("type") not in {"rpg_response", "rpg_visibility_response", "ai_response", "banat_response", "banat_message_response"}:
                 continue
             request_id = str(payload.get("request_id", ""))
-            pending = PENDING_AI_RESPONSES if payload.get("type") == "ai_response" else PENDING_BANAT_RESPONSES if payload.get("type") == "banat_response" else PENDING_RPG_RESPONSES
+            pending = PENDING_AI_RESPONSES if payload.get("type") == "ai_response" else PENDING_BANAT_RESPONSES if payload.get("type") == "banat_response" else PENDING_TRIGGER_RESPONSES if payload.get("type") == "banat_message_response" else PENDING_RPG_RESPONSES
             future = pending.get(request_id)
             if future is not None and not future.done():
                 future.set_result(payload)
@@ -99,6 +100,33 @@ async def request_rpg_visibility(interaction: discord.Interaction, command: str)
         return True
     finally:
         PENDING_RPG_RESPONSES.pop(request_id, None)
+
+
+async def request_banat_trigger(message: discord.Message) -> dict:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_TRIGGER_RESPONSES[request_id] = future
+    reply_user_id = None
+    if message.reference and message.reference.resolved:
+        reply_user_id = str(getattr(getattr(message.reference.resolved, "author", None), "id", "")) or None
+    emit(
+        "banat_incoming_message",
+        request_id=request_id,
+        message=message.content,
+        message_id=str(message.id),
+        guild_id=str(message.guild.id),
+        channel_id=str(message.channel.id),
+        user_id=str(message.author.id),
+        display_name=str(message.author.display_name),
+        reply_user_id=reply_user_id,
+    )
+    try:
+        return await asyncio.wait_for(future, timeout=10)
+    except asyncio.TimeoutError:
+        emit("banat_trigger_timeout", guild_id=str(message.guild.id))
+        return {}
+    finally:
+        PENDING_TRIGGER_RESPONSES.pop(request_id, None)
 
 
 async def request_banat_command(interaction: discord.Interaction, mode: str, text: str | None = None) -> dict:
@@ -742,39 +770,45 @@ class EclipseBot(commands.Bot):
         if message.author.bot or message.guild is None:
             return
         guild_id = str(message.guild.id)
-        if not AUTOMOD_ENABLED.get(guild_id, False):
-            return
-        key = (guild_id, str(message.author.id))
-        now = time.monotonic()
-        window = MESSAGE_WINDOWS[key]
-        while window and now - window[0] > 8:
-            window.popleft()
-        window.append(now)
-        if len(window) < 9:
-            return
-        window.clear()
-        try:
-            await message.author.timeout(
-                timedelta(minutes=1),
-                reason="ECLIPSE AutoMod: message flood (9 messages within 8 seconds)",
-            )
-            async with self.store.pool.acquire() as connection:
-                await connection.execute(
-                    """INSERT INTO eclipse_discord_moderation_warnings
-                       (guild_id, user_id, moderator_id, reason)
-                       VALUES ($1, $2, $3, $4)""",
-                    guild_id, str(message.author.id), str(self.user.id if self.user else "0"),
-                    "Automatic timeout: message flood",
-                )
-            await message.channel.send(
-                f"{message.author.mention} was timed out for 1 minute by ECLIPSE AutoMod.",
-                allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
-            )
-            emit("automod_action", guild_id=guild_id, user_id=str(message.author.id), action="timeout", reason="message_flood")
-        except discord.Forbidden:
-            emit("automod_action_failed", guild_id=guild_id, user_id=str(message.author.id), reason="missing_moderate_members_permission")
-        except Exception as error:
-            emit("automod_action_failed", guild_id=guild_id, user_id=str(message.author.id), error_type=type(error).__name__)
+        if AUTOMOD_ENABLED.get(guild_id, False):
+            key = (guild_id, str(message.author.id))
+            now = time.monotonic()
+            window = MESSAGE_WINDOWS[key]
+            while window and now - window[0] > 8:
+                window.popleft()
+            window.append(now)
+            if len(window) >= 9:
+                window.clear()
+                try:
+                    await message.author.timeout(
+                        timedelta(minutes=1),
+                        reason="ECLIPSE AutoMod: message flood (9 messages within 8 seconds)",
+                    )
+                    async with self.store.pool.acquire() as connection:
+                        await connection.execute(
+                            """INSERT INTO eclipse_discord_moderation_warnings
+                               (guild_id, user_id, moderator_id, reason)
+                               VALUES ($1, $2, $3, $4)""",
+                            guild_id, str(message.author.id), str(self.user.id if self.user else "0"),
+                            "Automatic timeout: message flood",
+                        )
+                    await message.channel.send(
+                        f"{message.author.mention} was timed out for 1 minute by ECLIPSE AutoMod.",
+                        allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
+                    )
+                    emit("automod_action", guild_id=guild_id, user_id=str(message.author.id), action="timeout", reason="message_flood")
+                    return
+                except discord.Forbidden:
+                    emit("automod_action_failed", guild_id=guild_id, user_id=str(message.author.id), reason="missing_moderate_members_permission")
+                except Exception as error:
+                    emit("automod_action_failed", guild_id=guild_id, user_id=str(message.author.id), error_type=type(error).__name__)
+        # Explicit Messenger trigger phrases are evaluated using the existing
+        # trigger pools; ordinary unaddressed chat is not auto-roasted.
+        if message.content and not message.content.startswith("/"):
+            result = await request_banat_trigger(message)
+            reply = str(result.get("message") or "").strip()
+            if reply:
+                await message.channel.send(reply, allowed_mentions=discord.AllowedMentions.none())
 
     async def on_ready(self) -> None:
         emit("ready", user=str(self.user), user_id=str(self.user.id if self.user else ""))
