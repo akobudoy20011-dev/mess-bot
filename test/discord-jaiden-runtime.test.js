@@ -86,7 +86,7 @@ function makeDb(seedQueue = []) {
         if (item) { item.status = "sending"; item.attempts++; }
         return { rows: item ? [{ id: item.id }] : [], rowCount: item ? 1 : 0 };
       }
-      if (q.startsWith("DELETE FROM eclipse_discord_jaiden_queue")) {
+      if (q.startsWith("DELETE FROM eclipse_discord_jaiden_queue") && q.includes("WHERE thread_id=$1")) {
         const before = queue.length;
         for (let i=queue.length-1;i>=0;i--) if (queue[i].thread_id===params[0] && queue[i].status==="pending" && (!params[1] || queue[i].target_id===params[1])) queue.splice(i,1);
         return { rows: [], rowCount: before-queue.length };
