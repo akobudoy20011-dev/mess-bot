@@ -54,7 +54,11 @@ function isGroupAdmin(userId, threadId) {
 }
 
 function isOwner(userId) {
-  return ADMIN_IDS.has(String(userId || ""));
+  const id = String(userId || "");
+  if (ADMIN_IDS.has(id)) return true;
+  // Discord RPG identities are namespaced to keep them separate from
+  // Messenger IDs. Accept a configured raw Discord snowflake as owner too.
+  return id.startsWith("discord:") && ADMIN_IDS.has(id.slice("discord:".length));
 }
 
 function isTrustedAdmin(userId) {
