@@ -1,7 +1,9 @@
 import asyncio
 import unittest
 
-from discord_runtime.main import ExamView, SessionView, serialize_game_start, serialized_action
+from discord_runtime.main import (
+    GAME_START_LOCKS, ExamView, SessionView, serialize_game_start, serialized_action,
+)
 
 
 class FakeResponse:
@@ -65,6 +67,7 @@ class GameLifecycleTests(unittest.IsolatedAsyncioTestCase):
             start(FakeInteraction()),
         )
         self.assertEqual(max_active, 1)
+        self.assertEqual(GAME_START_LOCKS, {})
 
     async def test_stale_exam_button_cannot_answer_the_next_question(self):
         questions = [
