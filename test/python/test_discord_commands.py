@@ -32,6 +32,7 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
     def test_discord_message_content_intent_is_enabled(self):
         self.assertTrue(bot.intents.guild_messages)
         self.assertTrue(bot.intents.message_content)
+        self.assertFalse(bot.intents.members)  # privileged intent stays opt-in by default
         self.assertTrue(hasattr(bot, "on_message"))
 
     def test_native_moderation_commands_are_registered(self):
@@ -45,6 +46,7 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
             "status", "force-start", "stop", "line",
         }.issubset({choice.value for choice in action.choices}))
         self.assertIsNotNone(bot.tree.get_command("automod"))
+        self.assertIsNotNone(bot.tree.get_command("raidguard"))
         self.assertIsNotNone(bot.tree.get_command("moderate"))
         self.assertIsNotNone(bot.tree.get_command("unban"))
         self.assertIsNotNone(bot.tree.get_command("warnings"))
