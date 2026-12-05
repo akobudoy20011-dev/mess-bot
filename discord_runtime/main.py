@@ -36,7 +36,7 @@ from discord_runtime.game_rules import (
 
 EVENT_PREFIX = "ECLIPSE_DISCORD_EVENT "
 ACTIVE_SESSIONS: set[tuple[str, str]] = set()
-GAME_START_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
+GAME_START_LOCKS: dict[tuple[str, str], tuple[asyncio.Lock, int]] = {}
 PENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_AI_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_BANAT_RESPONSES: dict[str, asyncio.Future] = {}
@@ -55,9 +55,19 @@ def serialize_game_start(callback):
     @wraps(callback)
     async def wrapped(interaction, *args, **kwargs):
         key = session_key(interaction)
-        lock = GAME_START_LOCKS.setdefault(key, asyncio.Lock())
-        async with lock:
-            return await callback(interaction, *args, **kwargs)
+        entry = GAME_START_LOCKS.get(key)
+        lock, users = entry if entry is not None else (asyncio.Lock(), 0)
+        GAME_START_LOCKS[key] = (lock, users + 1)
+        try:
+            async with lock:
+                return await callback(interaction, *args, **kwargs)
+        finally:
+            current = GAME_START_LOCKS.get(key)
+            if current is not None and current[0] is lock:
+                if current[1] <= 1:
+                    GAME_START_LOCKS.pop(key, None)
+                else:
+                    GAME_START_LOCKS[key] = (lock, current[1] - 1)
     return wrapped
 
 
