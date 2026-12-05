@@ -67,42 +67,41 @@ test("Discord RPG bridge rejects empty commands and never calls the RPG router",
   assert.match(response.error, /Enter an RPG command/);
 });
 
-test("Discord Jaiden bridge uses the shared target personality pool and selected context", async () => {
-  let input;
-  const bridge = createDiscordRpgBridge({
-    handleRpgCommand: async () => false,
-    handleAiMessage: async () => false,
-    getTriggerReply: async () => null,
-    pickJaidenAutoTargetLine: options => {
-      input = options;
-      return "Jaiden line for target";
+test("Discord Jaiden bridge routes target management to the lifecycle runtime", async () => {
+  let command;
+  const runtime = {
+    async handleCommand(event, sendToChild) {
+      command = event;
+      sendToChild({ type: "jaiden_response", request_id: event.request_id, ok: true, message: "Target added." });
+      return true;
     },
-    normalSpamLines: [],
-    dogmodeLines: [],
-    handleRpgCharacterMessage: async () => false,
-    matchesRpgCharacterCommand: () => false,
-    handleLoveQuestCommand: async () => false,
-    isSpecialPlayer: () => false,
-    isEclipseAdmin: () => false,
-    discoverLoveQuest: async () => false,
+    async onMessage(event) { command = event; return true; },
+    async start() { command = { type: "start" }; },
+    stop() { command = { type: "stop" }; },
+  };
+  const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
     db: { async setUserDisplayName() {} },
+    jaidenRuntime: runtime,
     logger: { warn() {}, error() {} },
   });
   let response;
-  await bridge({
+  const event = {
     type: "jaiden_command", request_id: "jaiden-1",
-    guild_id: "77", channel_id: "88", target_name: "Target One",
-    context: "insult",
-  }, payload => { response = payload; });
-  assert.deepEqual(input, {
-    threadId: "discord:guild:77:channel:88",
-    targetName: "Target One",
-    context: "insult",
-    useCustomPools: true,
-  });
-  assert.equal(response.message, "Jaiden line for target");
+    guild_id: "77", channel_id: "88", user_id: "99",
+    target_id: "111111111111111111", target_name: "Target One",
+    action: "add", context: "insult",
+  };
+  await bridge(event, payload => { response = payload; });
+  assert.deepEqual(command, event);
+  assert.equal(response.message, "Target added.");
+  await bridge({ type: "jaiden_message", guild_id: "77", channel_id: "88", user_id: "11", message: "hello" }, () => {});
+  assert.equal(command.type, "jaiden_message");
+  await bridge({ type: "ready" }, () => {});
+  assert.equal(command.type, "start");
+  await bridge({ type: "shutdown" }, () => {});
+  assert.equal(command.type, "stop");
 });
-
 
 test("Discord message trigger bridge evaluates explicit trigger pools without changing unrelated event routing", async () => {
   let input;
