@@ -43,6 +43,7 @@ test("main process contains one shutdown path", () => {
   assert.match(index, /process\.once\(\s*"SIGTERM"/);
   assert.match(index, /process\.once\(\s*"SIGINT"/);
   assert.match(index, /await db\.close\(\)/);
+  assert.match(index, /function startTrafficGovernor\(\)/);
   assert.match(index, /stopTrafficGovernor\(\)/);
   assert.match(index, /shutdownGames\(\)/);
 });
