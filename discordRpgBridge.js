@@ -1,10 +1,14 @@
 "use strict";
 
+const crypto = require("node:crypto");
+const { createDiscordJaidenRuntime } = require("./discordJaidenRuntime");
+
 function createDiscordRpgBridge({
   handleRpgCommand,
   handleAiMessage,
   getTriggerReply,
   pickJaidenAutoTargetLine,
+  jaidenRuntime: injectedJaidenRuntime,
   normalSpamLines = [],
   dogmodeLines = [],
   handleRpgCharacterMessage,
@@ -30,8 +34,82 @@ function createDiscordRpgBridge({
     throw new TypeError("The RPG database adapter is required.");
   }
 
+  let currentSendToChild = null;
+  const pendingJaidenSends = new Map();
+  function sendJaidenMessage({ channelId, message, typing, shouldSend }) {
+    if (typeof shouldSend === "function" && !shouldSend()) {
+      return Promise.resolve({ sent: false, message: "Send cancelled." });
+    }
+    if (typeof currentSendToChild !== "function") {
+      return Promise.resolve({ sent: false, message: "Discord IPC is unavailable." });
+    }
+    const requestId = crypto.randomUUID();
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        pendingJaidenSends.delete(requestId);
+        resolve({ sent: false, message: "Discord send acknowledgement timed out; not retried." });
+      }, 12000);
+      timer.unref?.();
+      pendingJaidenSends.set(requestId, result => {
+        clearTimeout(timer);
+        resolve(result);
+      });
+      try {
+        currentSendToChild({
+          type: "jaiden_send",
+          request_id: requestId,
+          channel_id: String(channelId),
+          message: String(message),
+          typing: typing === true,
+        });
+      } catch (error) {
+        pendingJaidenSends.delete(requestId);
+        clearTimeout(timer);
+        resolve({ sent: false, message: String(error?.message || error) });
+      }
+    });
+  }
+  const jaidenRuntime = injectedJaidenRuntime || (
+    typeof pickJaidenAutoTargetLine === "function" &&
+    typeof db.getBanatThreadTarget === "function" &&
+    typeof db.setBanatThreadTarget === "function" &&
+    typeof db.clearBanatThreadTarget === "function"
+      ? createDiscordJaidenRuntime({ db, pickLine: pickJaidenAutoTargetLine, send: sendJaidenMessage, logger })
+      : null
+  );
+
   return async function onDiscordEvent(event, sendToChild) {
     if (!event) return false;
+    if (typeof sendToChild === "function") currentSendToChild = sendToChild;
+    if (event.type === "jaiden_send_result") {
+      const pending = pendingJaidenSends.get(String(event.request_id || ""));
+      if (pending) {
+        pendingJaidenSends.delete(String(event.request_id || ""));
+        pending({
+          sent: event.sent === true,
+          retryable: event.retryable === true,
+          message: String(event.error || ""),
+        });
+      }
+      return true;
+    }
+    if (event.type === "ready" && jaidenRuntime) {
+      void jaidenRuntime.start().catch(error => logger.error?.("[DISCORD JAIDEN] Startup restore failed:", error?.message || error));
+      return false;
+    }
+    if (event.type === "shutdown" && jaidenRuntime) {
+      jaidenRuntime.stop();
+      return false;
+    }
+    if (event.type === "jaiden_message" && jaidenRuntime) {
+      void jaidenRuntime.onMessage(event).catch(error => logger.warn?.("[DISCORD JAIDEN] Message lifecycle failed:", error?.message || error));
+      return true;
+    }
+    if (event.type === "jaiden_command") {
+      if (jaidenRuntime) return jaidenRuntime.handleCommand(event, sendToChild);
+      sendToChild({ type: "jaiden_response", request_id: String(event.request_id || ""), ok: false, error: "Discord Jaiden runtime is not configured." });
+      return true;
+    }
     if (event.type === "rpg_visibility") {
       const requestId = String(event.request_id || "");
       const userId = String(event.user_id || "");
@@ -49,34 +127,6 @@ function createDiscordRpgBridge({
         ephemeral,
       });
       return true;
-    }
-    if (event.type === "jaiden_command") {
-      const requestId = String(event.request_id || "");
-      try {
-        if (typeof pickJaidenAutoTargetLine !== "function") {
-          throw new Error("Jaiden Target line engine is unavailable.");
-        }
-        const guildId = String(event.guild_id || "");
-        const channelId = String(event.channel_id || "");
-        const targetName = String(event.target_name || "").trim().slice(0, 80);
-        const context = String(event.context || "general").trim().toLowerCase();
-        if (!guildId || !channelId || !targetName) throw new Error("A server, channel, and target are required.");
-        const message = pickJaidenAutoTargetLine({
-          threadId: `discord:guild:${guildId}:channel:${channelId}`,
-          targetName,
-          context,
-          useCustomPools: true,
-        });
-        sendToChild({ type: "jaiden_response", request_id: requestId, ok: true, message });
-        return true;
-      } catch (error) {
-        logger.warn?.("[ECLIPSE JAIDEN] Discord command failed:", error?.message || error);
-        sendToChild({
-          type: "jaiden_response", request_id: requestId, ok: false,
-          error: String(error?.message || "Jaiden Target failed.").slice(0, 300),
-        });
-        return true;
-      }
     }
     if (event.type === "banat_incoming_message") {
       const requestId = String(event.request_id || "");
