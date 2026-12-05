@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
 const {
   initializePlatformRuntimeControl,
+  registerMessengerRuntimeAdapter,
   getPlatformRuntimeStatus,
   setPlatformRuntimeEnabled,
   stopDiscordRuntimeForHostShutdown,
@@ -75,6 +76,44 @@ test("Discord can be toggled independently while Messenger remains legacy-manage
   const after = await getPlatformRuntimeStatus();
   assert.equal(after.discord.healthy, true);
   assert.equal(after.discord.can_toggle, true);
+
+  let messengerActive = false;
+  let messengerStarts = 0;
+  let messengerStops = 0;
+  registerMessengerRuntimeAdapter({
+    async start() {
+      messengerActive = true;
+      messengerStarts += 1;
+      return {
+        async health() { return messengerActive; },
+        async stop() {
+          if (!messengerActive) return;
+          messengerActive = false;
+          messengerStops += 1;
+        },
+      };
+    },
+    async stop() {
+      if (!messengerActive) return;
+      messengerActive = false;
+      messengerStops += 1;
+    },
+    async health() { return messengerActive; },
+  });
+
+  const messengerStarted = await setPlatformRuntimeEnabled("messenger", true);
+  assert.equal(messengerStarted.state, "RUNNING");
+  assert.equal(messengerStarts, 1);
+  assert.equal((await getPlatformRuntimeStatus()).messenger.can_toggle, true);
+
+  const messengerStopped = await setPlatformRuntimeEnabled("messenger", false);
+  assert.equal(messengerStopped.state, "STOPPED");
+  assert.equal(messengerStops, 1);
+  assert.equal(child.killedWith.length, 0, "stopping Messenger must not signal the Discord child");
+  const discordAfterMessengerStop = await getPlatformRuntimeStatus();
+  assert.equal(discordAfterMessengerStop.discord.state, "RUNNING");
+  assert.equal(discordAfterMessengerStop.discord.desiredEnabled, true);
+  assert.equal(states.get("discord"), true);
 
   const stopped = await setPlatformRuntimeEnabled("discord", false);
   assert.equal(stopped.state, "STOPPED");
