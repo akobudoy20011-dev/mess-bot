@@ -36,7 +36,7 @@ function startDiscordHealthMonitor(logger) {
       return;
     }
 
-    const rateLimited = /\\b429\\b|global rate limit|blocked from accessing our api/i
+    const rateLimited = /\b429\b|global rate limit|blocked from accessing our api/i
       .test(String(status.lastError || ""));
     if (rateLimited) {
       if (!rateLimitRetryAt) {
