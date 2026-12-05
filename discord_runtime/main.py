@@ -2044,6 +2044,59 @@ async def chamber_command(
 
 
 
+
+# Messenger exposes Social Chaos as individual commands (for example !rizz and
+# !compat). Keep the grouped /social command, while also registering native
+# Discord slash-command equivalents so each Messenger mode is directly usable.
+def _make_social_alias(mode: str):
+    pair_mode = mode in {"compat", "ship", "battle"}
+
+    if pair_mode:
+        async def callback(
+            interaction: discord.Interaction,
+            first: app_commands.Range[str, 1, 80],
+            second: app_commands.Range[str, 1, 80],
+        ) -> None:
+            try:
+                content = render_social_game(mode, str(first).strip(), str(second).strip())
+            except ValueError as error:
+                await interaction.response.send_message(str(error), ephemeral=True)
+                return
+            await interaction.response.send_message(content)
+    else:
+        async def callback(
+            interaction: discord.Interaction,
+            target: app_commands.Range[str, 1, 80] | None = None,
+        ) -> None:
+            first = str(target or interaction.user.display_name).strip()
+            try:
+                content = render_social_game(mode, first)
+            except ValueError as error:
+                await interaction.response.send_message(str(error), ephemeral=True)
+                return
+            await interaction.response.send_message(content)
+
+    return callback
+
+
+for _social_mode in (
+    "rizz", "simp", "clown", "aura", "npc", "delulu", "menace",
+    "grass", "bro", "roast", "compat", "ship", "battle",
+):
+    bot.tree.add_command(app_commands.Command(
+        name=_social_mode,
+        description=f"Run the ECLIPSE { _social_mode.title() } Social Chaos game",
+        callback=_make_social_alias(_social_mode),
+    ))
+
+# Preserve the Messenger compatibility alias as a first-class Discord command.
+bot.tree.add_command(app_commands.Command(
+    name="compatibility",
+    description="Run the ECLIPSE compatibility check for two names",
+    callback=_make_social_alias("compat"),
+))
+
+
 async def run() -> None:
     token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
     if not token:
