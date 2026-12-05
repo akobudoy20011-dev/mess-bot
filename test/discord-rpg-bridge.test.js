@@ -16,6 +16,7 @@ const defaultHandlers = {
 test("Discord RPG bridge reuses the Messenger router with isolated Discord IDs", async () => {
   let call;
   const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
     db: { async setUserDisplayName(threadID, userID, name) {
       assert.equal(threadID, "discord:guild:77");
       assert.equal(userID, "discord:11");
@@ -50,6 +51,7 @@ test("Discord RPG bridge rejects empty commands and never calls the RPG router",
   let invoked = false;
   let response;
   const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
     db: { async setUserDisplayName() {} },
     handleRpgCommand: async () => { invoked = true; },
     logger: { error() {} },
@@ -65,6 +67,7 @@ test("Discord RPG bridge rejects empty commands and never calls the RPG router",
 
 test("Discord RPG bridge ignores unrelated runtime events", async () => {
   const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
     db: { async setUserDisplayName() {} },
     handleRpgCommand: async () => { throw new Error("must not run"); },
   });
@@ -73,6 +76,7 @@ test("Discord RPG bridge ignores unrelated runtime events", async () => {
 
 test("Discord bridge executes the real Messenger RPG help and class-list routes", async () => {
   const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
     db: { async setUserDisplayName() {} },
     handleRpgCommand,
     logger: { error() {} },
