@@ -147,7 +147,7 @@ function createDiscordRpgBridge({
           senderID,
           body: rawText,
           messageID: String(event.message_id || ""),
-          mentions: event.mentions && typeof event.mentions === "object" ? event.mentions : {},
+          mentions: event.mentions && typeof event.mentions === "object" ? Object.fromEntries([...Object.entries(event.mentions), ...Object.keys(event.mentions).map(id => ["discord:" + id, true])]) : {},
           messageReply: event.reply_user_id ? { senderID: "discord:" + String(event.reply_user_id) } : null,
           isGroup: true,
         };
