@@ -144,5 +144,26 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
             },
         )
 
+
+    def test_each_messenger_social_command_has_a_native_discord_alias(self):
+        expected = {
+            "rizz", "simp", "clown", "aura", "npc", "delulu", "menace",
+            "grass", "bro", "roast", "compat", "compatibility", "ship", "battle",
+        }
+        actual = {command.name for command in bot.tree.get_commands()}
+        self.assertTrue(expected.issubset(actual))
+        for name in ("compat", "compatibility", "ship", "battle"):
+            command = bot.tree.get_command(name)
+            self.assertEqual(
+                {option.name for option in command.parameters},
+                {"first", "second"},
+            )
+        for name in expected - {"compat", "compatibility", "ship", "battle"}:
+            command = bot.tree.get_command(name)
+            self.assertEqual(
+                {option.name for option in command.parameters},
+                {"target"},
+            )
+
 if __name__ == "__main__":
     unittest.main()
