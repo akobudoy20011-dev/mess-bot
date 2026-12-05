@@ -6,6 +6,7 @@ const { createDiscordRpgBridge } = require("../discordRpgBridge");
 const { handleRpgCommand } = require("../rpg");
 
 const defaultHandlers = {
+  handleRpgCommand: async () => false,
   handleRpgCharacterMessage: async () => false,
   matchesRpgCharacterCommand: () => false,
   handleLoveQuestCommand: async () => false,
@@ -44,7 +45,7 @@ test("Discord RPG bridge reuses the Messenger router with isolated Discord IDs",
   assert.equal(call.text, "!rpg ambush");
   assert.deepEqual(response, {
     type: "rpg_response", request_id: "req-1",
-    ok: true, handled: true, messages: ["RPG result"],
+    ok: true, handled: true, ephemeral: false, messages: ["RPG result"],
   });
 });
 
