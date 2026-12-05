@@ -739,7 +739,7 @@ async def games_command(interaction: discord.Interaction) -> None:
         "/game 8ball · Magic 8-Ball\n"
         "/game exam · mixed 20-question examination\n/exam · mixed or subject-specific 20-question exam\n"
         "/daily · daily reward · /work · hourly work shift\n/chamber · multiplayer Last Chamber\n"
-        "/social · Social Chaos games\\n"
+        "/social · Social Chaos games\n"
         "/rpg command:<mode> · Full Messenger RPG command system",
         ephemeral=True,
     )
