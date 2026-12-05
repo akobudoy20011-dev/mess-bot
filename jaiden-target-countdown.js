@@ -23,6 +23,8 @@ function createJaidenTargetCountdown(options = {}) {
   const retryCooldownMs = Number.isFinite(options.retryCooldownMs) ? Math.max(1, options.retryCooldownMs) : 5 * 60 * 1000;
   const states = new Map();
   let stopped = false;
+  let runtimeGeneration = 0;
+  let activeApi = null;
 
   async function persist(threadId, state) {
     if (typeof persistState !== "function" || !state) return;
@@ -46,6 +48,13 @@ function createJaidenTargetCountdown(options = {}) {
   const clearTimer = (state) => {
     if (state.timer) clearTimeout(state.timer);
     state.timer = null;
+    if (state.pendingWaits) {
+      for (const pending of state.pendingWaits) {
+        clearTimeout(pending.timer);
+        pending.resolve();
+      }
+      state.pendingWaits.clear();
+    }
   };
 
   const cancel = (threadId, targetId = null) => {
@@ -115,9 +124,17 @@ function createJaidenTargetCountdown(options = {}) {
     return template.replace(/\{\{\s*(WIN|LOSE|REASON|START|END)\s*\}\}/gi, (_match, key) => values[String(key).toUpperCase()]);
   };
 
-  const wait = (ms) => new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    if (typeof timer.unref === "function") timer.unref();
+  const wait = (ms, state) => new Promise((resolve) => {
+    if (!state.pendingWaits) state.pendingWaits = new Set();
+    const pending = { timer: null, resolve: null };
+    const finish = () => {
+      state.pendingWaits.delete(pending);
+      resolve();
+    };
+    pending.resolve = finish;
+    pending.timer = setTimeout(finish, ms);
+    state.pendingWaits.add(pending);
+    if (typeof pending.timer.unref === "function") pending.timer.unref();
   });
 
   function scheduleInactivity(threadId, state, generation) {
@@ -251,7 +268,7 @@ function createJaidenTargetCountdown(options = {}) {
           }
         }
         if (number < 100) {
-          await wait(countDelayMs);
+          await wait(countDelayMs, state);
           if (stopped || state.generation !== generation || states.get(threadId) !== state) return;
         }
       }
@@ -330,6 +347,8 @@ function createJaidenTargetCountdown(options = {}) {
 
   async function onMessage({ api, threadId, senderId, messageBody }) {
     if (stopped || !api || !String(threadId || "").trim()) return;
+    const eventGeneration = runtimeGeneration;
+    activeApi = api;
     const threadKey = String(threadId).trim();
     const senderKey = String(senderId || "").trim();
 
@@ -363,6 +382,7 @@ function createJaidenTargetCountdown(options = {}) {
       console.warn("[JAIDEN COUNTDOWN] Could not load selected target for thread " + threadKey + ":", error?.message || error);
       return;
     }
+    if (stopped || eventGeneration !== runtimeGeneration) return;
     const targetId = String(target?.target_user_id || "").trim();
     let state = states.get(threadKey);
     if (!targetId) {
@@ -384,10 +404,11 @@ function createJaidenTargetCountdown(options = {}) {
     if (!state && typeof loadState === 'function') {
       try {
         const saved = await loadState(threadKey);
+        if (stopped || eventGeneration !== runtimeGeneration) return;
         if (saved && String(saved.targetId) === targetId) {
           state = { targetId, targetName: String(saved.targetName || target?.target_name || ''),
             lockedAt: Number(saved.lockedAt) || Date.now(), lastActivityAt: Number(saved.lastActivityAt) || Date.now(),
-            countdownStartedAt: Number(saved.countdownStartedAt) || null, nextNumber: Math.max(1, Number(saved.nextNumber) || 1), retryNotBeforeAt: 0, retryBlocked: saved.status === "send_failed" || saved.status === "force_send_failed", timer: null, generation: 0,
+            countdownStartedAt: Number(saved.countdownStartedAt) || null, nextNumber: Math.max(1, Number(saved.nextNumber) || 1), retryNotBeforeAt: 0, retryBlocked: saved.status === "send_failed" || saved.status === "force_send_failed", timer: null, pendingWaits: new Set(), generation: 0,
             counting: false, forceMode: saved.status === "force_counting", api, };
           states.set(threadKey, state);
         }
@@ -399,7 +420,7 @@ function createJaidenTargetCountdown(options = {}) {
     }
     if (!state) {
       const now = Date.now();
-      state = { targetId, targetName: String(target?.target_name || "").trim(), lockedAt: now, lastActivityAt: now, nextNumber: 1, timer: null, generation: 0, counting: false, forceMode: false, api };
+      state = { targetId, targetName: String(target?.target_name || "").trim(), lockedAt: now, lastActivityAt: now, nextNumber: 1, timer: null, pendingWaits: new Set(), generation: 0, counting: false, forceMode: false, api };
       states.set(threadKey, state);
     }
     state.api = api;
@@ -414,27 +435,35 @@ function createJaidenTargetCountdown(options = {}) {
     state.generation += 1;
     state.counting = false;
     await persist(threadKey, state);
+    if (stopped || eventGeneration !== runtimeGeneration || states.get(threadKey) !== state) return;
     scheduleInactivity(threadKey, state, state.generation);
   }
 
   async function restore(api) {
     if (stopped || typeof loadAllStates !== 'function' || !api) return;
+    activeApi = api;
+    const restoreGeneration = runtimeGeneration;
     let savedStates = [];
     try { savedStates = await loadAllStates(); }
     catch (error) { console.error('[JAIDEN COUNTDOWN] Could not load saved countdowns:', error?.message || error); return; }
+    if (stopped || restoreGeneration !== runtimeGeneration) return;
     for (const saved of savedStates || []) {
+      if (stopped || restoreGeneration !== runtimeGeneration) return;
       const threadId = String(saved.threadId || '').trim();
       const targetId = String(saved.targetId || '').trim();
       if (!threadId || !targetId || states.has(threadId)) continue;
       let currentTarget;
       try { currentTarget = await getTarget(threadId); } catch (_) { continue; }
+      if (stopped || restoreGeneration !== runtimeGeneration) return;
       if (String(currentTarget?.target_user_id || '').trim() !== targetId) {
         await removePersisted(threadId, targetId);
         continue;
       }
+      if (stopped || restoreGeneration !== runtimeGeneration) return;
+      if (states.has(threadId)) continue;
       const state = { targetId, targetName: String(saved.targetName || currentTarget?.target_name || ''),
         lockedAt: Number(saved.lockedAt) || Date.now(), lastActivityAt: Number(saved.lastActivityAt) || Date.now(),
-        countdownStartedAt: Number(saved.countdownStartedAt) || null, nextNumber: Math.max(1, Number(saved.nextNumber) || 1), retryNotBeforeAt: 0, retryBlocked: saved.status === "send_failed" || saved.status === "force_send_failed", timer: null, generation: 0, counting: false, forceMode: saved.status === "force_counting", api };
+        countdownStartedAt: Number(saved.countdownStartedAt) || null, nextNumber: Math.max(1, Number(saved.nextNumber) || 1), retryNotBeforeAt: 0, retryBlocked: saved.status === "send_failed" || saved.status === "force_send_failed", timer: null, pendingWaits: new Set(), generation: 0, counting: false, forceMode: saved.status === "force_counting", api };
       states.set(threadId, state);
       if (!state.retryBlocked) {
         if (state.forceMode && state.countdownStartedAt) void runCountdown(threadId, state, state.generation);
@@ -444,8 +473,23 @@ function createJaidenTargetCountdown(options = {}) {
     }
   }
 
+  async function start(api = activeApi) {
+    if (!api) return { started: false, reason: "API_REQUIRED" };
+    if (!stopped) {
+      activeApi = api;
+      await restore(api);
+      return { started: true, alreadyRunning: true, restored: states.size };
+    }
+    stopped = false;
+    runtimeGeneration += 1;
+    activeApi = api;
+    await restore(api);
+    return { started: true, restored: states.size };
+  }
+
   function stop() {
     stopped = true;
+    runtimeGeneration += 1;
     for (const state of states.values()) {
       state.generation += 1;
       clearTimer(state);
@@ -457,9 +501,11 @@ function createJaidenTargetCountdown(options = {}) {
   async function forceStart(threadId, api) {
     const threadKey = String(threadId || "").trim();
     if (stopped || !threadKey || !api) return { started: false, reason: "BOT_OFFLINE" };
+    const operationGeneration = runtimeGeneration;
     let target;
     try { target = typeof getTarget === "function" ? await getTarget(threadKey) : null; }
     catch (error) { return { started: false, reason: "TARGET_LOOKUP_FAILED", error: error?.message || String(error) }; }
+    if (stopped || operationGeneration !== runtimeGeneration) return { started: false, reason: "BOT_OFFLINE" };
     const targetId = String(target?.target_user_id || "").trim();
     if (!targetId) return { started: false, reason: "NO_TARGET" };
     const existing = states.get(threadKey);
@@ -470,11 +516,12 @@ function createJaidenTargetCountdown(options = {}) {
       targetId, targetName: String(target?.target_name || "").trim(),
       lockedAt: Number(existing?.lockedAt) || now, lastActivityAt: now,
       countdownStartedAt: now, nextNumber: 1, retryNotBeforeAt: 0,
-      retryBlocked: false, timer: null, generation: Number(existing?.generation || 0) + 1,
+      retryBlocked: false, timer: null, pendingWaits: new Set(), generation: Number(existing?.generation || 0) + 1,
       counting: false, forceMode: true, cancelRecorded: false, api,
     };
     states.set(threadKey, state);
     await persist(threadKey, state);
+    if (stopped || operationGeneration !== runtimeGeneration || states.get(threadKey) !== state) return { started: false, reason: "BOT_OFFLINE" };
     const generation = state.generation;
     void runCountdown(threadKey, state, generation);
     return { started: true, status: getStatus(threadKey) };
@@ -518,7 +565,17 @@ function createJaidenTargetCountdown(options = {}) {
     }
 
     const message = buildReceiptMessage(receipt);
-    const result = await send(state.api, message, threadKey, () => true);
+    const operationGeneration = runtimeGeneration;
+    const stateGeneration = state.generation;
+    const result = await send(state.api, message, threadKey, () =>
+      !stopped &&
+      runtimeGeneration === operationGeneration &&
+      state.generation === stateGeneration &&
+      states.get(threadKey) === state
+    );
+    if (stopped || runtimeGeneration !== operationGeneration || state.generation !== stateGeneration || states.get(threadKey) !== state) {
+      return { sent: false, reason: "CANCELLED" };
+    }
     if (result === false || (result && result.sent === false)) {
       if (isCurrentRun) {
         state.retryBlocked = true;
@@ -552,7 +609,7 @@ function createJaidenTargetCountdown(options = {}) {
     return { sent: true, receipt };
   }
 
-  return { onMessage, cancel, forceStart, getStatus, forceReceipt, restore, stop };
+  return { onMessage, cancel, forceStart, getStatus, forceReceipt, restore, start, stop };
 }
 
 module.exports = {

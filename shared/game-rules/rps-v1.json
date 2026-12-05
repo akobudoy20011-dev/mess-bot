@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "gameId": "rps",
+  "rulesVersion": "1.0.0",
+  "choices": [
+    "rock",
+    "paper",
+    "scissors"
+  ],
+  "outcomes": [
+    {
+      "player": "rock",
+      "opponent": "rock",
+      "result": "tie"
+    },
+    {
+      "player": "rock",
+      "opponent": "paper",
+      "result": "loss"
+    },
+    {
+      "player": "rock",
+      "opponent": "scissors",
+      "result": "win"
+    },
+    {
+      "player": "paper",
+      "opponent": "rock",
+      "result": "win"
+    },
+    {
+      "player": "paper",
+      "opponent": "paper",
+      "result": "tie"
+    },
+    {
+      "player": "paper",
+      "opponent": "scissors",
+      "result": "loss"
+    },
+    {
+      "player": "scissors",
+      "opponent": "rock",
+      "result": "loss"
+    },
+    {
+      "player": "scissors",
+      "opponent": "paper",
+      "result": "win"
+    },
+    {
+      "player": "scissors",
+      "opponent": "scissors",
+      "result": "tie"
+    }
+  ]
+}

@@ -401,3 +401,44 @@ test("dashboard force start rejects missing targets and duplicate active runs", 
   assert.equal((await tracker.forceStart("gc-empty", {})).reason, "ALREADY_RUNNING");
   tracker.stop();
 });
+
+
+test("same countdown manager resumes persisted progress after stop and start", async () => {
+  const saved = new Map();
+  const sends = [];
+  const persistState = async (state) => saved.set(state.threadId, { ...state });
+  const target = async () => ({ target_user_id: "target-restart", target_name: "Restart Target" });
+  const tracker = createJaidenTargetCountdown({
+    inactivityMs: 5,
+    countDelayMs: 100,
+    getTarget: target,
+    persistState,
+    loadAllStates: async () => [...saved.values()],
+    deleteState: async (threadId) => saved.delete(threadId),
+    send: async (_api, message) => { sends.push(message); return { sent: true }; },
+  });
+
+  await tracker.onMessage({ api: {}, threadId: "gc-restart", senderId: "target-restart" });
+  await sleep(30);
+  assert.deepEqual(sends, ["1"]);
+  const nextNumber = saved.get("gc-restart").nextNumber;
+  tracker.stop();
+  await sleep(30);
+  assert.deepEqual(sends, ["1"], "stop cancels the pending inter-number wait");
+
+  const restarted = await tracker.start({});
+  assert.equal(restarted.started, true);
+  assert.equal(restarted.restored, 1);
+  await sleep(30);
+  assert.equal(sends[1], String(nextNumber));
+  tracker.stop();
+});
+
+test("countdown start is rejected without an API and stop is idempotent", async () => {
+  const tracker = createJaidenTargetCountdown({ send: async () => true });
+  tracker.stop();
+  assert.deepEqual(await tracker.start(), { started: false, reason: "API_REQUIRED" });
+  assert.deepEqual(await tracker.start({}), { started: true, restored: 0 });
+  tracker.stop();
+  tracker.stop();
+});

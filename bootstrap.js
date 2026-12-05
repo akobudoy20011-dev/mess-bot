@@ -63,6 +63,12 @@ async function boot() {
   }
 
   try {
+    const { initializePlatformRuntimeControl } = require("./platformRuntimeControl");
+    try {
+      await initializePlatformRuntimeControl({ db, logger: console });
+    } catch (error) {
+      console.error("[BOOT] Platform runtime control initialization failed; legacy Messenger startup will continue:", String(error?.message || error).slice(0, 300));
+    }
     require("./index");
   } catch (error) {
     licenseClient?.stop();

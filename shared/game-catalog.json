@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "catalogId": "eclipse-games",
+  "description": "ECLIPSE game catalogue. Shared entries are registered on both Messenger and Discord; platform-only entries are explicitly scoped.",
+  "platforms": [
+    "messenger",
+    "discord"
+  ],
+  "games": [
+    {
+      "id": "trivia",
+      "name": "Trivia",
+      "category": "knowledge",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "rps",
+      "name": "Rock Paper Scissors",
+      "category": "classic",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "roll",
+      "name": "Dice Roll",
+      "category": "chance",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "guess",
+      "name": "Number Guess",
+      "category": "skill",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "coinflip",
+      "name": "Coin Flip",
+      "category": "chance",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "blackjack",
+      "name": "Blackjack",
+      "category": "cards",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "slots",
+      "name": "Slots",
+      "category": "chance",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "8ball",
+      "name": "Magic 8-Ball",
+      "category": "casual",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "riddle",
+      "name": "Riddle",
+      "category": "knowledge",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "math",
+      "name": "Math Challenge",
+      "category": "knowledge",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "exam",
+      "name": "Exam Challenge",
+      "category": "knowledge",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "daily",
+      "name": "Daily Reward",
+      "category": "economy",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "work",
+      "name": "Work Reward",
+      "category": "economy",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "last-chamber",
+      "name": "Last Chamber",
+      "category": "multiplayer",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    },
+    {
+      "id": "social-chaos",
+      "name": "Social Chaos",
+      "category": "social",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
+    }
+  ]
+}

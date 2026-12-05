@@ -1,0 +1,41 @@
+name: Shared game rules parity
+
+on:
+  pull_request:
+    paths:
+      - "shared/game-rules/**"
+      - "test/shared-rps-rules.test.js"
+      - "test/messenger-rps-adapter.test.js"
+      - "test/game-catalog.test.js"
+      - "test/python/**"
+      - ".github/workflows/shared-game-rules.yml"
+  push:
+    branches:
+      - "feat/unified-platform-runtime-foundation"
+    paths:
+      - "shared/game-rules/**"
+      - "test/shared-rps-rules.test.js"
+      - "test/messenger-rps-adapter.test.js"
+      - "test/game-catalog.test.js"
+      - "test/python/**"
+      - ".github/workflows/shared-game-rules.yml"
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Discord runtime test dependencies
+        run: python -m pip install -r discord_runtime/requirements.txt
+      - name: Test JavaScript rules
+        run: node --test test/shared-rps-rules.test.js test/messenger-rps-adapter.test.js test/game-catalog.test.js
+      - name: Test Python rules against the same vectors
+        env:
+          PYTHONPATH: shared/game-rules/python
+        run: python -m unittest discover -s test/python -v

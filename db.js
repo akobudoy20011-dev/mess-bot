@@ -23,6 +23,7 @@
  */
 
 const { Pool } = require("pg");
+const { createPlatformRuntimeStore } = require("./platformRuntimeStore");
 
 // ═══════════════════════════════════════════════════════════
 // CONFIG
@@ -4404,6 +4405,19 @@ async function setJaidenTargetCountdownSettings(settings = {}) {
   return { template, reason, customNickname, targetName, personalityEnabled, newBanatEnabled, openingTauntEnabled, interleavedTauntsEnabled };
 }
 
+// Lazily expose the additive unified-platform store through the canonical
+// Neon database layer. No connection or schema work occurs until requested.
+let platformRuntimeStore = null;
+
+async function getPlatformRuntimeStore() {
+  await connect();
+  if (!platformRuntimeStore) {
+    platformRuntimeStore = createPlatformRuntimeStore({ query });
+  }
+  await platformRuntimeStore.ensureSchema();
+  return platformRuntimeStore;
+}
+
 // ╔══════════════════════════════════════════════════════════╗
 // ║                         EXPORTS                          ║
 // ╚══════════════════════════════════════════════════════════╝
@@ -4416,6 +4430,7 @@ module.exports = {
   withTransaction,
   healthCheck,
   getMessengerSessionServiceId,
+  getPlatformRuntimeStore,
   getMessengerSessionState,
   setMessengerSessionState,
   clearMessengerSessionState,

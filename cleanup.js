@@ -52,6 +52,7 @@ const SOURCE_MAX_FILE_SIZE =
 const MAX_REPORT_ITEMS = 200;
 
 let cleanupTimer = null;
+let cleanupStartupTimer = null;
 let maintenanceRunning = false;
 let lastMaintenanceAt = 0;
 let lastMaintenanceResult = null;
@@ -2946,8 +2947,9 @@ function startCleanupScheduler() {
     "[MAINTENANCE] Scheduler started."
   );
 
-  setTimeout(
+  cleanupStartupTimer = setTimeout(
     () => {
+      cleanupStartupTimer = null;
       runCleanup({
         mode:
           "clean",
@@ -2962,6 +2964,10 @@ function startCleanupScheduler() {
     },
     30 * 1000
   );
+
+  if (typeof cleanupStartupTimer.unref === "function") {
+    cleanupStartupTimer.unref();
+  }
 
   cleanupTimer =
     setInterval(
@@ -2990,18 +2996,18 @@ function startCleanupScheduler() {
 }
 
 function stopCleanupScheduler() {
-  if (
-    !cleanupTimer
-  ) {
+  if (cleanupStartupTimer) {
+    clearTimeout(cleanupStartupTimer);
+    cleanupStartupTimer = null;
+  }
+
+  if (!cleanupTimer) {
     return;
   }
 
-  clearInterval(
-    cleanupTimer
-  );
+  clearInterval(cleanupTimer);
 
-  cleanupTimer =
-    null;
+  cleanupTimer = null;
 
   console.log(
     "[MAINTENANCE] Scheduler stopped."

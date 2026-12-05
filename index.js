@@ -1,5 +1,8 @@
 "use strict";
 
+const createMessengerHousekeeping = require("./messenger-housekeeping");
+const { createJaidenCooldownRuntime } = require("./jaiden-cooldown-runtime");
+
 const { invokeMessengerSend, resolveMessengerIsGroup } = require("./messengerSendRouting");
 const { loadDashboardGroupSettings } = require("./dashboardGroupSettings");
 const { setMessageReactionMqtt, changeGroupMember } = require("./messengerApiCompat");
@@ -98,6 +101,14 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
+const { createMessengerResourceScope } = require("./messengerResourceScope");
+const {
+  registerMessengerRuntimeAdapter,
+  restoreMessengerRuntimeState,
+  getPlatformRuntimeStatus,
+  setPlatformRuntimeEnabled,
+  stopDiscordRuntimeForHostShutdown,
+} = require("./platformRuntimeControl");
 const { createDashboardSecurity } = require("./dashboardSecurity");
 const { createDashboardSseClients } = require("./dashboardSseClients");
 const { createDashboardAccessRoutes } = require("./dashboardAccessRoutes");
@@ -1294,18 +1305,6 @@ function cleanupIncomingEventDedup() {
   }
 }
 
-const incomingEventCleanupTimer = setInterval(
-  cleanupIncomingEventDedup,
-  Math.min(INCOMING_DEDUP_WINDOW_MS, 30_000)
-);
-
-if (
-  incomingEventCleanupTimer &&
-  typeof incomingEventCleanupTimer.unref === "function"
-) {
-  incomingEventCleanupTimer.unref();
-}
-
 function trafficNow() {
   return Date.now();
 }
@@ -2377,16 +2376,15 @@ function trafficSendMessage(
   );
 }
 
-const trafficCleanupTimer = setInterval(() => {
-  trafficCleanup();
-  if (trafficSendQueue.length) {
-    trafficStartWorker();
-  }
-}, 15_000);
+const messengerHousekeeping = createMessengerHousekeeping({
+  cleanupIncomingEventDedup,
+  trafficCleanup,
+  hasQueuedTrafficSends: () => trafficSendQueue.length > 0,
+  trafficStartWorker,
+  incomingCleanupIntervalMs: Math.min(INCOMING_DEDUP_WINDOW_MS, 30_000),
+});
 
-if (trafficCleanupTimer && typeof trafficCleanupTimer.unref === "function") {
-  trafficCleanupTimer.unref();
-}
+/* Messenger housekeeping is started and stopped by the platform lifecycle adapter. */
 
 // ============================================================
 // MUSIC RESOURCE PROTECTION
@@ -3864,6 +3862,35 @@ function requireDashboardAccess(req, res, next) {
 
 app.use(dashboardCors);
 
+// Unified platform runtime controls. Discord has a supervised child process;
+// Messenger remains on its legacy lifecycle until its complete resource scope
+// is wired and restart-tested. Never report Messenger as independently OFF.
+app.get("/api/dashboard/platform-runtime", requireDashboardAccess, async (_req, res) => {
+  try {
+    const platforms = await getPlatformRuntimeStatus();
+    return res.json({ ok: true, platforms });
+  } catch (error) {
+    console.error("[PLATFORM RUNTIME] Status request failed:", error?.message || error);
+    return res.status(503).json({ ok: false, error: "Platform runtime status is unavailable." });
+  }
+});
+
+app.post("/api/dashboard/platform-runtime/:platform", requireDashboardAccess, async (req, res) => {
+  const platform = String(req.params.platform || "").trim().toLowerCase();
+  if (typeof req.body?.enabled !== "boolean") {
+    return res.status(400).json({ ok: false, error: "enabled must be a boolean." });
+  }
+  try {
+    const status = await setPlatformRuntimeEnabled(platform, req.body.enabled, "dashboard");
+    return res.json({ ok: true, platform: status });
+  } catch (error) {
+    const message = String(error?.message || error);
+    const statusCode = /Messenger platform controls/.test(message) ? 409 :
+      /not initialized/.test(message) ? 503 : 400;
+    return res.status(statusCode).json({ ok: false, error: message.slice(0, 240) });
+  }
+});
+
 const PHOTO_TOKEN_TTL_MS = 10 * 60 * 1000;
 const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -4661,46 +4688,44 @@ app.get(
 app.post(
   "/api/dashboard/connect-session",
   requireDashboardAccess,
-  (req, res) => {
+  async (req, res) => {
     let incoming;
-
     try {
       incoming = normalizeFacebookAppState(req.body?.appState, "Facebook appState");
     } catch (error) {
       return res.status(400).json({ ok: false, error: error?.message || "Invalid Facebook session export." });
     }
 
-    // An explicit replacement upload must be able to recover a login attempt
-    // that has stalled after a disconnect. Invalidate its callback generation
-    // before starting the new attempt; late callbacks from the old login are
-    // ignored by the generation checks inside attemptLogin().
     if (loginInProgress) {
       loginInProgress = false;
       console.warn("[AUTH] Superseding a stalled Messenger login with an explicit replacement session.");
     }
-
-    // Validate the replacement session before touching the currently
-    // working Messenger listener. If Facebook rejects these cookies,
-    // ECLIPSE stays connected with the previous valid session.
     pendingFacebookAppState = incoming;
-
-    dashboardBotPaused = false;
-    pushDashboardEvent("messenger", "Facebook session validation requested from Command Center. The session will be checkpointed after successful login.");
     listenerGeneration++;
-
     if (loginRetryTimer) {
       clearTimeout(loginRetryTimer);
       loginRetryTimer = null;
     }
-
     loginAttempt = 0;
     listenFailureCount = 0;
-    attemptLogin();
 
-    return res.status(202).json({
-      ok: true,
-      action: "facebook_session_connect_requested",
-    });
+    try {
+      if (!messengerRuntimeActive) {
+        const platform = await setPlatformRuntimeEnabled("messenger", true, "dashboard-session-upload");
+        return res.status(202).json({
+          ok: true,
+          action: "facebook_session_connect_requested",
+          platform,
+        });
+      }
+      dashboardBotPaused = false;
+      pushDashboardEvent("messenger", "Facebook session validation requested from Command Center.");
+      attemptLogin();
+      return res.status(202).json({ ok: true, action: "facebook_session_connect_requested" });
+    } catch (error) {
+      console.error("[AUTH] Session upload could not start Messenger:", error?.message || error);
+      return res.status(503).json({ ok: false, error: "Facebook session was saved, but Messenger could not be started." });
+    }
   }
 );
 
@@ -4708,10 +4733,7 @@ app.post(
   "/api/dashboard/reconnect",
   requireDashboardAccess,
   async (_req, res) => {
-    dashboardBotPaused = false;
-
     const diagnostics = await getMessengerAuthDiagnostics();
-
     if (
       !diagnostics.connected &&
       diagnostics.durable_checkpoint !== "available" &&
@@ -4720,7 +4742,6 @@ app.post(
       dashboardLoginError =
         "No durable Messenger session or FB_COOKIES is available. Upload a fresh Facebook session export or cookie header.";
       pushDashboardEvent("messenger", dashboardLoginError);
-
       return res.status(409).json({
         ok: false,
         action: "session_required",
@@ -4729,54 +4750,53 @@ app.post(
       });
     }
 
-    pushDashboardEvent("messenger", "Messenger reconnect requested from Command Center.");
-
-    if (
-      !activeMessengerApi ||
-      activeListenerGeneration <= 0
-    ) {
-      if (loginRetryTimer) {
-        clearTimeout(loginRetryTimer);
-        loginRetryTimer = null;
+    try {
+      let platform = null;
+      if (!messengerRuntimeActive) {
+        platform = await setPlatformRuntimeEnabled("messenger", true, "dashboard-reconnect");
+      } else if (!activeMessengerApi || activeListenerGeneration <= 0) {
+        dashboardBotPaused = false;
+        if (loginRetryTimer) {
+          clearTimeout(loginRetryTimer);
+          loginRetryTimer = null;
+        }
+        loginAttempt = 0;
+        attemptLogin();
       }
-      loginAttempt = 0;
-      attemptLogin();
+      pushDashboardEvent("messenger", "Messenger reconnect requested from Command Center.");
+      return res.json({
+        ok: true,
+        action: "reconnect_requested",
+        platform,
+        auth: await getMessengerAuthDiagnostics(),
+      });
+    } catch (error) {
+      console.error("[AUTH] Messenger reconnect request failed:", error?.message || error);
+      return res.status(503).json({ ok: false, error: "Messenger runtime could not be started." });
     }
-
-    return res.json({
-      ok: true,
-      action: "reconnect_requested",
-      auth: await getMessengerAuthDiagnostics(),
-    });
   }
 );
 
 app.post(
   "/api/dashboard/disconnect",
   requireDashboardAccess,
-  (_req, res) => {
-    dashboardBotPaused = true;
-    pushDashboardEvent("messenger", "Messenger listener disconnected from Command Center.");
-    listenerGeneration++;
-    activeListenerGeneration = 0;
-    activeMessengerApi = null;
-    activeThreads.clear();
-    dashboardKnownGroups.clear();
-    archivedDashboardGroups.clear();
-    archivedDashboardGroupsLoadedAt = 0;
-    watchdogSetMessengerConnected(false);
-    dashboardLastDisconnectedAt = new Date().toISOString();
-
-    if (loginRetryTimer) {
-      clearTimeout(loginRetryTimer);
-      loginRetryTimer = null;
+  async (_req, res) => {
+    try {
+      const platform = await setPlatformRuntimeEnabled("messenger", false, "dashboard-disconnect");
+      activeThreads.clear();
+      dashboardKnownGroups.clear();
+      archivedDashboardGroups.clear();
+      archivedDashboardGroupsLoadedAt = 0;
+      pushDashboardEvent("messenger", "Messenger runtime stopped from Command Center. Discord and the dashboard remain online.");
+      return res.json({ ok: true, action: "messenger_runtime_stopped", platform });
+    } catch (error) {
+      console.error("[LISTENER] Dashboard Messenger stop failed:", error?.message || error);
+      return res.status(503).json({
+        ok: false,
+        action: "runtime_stop_failed",
+        error: "Messenger could not be stopped cleanly. Check runtime diagnostics before retrying.",
+      });
     }
-
-    res.json({
-      ok: true,
-      action: "listener_disconnected",
-      note: "The Messenger listener was detached. The durable session checkpoint remains available for the next reconnect.",
-    });
   }
 );
 
@@ -7134,7 +7154,7 @@ const server =
         `Web server listening on port ${port}`
       );
 
-      startWatchdog();
+      /* Messenger watchdog is owned by the Messenger platform lifecycle. */
     }
   );
 
@@ -7488,7 +7508,6 @@ let proxyGateRetryAttempt = 0;
 let proxyGateRetryTimer = null;
 let listenerGeneration = 0;
 let activeListenerGeneration = 0;
-let startupSchedulersInitialized = false;
 let loginRetryTimer = null;
 // Permit one delayed revalidation after Facebook drops an authenticated listener.
 // A second explicit login-required response still waits for a fresh session.
@@ -7496,7 +7515,9 @@ let authRejectionRetryUsed = false;
 let activeMessengerApi = null;
 let eclipseUserID = "";
 
-let dashboardBotPaused = false;
+let dashboardBotPaused = true;
+let messengerRuntimeActive = false;
+let messengerRuntimeScope = null;
 let dashboardLastConnectedAt = null;
 let dashboardLastDisconnectedAt = null;
 let dashboardLoginError = null;
@@ -7633,6 +7654,68 @@ function stopMqttActivityWatchdog() {
     mqttReconnectTimer = null;
   }
   mqttReconnectInProgress = false;
+}
+
+/**
+ * Detach only the active Messenger MQTT listener. This deliberately preserves
+ * the Facebook session, shared dashboard/API server, Neon pool, and process.
+ */
+function detachActiveMessengerListener() {
+  const api = activeMessengerApi;
+  const rawApi = api?.__eclipseTrafficRawApi || api;
+  const stopHandle = activeMqttStopHandle;
+
+  // Invalidate callbacks before asking ws3-fca to stop, so queued events from
+  // the old listener cannot reach command handlers during shutdown.
+  activeListenerGeneration = 0;
+  listenerGeneration += 1;
+  activeMessengerApi = null;
+  activeMqttStopHandle = null;
+  activeMqttListenerCallback = null;
+  loginInProgress = false;
+
+  stopMqttActivityWatchdog();
+  if (proxyGateRetryTimer) {
+    clearTimeout(proxyGateRetryTimer);
+    proxyGateRetryTimer = null;
+  }
+  proxyGatePending = false;
+  if (loginRetryTimer) {
+    clearTimeout(loginRetryTimer);
+    loginRetryTimer = null;
+  }
+
+  let detached = false;
+  let stopError = null;
+  try {
+    if (typeof stopHandle === "function") {
+      stopHandle();
+      detached = true;
+    } else if (api && typeof api.stopListenMqtt === "function") {
+      api.stopListenMqtt();
+      detached = true;
+    } else if (rawApi && typeof rawApi.stopListenMqtt === "function") {
+      rawApi.stopListenMqtt();
+      detached = true;
+    } else if (!api) {
+      // No active API means there is no listener to detach.
+      detached = true;
+    } else {
+      throw new Error("The active Messenger API did not expose an MQTT stop handle.");
+    }
+  } catch (error) {
+    stopError = error;
+  }
+
+  if (detached && rawApi) {
+    listenerStartedApis.delete(rawApi);
+  }
+
+  if (stopError) {
+    throw stopError;
+  }
+
+  return { detached, hadActiveListener: Boolean(api || stopHandle) };
 }
 
 const MAX_LOGIN_BACKOFF_MS = 5 * 60_000;
@@ -7851,6 +7934,12 @@ function fallbackFromRejectedDurableSession() {
 }
 
 function attemptLogin() {
+  // A dashboard disconnect is a platform-level pause, not a logout. Ignore
+  // late proxy-verification/retry callbacks until an explicit reconnect.
+  if (dashboardBotPaused) {
+    return;
+  }
+
   if (isMessengerProxyEnabled() && !messengerProxyUsage.isAllowed()) {
     dashboardLoginError = "Messenger login is paused by the proxy bandwidth safety guard or because usage accounting is unavailable.";
     console.error("[PROXY USAGE] Login blocked: bandwidth meter is not ready or the 1.8 GB safety cap has been reached.");
@@ -8451,9 +8540,11 @@ function attemptLogin() {
         );
       }
 
-      // Restore unfinished Jaiden Target countdowns from PostgreSQL.
+      // Start/restart the Jaiden managers only after Messenger has a valid API.
       try {
-        await jaidenTargetCountdown.restore(api);
+        await jaidenTargetCountdown.start(api);
+        jaidenMessageQueue.start();
+        jaidenCooldownRuntime.start();
       } catch (error) {
         console.error("[JAIDEN COUNTDOWN] Startup restore failed:", error?.message || error);
       }
@@ -8491,18 +8582,10 @@ function attemptLogin() {
       // ========================================================
 
       try {
-        if (!startupSchedulersInitialized) {
-          startCleanupScheduler();
-          startupSchedulersInitialized = true;
-
-          console.log(
-            "[CLEANUP] Cleanup scheduler started."
-          );
-        } else {
-          console.log(
-            "[CLEANUP] Cleanup scheduler already initialized; skipping duplicate start."
-          );
-        }
+        // The scheduler owns its own idempotency guard. Do not keep a
+        // one-way startup flag here: Messenger lifecycle stop/start must
+        // be able to recreate this scheduler after it has been disposed.
+        startCleanupScheduler();
       } catch (error) {
         console.error(
           "[CLEANUP] Failed to start cleanup scheduler:",
@@ -8898,11 +8981,13 @@ async function initializeMessengerSession() {
   // loadPersistedFacebookSessionState() leaves the deployment-provided
   // FB_COOKIES fallback in place. attemptLogin() owns the single shared
   // login path so startup and every dashboard login route behave identically.
-  await loadPersistedFacebookSessionState();
+  if (!pendingFacebookAppState) {
+    await loadPersistedFacebookSessionState();
+  }
   attemptLogin();
 }
 
-void initializeMessengerSession();
+/* Messenger session startup is restored after the lifecycle adapter is registered. */
 
 const appStatePersistenceTimer = setInterval(() => {
   void persistAppStateFile();
@@ -13780,7 +13865,9 @@ const BANAT_DECISION_MIN_MS = Math.max(
 // for each turn. The queue survives the 5s inter-reply gap, so Banat does
 // not reset into an immediate reply every time someone talks.
 const banatBurstState = new Map();
-const jaidenCooldownState = new Map();
+const jaidenCooldownRuntime = createJaidenCooldownRuntime({
+  accept: (threadId, job) => acceptBanatBurstMessage(threadId, job),
+});
 
 function scheduleJaidenReply(threadID, targetID, job, settings = {}) {
   const threadKey = String(threadID || "").trim();
@@ -13810,39 +13897,13 @@ function scheduleJaidenReply(threadID, targetID, job, settings = {}) {
     return true;
   }
 
-  let state = jaidenCooldownState.get(key);
-  if (!state) {
-    state = { timer: null, latest: null, queue: [] };
-    jaidenCooldownState.set(key, state);
-  }
-  if (mode === "ignore" && state.timer) return true;
-  state.latest = job;
-  if (state.timer) clearTimeout(state.timer);
-  state.timer = setTimeout(() => {
-    state.timer = null;
-    const latest = state.latest;
-    state.latest = null;
-    if (latest) acceptBanatBurstMessage(threadKey, latest);
-    if (!state.queue.length) jaidenCooldownState.delete(key);
-  }, interval);
-  return true;
+  return jaidenCooldownRuntime.schedule(threadKey, targetKey, job, settings);
 }
 
 function clearJaidenCooldownState(threadID) {
   // Target changes/removal must also discard pending dedicated Jaiden jobs.
   jaidenMessageQueue.clear(threadID);
-  const prefix = String(threadID || "").trim() + ":";
-  let cleared = false;
-  for (const [key, state] of jaidenCooldownState) {
-    if (!key.startsWith(prefix)) continue;
-    if (state.timer) clearTimeout(state.timer);
-    state.timer = null;
-    state.latest = null;
-    state.queue.length = 0;
-    jaidenCooldownState.delete(key);
-    cleared = true;
-  }
-  return cleared;
+  return jaidenCooldownRuntime.clear(threadID) > 0;
 }
 
 function acceptBanatBurstMessage(threadID, job) {
@@ -15007,62 +15068,20 @@ async function gracefulShutdown(
   );
 
   await persistAppStateFile();
-  stopMqttActivityWatchdog();
   if (appStatePersistenceTimer) clearInterval(appStatePersistenceTimer);
-  stopWatchdog();
-  stopTrafficGovernor();
-
-  try {
-    shutdownGames();
-  } catch (error) {
-    console.error("[SYSTEM] Game shutdown failed:", error);
-  }
-
-  try {
-    stopBibleVerseScheduler();
-  } catch (error) {
-    console.error("[SYSTEM] Bible verse scheduler shutdown failed:", error);
-  }
-
-  try {
-    stopDebateRuntime();
-  } catch (error) {
-    console.error("[SYSTEM] Debate runtime shutdown failed:", error);
-  }
-
   try {
     stopCleanupScheduler();
   } catch (error) {
     console.error("[SYSTEM] Cleanup scheduler shutdown failed:", error);
   }
 
-  if (loginRetryTimer) {
-    clearTimeout(loginRetryTimer);
-    loginRetryTimer = null;
+  console.log("[SYSTEM] Received " + signal + ". Cleaning up ECLIPSE...");
+
+  try {
+    await stopDiscordRuntimeForHostShutdown();
+  } catch (error) {
+    console.error("[SYSTEM] Platform runtime shutdown failed:", error?.message || error);
   }
-  if (proxyGateRetryTimer) {
-    clearTimeout(proxyGateRetryTimer);
-    proxyGateRetryTimer = null;
-  }
-
-  console.log(
-    `[SYSTEM] Received ${signal}. Cleaning up ECLIPSE...`
-  );
-
-  for (const timer of pendingBroadcastTimers) {
-    clearTimeout(timer);
-  }
-
-  pendingBroadcastTimers.clear();
-
-  for (
-    const job of musicPendingJobs
-  ) {
-    job.cancelled =
-      true;
-  }
-
-  musicPendingJobs.length = 0;
 
   try {
     await cleanupMusicFiles();
@@ -15231,3 +15250,129 @@ setInterval(() => {
 
 
 
+
+
+async function stopMessengerRuntime() {
+  if (!messengerRuntimeActive && !messengerRuntimeScope) {
+    dashboardBotPaused = true;
+    return { stopped: true, alreadyStopped: true };
+  }
+  messengerRuntimeActive = false;
+  dashboardBotPaused = true;
+  dashboardLoginError = "Messenger runtime is disabled from ECLIPSE platform controls.";
+  dashboardLastDisconnectedAt = new Date().toISOString();
+  watchdogSetMessengerConnected(false);
+
+  const scope = messengerRuntimeScope;
+  messengerRuntimeScope = null;
+  const errors = scope ? await scope.disposeAll() : [];
+  activeThreads.clear();
+  dashboardKnownGroups.clear();
+  archivedDashboardGroups.clear();
+  archivedDashboardGroupsLoadedAt = 0;
+  for (const item of errors) {
+    console.error("[MESSENGER RUNTIME] Resource cleanup failed:", item?.label || "unknown", item?.error?.message || item?.message || item);
+  }
+  pushDashboardEvent("messenger-runtime", "Messenger runtime stopped. Discord and the dashboard remain online.");
+  if (errors.length) {
+    throw new AggregateError(
+      errors.map((item) => item?.error || new Error(item?.message || "Unknown Messenger cleanup error")),
+      "One or more Messenger resources did not stop cleanly.",
+    );
+  }
+  return { stopped: true };
+}
+
+async function startMessengerRuntime() {
+  if (messengerRuntimeActive) {
+    return { stop: stopMessengerRuntime, health: () => messengerRuntimeActive && Boolean(activeMessengerApi && activeListenerGeneration > 0) };
+  }
+
+  messengerRuntimeActive = true;
+  dashboardBotPaused = false;
+  dashboardLoginError = null;
+  dashboardLastDisconnectedAt = null;
+
+  const scope = createMessengerResourceScope();
+  messengerRuntimeScope = scope;
+  scope.register(() => stopWatchdog(), { label: "watchdog" });
+  scope.register(() => messengerHousekeeping.stop(), { label: "messenger-housekeeping" });
+  scope.register(() => jaidenTargetCountdown.stop(), { label: "jaiden-target-countdown" });
+  scope.register(() => jaidenMessageQueue.stop(), { label: "jaiden-message-queue" });
+  scope.register(() => jaidenCooldownRuntime.stop(), { label: "jaiden-cooldown-runtime" });
+  scope.register(() => stopBibleVerseScheduler(), { label: "bible-verse-scheduler" });
+  scope.register(() => stopDebateRuntime(), { label: "debate-runtime" });
+  scope.register(() => shutdownGames(), { label: "messenger-games" });
+  scope.register(() => {
+    for (const timer of pendingBroadcastTimers) clearTimeout(timer);
+    pendingBroadcastTimers.clear();
+    pendingBroadcastComposers.clear();
+  }, { label: "pending-broadcasts" });
+  scope.register(() => {
+    musicPaused = true;
+    for (const job of musicPendingJobs) if (job && typeof job === "object") job.cancelled = true;
+    musicPendingJobs.length = 0;
+    for (const queue of musicQueues.values()) {
+      if (Array.isArray(queue)) {
+        for (const job of queue) if (job && typeof job === "object") job.cancelled = true;
+      }
+    }
+    musicQueues.clear();
+  }, { label: "music-queues" });
+  scope.register(() => detachActiveMessengerListener(), { label: "messenger-mqtt-listener" });
+  scope.register(() => stopTrafficGovernor(), { label: "messenger-traffic-governor" });
+
+  try {
+    startTrafficGovernor();
+    startWatchdog();
+    messengerHousekeeping.start();
+    jaidenMessageQueue.start();
+    jaidenCooldownRuntime.start();
+    musicPaused = false;
+    resumeMusicProcessing();
+    await initializeMessengerSession();
+  } catch (error) {
+    try { await stopMessengerRuntime(); }
+    catch (cleanupError) {
+      console.error("[MESSENGER RUNTIME] Startup rollback failed:", cleanupError?.message || cleanupError);
+    }
+    throw error;
+  }
+
+  pushDashboardEvent("messenger-runtime", "Messenger runtime enabled. Facebook session connection is being established.");
+  return {
+    stop: stopMessengerRuntime,
+    health: () => messengerRuntimeActive && Boolean(activeMessengerApi && activeListenerGeneration > 0),
+  };
+}
+
+let messengerRuntimeAdapterRegistered = false;
+try {
+  registerMessengerRuntimeAdapter({
+    start: startMessengerRuntime,
+    stop: stopMessengerRuntime,
+    health: () => messengerRuntimeActive && Boolean(activeMessengerApi && activeListenerGeneration > 0),
+  });
+  messengerRuntimeAdapterRegistered = true;
+} catch (error) {
+  console.error("[MESSENGER RUNTIME] Platform supervisor is unavailable; starting Messenger in legacy-safe mode:", error?.message || error);
+}
+
+function startMessengerWithFallback(reason) {
+  void startMessengerRuntime().catch((error) => {
+    console.error("[MESSENGER RUNTIME] " + reason + " startup failed:", error?.message || error);
+  });
+}
+
+if (messengerRuntimeAdapterRegistered) {
+  restoreMessengerRuntimeState({ defaultEnabled: true })
+    .then((status) => {
+      console.log("[MESSENGER RUNTIME] Restored platform state:", status.state);
+    })
+    .catch((error) => {
+      console.error("[MESSENGER RUNTIME] Could not restore platform state; attempting safe Messenger startup:", error?.message || error);
+      startMessengerWithFallback("Supervisor restore fallback");
+    });
+} else {
+  startMessengerWithFallback("Legacy supervisor fallback");
+}

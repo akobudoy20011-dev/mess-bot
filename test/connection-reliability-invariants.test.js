@@ -73,6 +73,39 @@ test("stale listener generations cannot process events or attach duplicate liste
   assert.equal((index.match(/\bapi\.listenMqtt\s*\(/g) || []).length, 1);
 });
 
+
+test("dashboard disconnect stops only the active MQTT listener and preserves shared services", () => {
+  const helperStart = index.indexOf("function detachActiveMessengerListener()");
+  const helperEnd = index.indexOf("\nconst MAX_LOGIN_BACKOFF_MS", helperStart);
+  const helper = index.slice(helperStart, helperEnd);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart, "listener detach helper should exist");
+  assert.match(helper, /const stopHandle = activeMqttStopHandle/);
+  assert.match(helper, /stopHandle\(\)/);
+  assert.match(helper, /api\.stopListenMqtt\(\)/);
+  assert.match(helper, /activeListenerGeneration = 0/);
+  assert.match(helper, /activeMqttListenerCallback = null/);
+  assert.match(helper, /stopMqttActivityWatchdog\(\)/);
+  assert.match(helper, /clearTimeout\(loginRetryTimer\)/);
+  assert.match(helper, /clearTimeout\(proxyGateRetryTimer\)/);
+  assert.match(helper, /proxyGatePending = false/);
+  assert.match(helper, /loginInProgress = false/);
+  assert.match(helper, /listenerStartedApis\.delete\(rawApi\)/);
+  assert.match(index, /function attemptLogin\(\) \{[\s\S]{0,220}if \(dashboardBotPaused\)/);
+  assert.doesNotMatch(helper, /logout|process\.exit|server\.close|pool\.end/i);
+
+  const routeStart = index.indexOf('app.post(\n  "/api/dashboard/disconnect"');
+  const routeEnd = index.indexOf('app.post(\n  "/api/dashboard/banat/disable-all"', routeStart);
+  const route = index.slice(routeStart, routeEnd);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart, "dashboard disconnect route should exist");
+  assert.match(route, /setPlatformRuntimeEnabled\("messenger", false, "dashboard-disconnect"\)/);
+  assert.match(route, /messenger_runtime_stopped/);
+  assert.match(route, /Discord and the dashboard remain online/);
+  assert.match(index, /async function stopMessengerRuntime\(\)[\s\S]{0,900}scope\.disposeAll\(\)/);
+  const runtimeStart = index.indexOf("async function startMessengerRuntime()");
+  const sessionStart = index.indexOf("await initializeMessengerSession()", runtimeStart);
+  assert.ok(runtimeStart >= 0 && sessionStart > runtimeStart, "Messenger session must start inside its supervised runtime");
+});
+
 test("login callback and invocation failures share the same bounded backoff policy", () => {
   assert.equal(
     (index.match(/getLoginRetryDelayMs\(loginAttempt, MAX_LOGIN_BACKOFF_MS\)/g) || []).length,

@@ -8,6 +8,7 @@ const examManager = require("./exam-manager");
 const gameRegistry = require("./game-registry");
 const { handleSlots: handleExternalSlots } = require("./slots");
 const socialGames = require("./social-games");
+const { resolveMessengerRpsRound } = require("./shared/game-rules/messenger-rps-adapter");
 
 // ============================================================
 // CONFIG
@@ -1100,17 +1101,7 @@ const RPS_SHAPE_ICON = {
 const RPS_CHOICES = ["rock", "paper", "scissors"];
 
 function rpsRoundResult(playerChoice, botChoice) {
-  if (playerChoice === botChoice) {
-    return "draw";
-  }
-
-  const playerWinsAgainst = {
-    rock: "scissors",
-    scissors: "paper",
-    paper: "rock",
-  };
-
-  return playerWinsAgainst[playerChoice] === botChoice ? "win" : "loss";
+  return resolveMessengerRpsRound(playerChoice, botChoice);
 }
 
 function rpsStreakMultiplier(streak) {
