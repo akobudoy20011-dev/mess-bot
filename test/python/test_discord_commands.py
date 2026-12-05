@@ -29,6 +29,24 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
         self.assertIsNotNone(bot.tree.get_command("exam"))
         self.assertIsNotNone(bot.tree.get_command("chamber"))
 
+    def test_discord_message_content_intent_is_enabled(self):
+        self.assertTrue(bot.intents.guild_messages)
+        self.assertTrue(bot.intents.message_content)
+
+    def test_native_moderation_commands_are_registered(self):
+        self.assertIsNotNone(bot.tree.get_command("automod"))
+        self.assertIsNotNone(bot.tree.get_command("moderate"))
+        self.assertIsNotNone(bot.tree.get_command("unban"))
+
+    def test_moderation_action_choices_cover_warn_timeout_kick_ban(self):
+        command = bot.tree.get_command("moderate")
+        action = next(option for option in command.parameters if option.name == "action")
+        self.assertEqual(
+            {choice.value for choice in action.choices},
+            {"warn", "timeout", "kick", "ban"},
+        )
+
+
     def test_games_exposes_menu_rules_and_status_actions(self):
         command = bot.tree.get_command("games")
         self.assertIsNotNone(command)
