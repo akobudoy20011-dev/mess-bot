@@ -119,7 +119,11 @@ test("Discord can be toggled independently while Messenger remains legacy-manage
   assert.equal(stopped.state, "STOPPED");
   assert.equal(states.get("discord"), false);
 
+  const messengerReenabled = await setPlatformRuntimeEnabled("messenger", true);
+  assert.equal(messengerReenabled.state, "RUNNING");
   await stopDiscordRuntimeForHostShutdown();
+  assert.equal(messengerActive, false, "host shutdown must stop Messenger resources");
+  assert.equal(states.get("messenger"), true, "host shutdown must preserve the desired ON state for the next boot");
   if (oldToken === undefined) delete process.env.DISCORD_BOT_TOKEN;
   else process.env.DISCORD_BOT_TOKEN = oldToken;
 });
