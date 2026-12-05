@@ -223,7 +223,8 @@ test("requestEnable returns immediately while the platform handshake is still pe
 
   const accepted = await supervisor.requestEnable("discord", "dashboard");
   assert.equal(accepted.accepted, true);
-  assert.equal(accepted.desiredEnabled, false, "the queued persistence operation has not run yet");
+  assert.equal(accepted.state, RUNTIME_STATES.STARTING);
+  assert.equal(accepted.desiredEnabled, true);
   await new Promise(resolve => setImmediate(resolve));
   const starting = await supervisor.getStatus("discord");
   assert.equal(starting.state, RUNTIME_STATES.STARTING);
