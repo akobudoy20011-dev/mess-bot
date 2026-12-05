@@ -114,7 +114,7 @@ test("Discord adapter forwards child RPG requests to the host and writes the rep
 });
 
 
-test("Discord adapter exposes validated heartbeat telemetry and marks it stale after 30 seconds", async () => {
+test("Discord adapter exposes validated heartbeat telemetry", async () => {
   const previous = process.env.DISCORD_BOT_TOKEN;
   process.env.DISCORD_BOT_TOKEN = "test-token-not-real";
   const child = new FakeChild();
