@@ -155,6 +155,37 @@ function createDiscordRpgBridge({
             return Promise.resolve([]);
           },
         };
+        const savedTarget = typeof db.getBanatThreadTarget === "function"
+          ? await db.getBanatThreadTarget(threadID).catch(() => null)
+          : null;
+        const senderIsJaidenTarget =
+          Boolean(savedTarget?.target_user_id) &&
+          String(savedTarget.target_user_id) === senderID &&
+          jaidenRuntime &&
+          typeof jaidenRuntime.isEnabled === "function" &&
+          await jaidenRuntime.isEnabled(threadID);
+        if (senderIsJaidenTarget) {
+          if (savedTarget?.bang_enabled === true &&
+              savedTarget?.jaiden_reply_mode === "random" &&
+              Math.random() >= 0.5) {
+            sendToChild({ type: "banat_message_response", request_id: requestId, message: "", channel_id: channelId });
+            return true;
+          }
+          const targetName = String(event.display_name || savedTarget.target_name || "target").trim();
+          const reply = await getTriggerReply(
+            rawText, senderID, threadID, api,
+            { ...eventForTrigger, senderName: targetName },
+            { targetName, forceJaidenTarget: true },
+          );
+          if (reply && typeof jaidenRuntime.queueTargetReply === "function") {
+            await jaidenRuntime.queueTargetReply(threadID, senderID, String(reply), {
+              interval_seconds: savedTarget.jaiden_interval_seconds,
+              typing_enabled: savedTarget.jaiden_typing_enabled !== false,
+            });
+          }
+          sendToChild({ type: "banat_message_response", request_id: requestId, message: "", channel_id: channelId });
+          return true;
+        }
         const reply = await getTriggerReply(rawText, senderID, threadID, api, eventForTrigger);
         if (reply) {
           sendToChild({
