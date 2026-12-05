@@ -32,9 +32,11 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
     def test_discord_message_content_intent_is_enabled(self):
         self.assertTrue(bot.intents.guild_messages)
         self.assertTrue(bot.intents.message_content)
+        self.assertTrue(hasattr(bot, "on_message"))
 
     def test_native_moderation_commands_are_registered(self):
         self.assertIsNotNone(bot.tree.get_command("ai"))
+        self.assertIsNotNone(bot.tree.get_command("banat"))
         self.assertIsNotNone(bot.tree.get_command("automod"))
         self.assertIsNotNone(bot.tree.get_command("moderate"))
         self.assertIsNotNone(bot.tree.get_command("unban"))
