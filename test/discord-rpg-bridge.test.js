@@ -79,6 +79,6 @@ test("Discord bridge executes the real Messenger RPG help and class-list routes"
     assert.equal(response.ok, true);
     assert.equal(response.handled, true);
     assert.ok(response.messages.length > 0);
-    assert.match(response.messages.join("\\n"), command === "help" ? /ECLIPSE/ : /CLASSES/);
+    assert.match(response.messages.join(" "), command.includes("class") ? /CLASSES/ : /ECLIPSE/);
   }
 });
