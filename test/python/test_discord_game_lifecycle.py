@@ -69,6 +69,31 @@ class GameLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(max_active, 1)
         self.assertEqual(GAME_START_LOCKS, {})
 
+    async def test_timeout_waits_for_an_inflight_view_action(self):
+        started = asyncio.Event()
+        finish = asyncio.Event()
+
+        class ProbeView(SessionView):
+            def __init__(self):
+                super().__init__(123, "456")
+
+            @serialized_action
+            async def update_game(self, interaction):
+                started.set()
+                await finish.wait()
+                self.release()
+
+        view = ProbeView()
+        action = asyncio.create_task(view.update_game(FakeInteraction()))
+        await started.wait()
+        timeout = asyncio.create_task(view.on_timeout())
+        await asyncio.sleep(0)
+        self.assertFalse(timeout.done())
+
+        finish.set()
+        await asyncio.gather(action, timeout)
+        self.assertTrue(view.closed)
+
     async def test_stale_exam_button_cannot_answer_the_next_question(self):
         questions = [
             ("q1", "First question?", ("A", "B"), 0, "Logic", "Easy"),
