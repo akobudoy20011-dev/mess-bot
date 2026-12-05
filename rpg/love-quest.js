@@ -42,8 +42,12 @@ const { reply } = require("../util");
 const QUEST_ID =
   String(process.env.LOVE_QUEST_ID || "the_last_star").trim();
 
-const SPECIAL_PLAYER_ID =
-  String(process.env.SPECIAL_PLAYER_ID || "").trim();
+const SPECIAL_PLAYER_IDS = new Set(
+  String(process.env.SPECIAL_PLAYER_ID || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean)
+);
 
 const MAX_CHAPTER = 20;
 
@@ -781,10 +785,10 @@ EXPANSION_SCENES[19] = {
 // ============================================================
 
 function isHer(playerID) {
-  if (!SPECIAL_PLAYER_ID) return false;
-  const id = String(playerID || "");
-  return id === SPECIAL_PLAYER_ID ||
-    (id.startsWith("discord:") && id.slice("discord:".length) === SPECIAL_PLAYER_ID);
+  const id = String(playerID || "").trim();
+  if (SPECIAL_PLAYER_IDS.has(id)) return true;
+  return id.startsWith("discord:") &&
+    SPECIAL_PLAYER_IDS.has(id.slice("discord:".length));
 }
 
 // ECLIPSE admin identity. This is used ONLY for the letter preview.
