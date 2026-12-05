@@ -126,6 +126,14 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
     });
   }
 
+  async function stopForHostShutdown(platform) {
+    const key = normalizePlatform(platform);
+    return enqueue(key, async () => {
+      const runtime = runtimes.get(key);
+      return stopInternal(runtime);
+    });
+  }
+
   async function restoreDesiredStates() {
     const saved = typeof store.listStates === "function"
       ? await store.listStates()
@@ -191,6 +199,7 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
   return Object.freeze({
     enable,
     disable,
+    stopForHostShutdown,
     registerAdapter,
     restoreDesiredStates,
     getStatus,
