@@ -156,6 +156,16 @@
         "messenger",
         "discord"
       ]
+    },
+    {
+      "id": "rpg",
+      "name": "ECLIPSE RPG",
+      "category": "role-playing",
+      "parity": "shared",
+      "platforms": [
+        "messenger",
+        "discord"
+      ]
     }
   ]
 }
