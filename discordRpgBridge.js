@@ -2,6 +2,7 @@
 
 function createDiscordRpgBridge({
   handleRpgCommand,
+  handleAiMessage,
   handleRpgCharacterMessage,
   matchesRpgCharacterCommand,
   handleLoveQuestCommand,
@@ -44,6 +45,65 @@ function createDiscordRpgBridge({
         ephemeral,
       });
       return true;
+    }
+    if (event.type === "ai_command") {
+      const requestId = String(event.request_id || "");
+      const respond = payload => sendToChild({
+        type: "ai_response",
+        request_id: requestId,
+        ...payload,
+      });
+      try {
+        if (typeof handleAiMessage !== "function") {
+          throw new Error("The Messenger AI handler is not configured.");
+        }
+        const prompt = String(event.message || "").trim();
+        if (!prompt || prompt.length > 1000) {
+          throw new Error("Enter an AI message (maximum 1,000 characters).");
+        }
+        const guildId = String(event.guild_id || "");
+        const channelId = String(event.channel_id || "");
+        const userId = String(event.user_id || "");
+        if (!channelId || !userId) throw new Error("Discord channel and player IDs are required.");
+        const threadID = guildId ? `discord:guild:${guildId}` : `discord:dm:${channelId}`;
+        const senderID = `discord:${userId}`;
+        const command = prompt.startsWith("!") ? prompt : "!lucien " + prompt;
+        const eventForAi = {
+          threadID,
+          senderID,
+          body: command,
+          messageID: "discord:" + requestId,
+          mentions: {},
+          isGroup: Boolean(guildId),
+        };
+        const messages = [];
+        const api = {
+          sendMessage(message, _threadId, callback) {
+            messages.push(typeof message === "string"
+              ? message
+              : String(message?.body || message?.text || JSON.stringify(message)));
+            if (typeof callback === "function") callback(null);
+            return Promise.resolve({ sent: true });
+          },
+        };
+        const handled = await handleAiMessage(api, eventForAi, command, command);
+        await respond({
+          ok: true,
+          handled: Boolean(handled),
+          ephemeral: true,
+          messages: messages.length ? messages : ["No response was generated. Check AI access and provider configuration."],
+        });
+        return true;
+      } catch (error) {
+        logger.error?.("[ECLIPSE AI] Discord command failed:", error?.message || error);
+        await respond({
+          ok: false,
+          ephemeral: true,
+          error: String(error?.message || "The AI command could not be completed.").slice(0, 500),
+          messages: [],
+        });
+        return true;
+      }
     }
     if (event.type !== "rpg_command") return false;
     const requestId = String(event.request_id || "");
