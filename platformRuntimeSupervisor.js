@@ -144,7 +144,13 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
     startTask.catch(error => {
       logger.error?.(`[ECLIPSE] ${key} runtime background start failed:`, error?.message || error);
     });
-    return Object.freeze({ ...snapshot(runtime), accepted: true });
+    return Object.freeze({
+      ...snapshot(runtime),
+      state: RUNTIME_STATES.STARTING,
+      desiredEnabled: true,
+      healthy: false,
+      accepted: true,
+    });
   }
 
   async function stopForHostShutdown(platform) {
