@@ -23,6 +23,7 @@ function createDiscordRpgBridge({ handleRpgCommand, db, logger = console } = {})
       if (!command || command.length > 500) {
         throw new Error("Enter an RPG command (maximum 500 characters).");
       }
+      const rpgText = command.startsWith("!") ? command : `!rpg ${command}`;
       const guildId = String(event.guild_id || "");
       const channelId = String(event.channel_id || "");
       const userId = String(event.user_id || "");
@@ -40,7 +41,7 @@ function createDiscordRpgBridge({ handleRpgCommand, db, logger = console } = {})
       const eventForRpg = {
         threadID,
         senderID,
-        body: `!rpg ${command}`,
+        body: rpgText,
         mentions,
         messageReply: targetId ? { senderID: targetId } : null,
         isGroup: Boolean(guildId),
@@ -59,8 +60,8 @@ function createDiscordRpgBridge({ handleRpgCommand, db, logger = console } = {})
       const handled = await handleRpgCommand(
         api,
         eventForRpg,
-        `!rpg ${command}`,
-        `!rpg ${command}`,
+        rpgText,
+        rpgText,
       );
       if (!handled && messages.length === 0) {
         messages.push("That RPG command is not recognized. Use /rpg command:help.");
