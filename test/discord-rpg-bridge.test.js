@@ -67,6 +67,40 @@ test("Discord RPG bridge rejects empty commands and never calls the RPG router",
   assert.match(response.error, /Enter an RPG command/);
 });
 
+test("Discord AI bridge routes namespaced Discord identities through the Messenger AI handler privately", async () => {
+  let call;
+  const bridge = createDiscordRpgBridge({
+    handleRpgCommand: async () => false,
+    handleAiMessage: async (api, event, text) => {
+      call = { event, text };
+      await api.sendMessage("Private AI reply.", event.threadID, () => {});
+      return true;
+    },
+    handleRpgCharacterMessage: async () => false,
+    matchesRpgCharacterCommand: () => false,
+    handleLoveQuestCommand: async () => false,
+    isSpecialPlayer: () => false,
+    isEclipseAdmin: () => false,
+    discoverLoveQuest: async () => false,
+    db: { async setUserDisplayName() {} },
+    logger: { error() {} },
+  });
+  let response;
+  await bridge({
+    type: "ai_command", request_id: "ai-1", guild_id: "77",
+    channel_id: "88", user_id: "11", display_name: "Test Player",
+    message: "hello",
+  }, payload => { response = payload; });
+  assert.equal(call.event.threadID, "discord:guild:77");
+  assert.equal(call.event.senderID, "discord:11");
+  assert.equal(call.text, "!lucien hello");
+  assert.deepEqual(response, {
+    type: "ai_response", request_id: "ai-1", ok: true,
+    handled: true, ephemeral: true, messages: ["Private AI reply."],
+  });
+});
+
+
 test("Discord RPG bridge ignores unrelated runtime events", async () => {
   const bridge = createDiscordRpgBridge({
     ...defaultHandlers,
