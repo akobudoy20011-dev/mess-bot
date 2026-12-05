@@ -365,9 +365,14 @@ class SessionView(discord.ui.View):
         ACTIVE_SESSIONS.discard(self.key)
         self.stop()
 
-    async def on_timeout(self) -> None:
+    def close_session(self) -> None:
         self.closed = True
         ACTIVE_SESSIONS.discard(self.key)
+        self.stop()
+
+    async def on_timeout(self) -> None:
+        async with self.action_lock:
+            self.close_session()
 
 
 class ClaimGambleView(SessionView):
@@ -544,13 +549,15 @@ class LadderView(SessionView):
         )
 
     async def on_timeout(self):
-        if self.closed:
-            return
-        try:
-            await bot.store.forfeit_reserved_wager(self.wager_id)
-        except Exception as error:
-            emit("wager_timeout_settlement_failed", error_type=type(error).__name__)
-        await super().on_timeout()
+        async with self.action_lock:
+            if self.closed:
+                return
+            self.closed = True
+            try:
+                await bot.store.forfeit_reserved_wager(self.wager_id)
+            except Exception as error:
+                emit("wager_timeout_settlement_failed", error_type=type(error).__name__)
+            self.close_session()
 
 
 class GuessView(SessionView):
@@ -630,16 +637,18 @@ class GuessView(SessionView):
         )
 
     async def on_timeout(self):
-        if self.closed:
-            return
-        if self.wager_id:
-            try:
-                await bot.store.settle_reserved_wager(
-                    self.wager_id, gross_payout=0, xp_delta=0, won=False,
-                )
-            except Exception as error:
-                emit("guess_timeout_settlement_failed", error_type=type(error).__name__)
-        await super().on_timeout()
+        async with self.action_lock:
+            if self.closed:
+                return
+            self.closed = True
+            if self.wager_id:
+                try:
+                    await bot.store.settle_reserved_wager(
+                        self.wager_id, gross_payout=0, xp_delta=0, won=False,
+                    )
+                except Exception as error:
+                    emit("guess_timeout_settlement_failed", error_type=type(error).__name__)
+            self.close_session()
 
 
 class BlackjackView(SessionView):
@@ -733,16 +742,18 @@ class BlackjackView(SessionView):
         await self.finish(interaction, blackjack_outcome(self.player, self.dealer))
 
     async def on_timeout(self):
-        if self.closed:
-            return
-        try:
-            await bot.store.settle_reserved_wager(
-                self.wager_id, gross_payout=0,
-                xp_delta=-(GAME_XP["blackjack"] // 2), won=False,
-            )
-        except Exception as error:
-            emit("blackjack_timeout_settlement_failed", error_type=type(error).__name__)
-        await super().on_timeout()
+        async with self.action_lock:
+            if self.closed:
+                return
+            self.closed = True
+            try:
+                await bot.store.settle_reserved_wager(
+                    self.wager_id, gross_payout=0,
+                    xp_delta=-(GAME_XP["blackjack"] // 2), won=False,
+                )
+            except Exception as error:
+                emit("blackjack_timeout_settlement_failed", error_type=type(error).__name__)
+            self.close_session()
 
 
 class ExamView(SessionView):
