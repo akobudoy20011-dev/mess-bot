@@ -15,6 +15,50 @@ function createDiscordRuntimeAdapter(options = {}) {
   const stopTimeoutMs = Number(options.stopTimeoutMs) || 8_000;
   const heartbeatTimeoutMs = Number(options.heartbeatTimeoutMs) || 35_000;
   let activeHandle = null;
+  let latestMetrics = null;
+  let metricsObservedAt = null;
+
+  function normalizeMetrics(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const number = key => value[key] == null || value[key] === "" || !Number.isFinite(Number(value[key]))
+      ? null
+      : Math.max(0, Number(value[key]));
+    return {
+      guild_count: number("guild_count"),
+      member_count: number("member_count"),
+      latency_ms: number("latency_ms"),
+      command_count: number("command_count"),
+      command_error_count: number("command_error_count"),
+      registered_command_count: number("registered_command_count"),
+      active_game_sessions: number("active_game_sessions"),
+      uptime_seconds: number("uptime_seconds"),
+      commands: Array.isArray(value.commands) ? value.commands.slice(0, 100).filter(item =>
+        item && typeof item.name === "string"
+      ).map(item => ({
+        name: item.name.slice(0, 80),
+        description: typeof item.description === "string" ? item.description.slice(0, 100) : "",
+      })) : [],
+      guilds: Array.isArray(value.guilds) ? value.guilds.slice(0, 100).filter(item =>
+        item && typeof item.id === "string" && typeof item.name === "string"
+      ).map(item => ({
+        id: item.id.slice(0, 32),
+        name: item.name.slice(0, 100),
+        member_count: Number.isFinite(Number(item.member_count)) ? Math.max(0, Number(item.member_count)) : null,
+        commands_completed: Number.isFinite(Number(item.commands_completed)) ? Math.max(0, Number(item.commands_completed)) : 0,
+        commands_failed: Number.isFinite(Number(item.commands_failed)) ? Math.max(0, Number(item.commands_failed)) : 0,
+      })) : [],
+    };
+  }
+
+  function getMetrics() {
+    if (!latestMetrics) return { available: false, stale: true, observed_at: null };
+    return {
+      ...latestMetrics,
+      available: true,
+      observed_at: metricsObservedAt,
+      stale: !metricsObservedAt || Date.now() - Date.parse(metricsObservedAt) > 30_000,
+    };
+  }
 
   function redact(value, token) {
     const message = String(value || "");
@@ -88,6 +132,11 @@ function createDiscordRuntimeAdapter(options = {}) {
       }
       if (event.type === "ready" || event.type === "heartbeat") {
         lastHeartbeatAt = Date.now();
+        const normalized = normalizeMetrics(event.metrics);
+        if (normalized) {
+          latestMetrics = normalized;
+          metricsObservedAt = new Date().toISOString();
+        }
       }
       if (event.type === "ready") readyResolve();
       if (event.type === "fatal") {
@@ -166,7 +215,7 @@ function createDiscordRuntimeAdapter(options = {}) {
     if (activeHandle) return activeHandle.stop();
   }
 
-  return Object.freeze({ start, stop });
+  return Object.freeze({ start, stop, getMetrics });
 }
 
 module.exports = { EVENT_PREFIX, createDiscordRuntimeAdapter };

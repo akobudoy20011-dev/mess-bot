@@ -112,3 +112,43 @@ test("Discord adapter forwards child RPG requests to the host and writes the rep
   if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
   else process.env.DISCORD_BOT_TOKEN = previous;
 });
+
+
+test("Discord adapter exposes validated heartbeat telemetry", async () => {
+  const previous = process.env.DISCORD_BOT_TOKEN;
+  process.env.DISCORD_BOT_TOKEN = "test-token-not-real";
+  const child = new FakeChild();
+  const adapter = createDiscordRuntimeAdapter({
+    spawn() {
+      setImmediate(() => child.sendEvent({
+        type: "ready",
+        metrics: {
+          guild_count: 3, member_count: 240, latency_ms: 42.5,
+          command_count: 19, command_error_count: 2,
+          registered_command_count: 12, active_game_sessions: 1,
+          uptime_seconds: 360,
+          commands: [{ name: "game", description: "Play a game" }],
+          guilds: [{ id: "123", name: "ECLIPSE", member_count: 240, commands_completed: 14, commands_failed: 1 }],
+        },
+      }));
+      return child;
+    },
+    startupTimeoutMs: 100,
+    stopTimeoutMs: 100,
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  const handle = await adapter.start();
+  const metrics = adapter.getMetrics();
+  assert.equal(metrics.available, true);
+  assert.equal(metrics.guild_count, 3);
+  assert.equal(metrics.member_count, 240);
+  assert.equal(metrics.latency_ms, 42.5);
+  assert.equal(metrics.command_count, 19);
+  assert.equal(metrics.command_error_count, 2);
+  assert.deepEqual(metrics.commands, [{ name: "game", description: "Play a game" }]);
+  assert.deepEqual(metrics.guilds, [{ id: "123", name: "ECLIPSE", member_count: 240, commands_completed: 14, commands_failed: 1 }]);
+  assert.equal(metrics.stale, false);
+  await handle.stop();
+  if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
+  else process.env.DISCORD_BOT_TOKEN = previous;
+});

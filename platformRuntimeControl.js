@@ -158,7 +158,16 @@ async function getPlatformRuntimeStatus() {
         can_toggle: false,
         note: "Messenger resource ownership is not yet registered with the platform supervisor.",
       };
-  return { messenger, discord: { ...discord, can_toggle: true } };
+  return {
+    messenger,
+    discord: {
+      ...discord,
+      can_toggle: true,
+      metrics: typeof control.discordAdapter.getMetrics === "function"
+        ? control.discordAdapter.getMetrics()
+        : { available: false, stale: true, observed_at: null },
+    },
+  };
 }
 
 async function setPlatformRuntimeEnabled(platform, enabled, updatedBy = "dashboard") {
