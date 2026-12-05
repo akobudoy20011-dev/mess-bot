@@ -15,7 +15,7 @@ The Discord bot lives inside the existing mess-bot repository. It is not a separ
 
 ## Discord commands currently implemented
 
-- /games, /balance, /rpg command:<mode> [target] (full Messenger RPG command router)
+- /games action:menu|rules|status, /balance, /rpg command:<mode> [target] (full Messenger RPG command router); the game status includes wallet, XP, wins, streaks, and active game/RPG session.
 - /game rps: Messenger shared RPS rules, best-of-three, streak multiplier.
 - /game roll: SAFE / BALANCED / RISKY tiers, custom die sides, cash-out / 50-50 ladder.
 - /game coinflip: heads/tails wager and cash-out / 50-50 ladder.
@@ -27,7 +27,7 @@ The Discord bot lives inside the existing mess-bot repository. It is not a separ
 - /game 8ball: full Messenger response set.
 - /game exam and /exam: 20 questions, subject tracks, 15-minute timer, 70% pass mark, 200-question bank, player progress and anti-repeat history.
 - /daily, /work: Messenger cooldowns, streak/work rewards, and 50/50 reward gamble.
-- /social: the 13 Social Chaos profile/pair games.
+- /social: the 13 Social Chaos profile/pair games plus a rules mode; single-target and two-player modes are all exposed.
 - /chamber: multiplayer Last Chamber, standard and jackpot lobbies, wager-weighted elimination, timed cash-out windows, and persisted recovery.
 - /rpg: executes the existing Messenger RPG router through a bidirectional host IPC bridge; command syntax and game rules remain owned by the Messenger RPG modules.
 - RPG coverage includes profile/start, classes and skills, magic/spells/affinities, special moves, inventory/equipment, map/world/regions/locations, seasons/weather, property/buildings/defense, kingdoms/pledges/diplomacy, army/training/formations/regiments, marches/travel, combat/hunt/attack/defend/skills/items/casting, exploration, quests, dungeons, rest, scouting, raids/ambushes, guilds/armory/relics/raids, companions/pets, crafting/forge/loot, world bosses/events, siege campaigns, and special-access/GM tools.
