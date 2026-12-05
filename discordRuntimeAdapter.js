@@ -111,6 +111,10 @@ function createDiscordRuntimeAdapter(options = {}) {
     const exitPromise = new Promise(resolve => {
       child.once("exit", (code, signal) => {
         exitInfo = { code, signal };
+        if (latestMetrics) {
+          latestMetrics = { ...latestMetrics, gateway_connected: false, connection_state: "DISCONNECTED" };
+          metricsObservedAt = new Date().toISOString();
+        }
         if (!stopped) {
           readyReject(new Error(childFailureMessage || "Discord child exited before or during readiness (code " + code + ")."));
         }
