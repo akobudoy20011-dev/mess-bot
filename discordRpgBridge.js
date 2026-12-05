@@ -194,9 +194,49 @@ function createDiscordRpgBridge({
             message: String(reply).slice(0, 1900),
             channel_id: channelId,
           });
-        } else {
-          sendToChild({ type: "banat_message_response", request_id: requestId, message: "", channel_id: channelId });
+          return true;
         }
+
+        // Mirror Messenger's opt-in AI session behavior: the user first
+        // starts a session with !lucien (or /ai), then ordinary channel
+        // messages are handled only for authorized users with an active
+        // session. Conversation IDs remain isolated per Discord channel.
+        if (typeof handleAiMessage === "function") {
+          const aiMessages = [];
+          const eventForAi = {
+            threadID,
+            senderID,
+            body: rawText,
+            messageID: String(event.message_id || ""),
+            mentions: {},
+            messageReply: eventForTrigger.messageReply,
+            isGroup: true,
+          };
+          const aiText = rawText.replace(
+            /^!lucien\s+(allow|revoke)\s+(\d{6,32})$/i,
+            "!lucien $1 discord:$2",
+          );
+          const aiApi = {
+            sendMessage(message, _threadId, callback) {
+              aiMessages.push(typeof message === "string"
+                ? message
+                : String(message?.body || message?.text || JSON.stringify(message)));
+              if (typeof callback === "function") callback(null);
+              return Promise.resolve({ sent: true });
+            },
+          };
+          const aiHandled = await handleAiMessage(aiApi, eventForAi, aiText, aiText);
+          if (aiHandled && aiMessages.length) {
+            sendToChild({
+              type: "banat_message_response",
+              request_id: requestId,
+              message: aiMessages.join("\n").slice(0, 1900),
+              channel_id: channelId,
+            });
+            return true;
+          }
+        }
+        sendToChild({ type: "banat_message_response", request_id: requestId, message: "", channel_id: channelId });
         return true;
       } catch (error) {
         logger.warn?.("[ECLIPSE BANAT] Trigger handler failed:", error?.message || error);
