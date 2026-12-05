@@ -65,7 +65,14 @@ async function boot() {
   try {
     const { initializePlatformRuntimeControl } = require("./platformRuntimeControl");
     try {
-      await initializePlatformRuntimeControl({ db, logger: console });
+      const { handleRpgCommand } = require("./rpg");
+      const { createDiscordRpgBridge } = require("./discordRpgBridge");
+      const onEvent = createDiscordRpgBridge({ handleRpgCommand, db, logger: console });
+      await initializePlatformRuntimeControl({
+        db,
+        logger: console,
+        adapterOptions: { onEvent },
+      });
     } catch (error) {
       console.error("[BOOT] Platform runtime control initialization failed; legacy Messenger startup will continue:", String(error?.message || error).slice(0, 300));
     }
