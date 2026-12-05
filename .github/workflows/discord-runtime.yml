@@ -21,8 +21,10 @@ on:
       - "test/love-quest-discord-identity.test.js"
       - "rpg/love-quest.js"
       - "platformRuntimeControl.js"
+      - "platformRuntimeSupervisor.js"
       - "index.js"
       - "test/discord-runtime-adapter.test.js"
+      - "test/platform-runtime-supervisor.test.js"
       - "test/platform-runtime-control.test.js"
       - "test/python/test_discord_game_rules.py"
       - "test/python/test_discord_commands.py"
@@ -45,7 +47,10 @@ on:
     paths:
       - "discord_runtime/**"
       - "discordRuntimeAdapter.js"
+      - "platformRuntimeControl.js"
+      - "platformRuntimeSupervisor.js"
       - "test/discord-runtime-adapter.test.js"
+      - "test/platform-runtime-supervisor.test.js"
       - "test/python/test_discord_game_rules.py"
       - "test/python/test_discord_commands.py"
       - "test/python/test_discord_chamber.py"
@@ -77,7 +82,7 @@ jobs:
       - name: Check Node runtime integration syntax
         run: node --check discordRuntimeAdapter.js && node --check discordRpgBridge.js && node --check discordJaidenRuntime.js && node --check platformRuntimeControl.js && node --check permissions.js && node --check bootstrap.js && node --check index.js
       - name: Test Node runtime lifecycle and platform controls
-        run: node --test test/discord-runtime-adapter.test.js test/discord-rpg-bridge.test.js test/discord-jaiden-runtime.test.js test/love-quest-discord-identity.test.js test/platform-runtime-control.test.js test/game-catalog.test.js
+        run: node --test test/discord-runtime-adapter.test.js test/platform-runtime-supervisor.test.js test/discord-rpg-bridge.test.js test/discord-jaiden-runtime.test.js test/love-quest-discord-identity.test.js test/platform-runtime-control.test.js test/game-catalog.test.js
       - name: Compile Python runtime
         run: python -m compileall -q discord_runtime
       - name: Test Discord game rules
