@@ -170,6 +170,7 @@ async def request_banat_trigger(message: discord.Message) -> dict:
     reply_user_id = None
     if message.reference and message.reference.resolved:
         reply_user_id = str(getattr(getattr(message.reference.resolved, "author", None), "id", "")) or None
+    mention_map = {str(member.id): True for member in message.mentions}
     emit(
         "banat_incoming_message",
         request_id=request_id,
@@ -180,6 +181,8 @@ async def request_banat_trigger(message: discord.Message) -> dict:
         user_id=str(message.author.id),
         display_name=str(message.author.display_name),
         reply_user_id=reply_user_id,
+        bot_user_id=str(bot.user.id) if bot.user else "",
+        mentions=mention_map,
     )
     try:
         return await asyncio.wait_for(future, timeout=10)
