@@ -782,7 +782,9 @@ EXPANSION_SCENES[19] = {
 
 function isHer(playerID) {
   if (!SPECIAL_PLAYER_ID) return false;
-  return String(playerID) === SPECIAL_PLAYER_ID;
+  const id = String(playerID || "");
+  return id === SPECIAL_PLAYER_ID ||
+    (id.startsWith("discord:") && id.slice("discord:".length) === SPECIAL_PLAYER_ID);
 }
 
 // ECLIPSE admin identity. This is used ONLY for the letter preview.
@@ -793,7 +795,9 @@ const ECLIPSE_ADMIN_IDS = String(process.env.ADMIN_IDS || "")
   .filter(Boolean);
 
 function isEclipseAdmin(playerID) {
-  return ECLIPSE_ADMIN_IDS.includes(String(playerID || "").trim());
+  const id = String(playerID || "").trim();
+  return ECLIPSE_ADMIN_IDS.includes(id) ||
+    (id.startsWith("discord:") && ECLIPSE_ADMIN_IDS.includes(id.slice("discord:".length)));
 }
 
 /**
