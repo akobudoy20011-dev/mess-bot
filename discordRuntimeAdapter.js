@@ -178,7 +178,7 @@ function createDiscordRuntimeAdapter(options = {}) {
     });
     child.stderr?.on("data", chunk => {
       const message = redact(String(chunk).trim(), token).slice(0, 1000);
-      if (/\\b429\\b|global rate limit|blocked from accessing our api/i.test(message)) {
+      if (/\b429\b|global rate limit|blocked from accessing our api/i.test(message)) {
         childFailureMessage = message.slice(0, 500);
       }
       if (message) logger.warn?.("[DISCORD child] " + message);
