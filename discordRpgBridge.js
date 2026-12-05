@@ -275,11 +275,10 @@ function createDiscordRpgBridge({
         if (!channelId || !userId) throw new Error("Discord channel and player IDs are required.");
         const threadID = guildId ? `discord:guild:${guildId}:channel:${channelId}` : `discord:dm:${channelId}`;
         const senderID = `discord:${userId}`;
-        const command = prompt.startsWith("!") ? prompt : "!lucien " + prompt;
         const eventForAi = {
           threadID,
           senderID,
-          body: command,
+          body: prompt,
           messageID: "discord:" + requestId,
           mentions: {},
           isGroup: Boolean(guildId),
@@ -294,7 +293,13 @@ function createDiscordRpgBridge({
             return Promise.resolve({ sent: true });
           },
         };
-        const handled = await handleAiMessage(api, eventForAi, command, command);
+        // Messenger's AI companion starts a session with a bare !lucien
+        // command, then accepts normal text only after that session exists.
+        // Mirror that lifecycle inside one private Discord interaction and
+        // hide the session greeting/already-here acknowledgement.
+        await handleAiMessage(api, eventForAi, "!lucien", "!lucien");
+        messages.length = 0;
+        const handled = await handleAiMessage(api, eventForAi, prompt, prompt);
         await respond({
           ok: true,
           handled: Boolean(handled),
