@@ -70,6 +70,9 @@ async def read_parent_responses() -> None:
             if not isinstance(payload, dict):
                 emit("ipc_invalid_response")
                 continue
+            if payload.get("type") == "jaiden_send":
+                asyncio.create_task(deliver_jaiden_message(payload))
+                continue
             if payload.get("type") not in {"rpg_response", "rpg_visibility_response", "ai_response", "banat_response", "banat_message_response", "jaiden_response"}:
                 continue
             request_id = str(payload.get("request_id", ""))
@@ -104,7 +107,12 @@ async def request_rpg_visibility(interaction: discord.Interaction, command: str)
         PENDING_RPG_RESPONSES.pop(request_id, None)
 
 
-async def request_jaiden_command(interaction: discord.Interaction, target: discord.Member, context: str) -> dict:
+async def request_jaiden_command(
+    interaction: discord.Interaction,
+    action: str,
+    target: discord.Member | None = None,
+    context: str = "general",
+) -> dict:
     request_id = uuid.uuid4().hex
     future = asyncio.get_running_loop().create_future()
     PENDING_JAIDEN_RESPONSES[request_id] = future
@@ -114,13 +122,43 @@ async def request_jaiden_command(interaction: discord.Interaction, target: disco
         guild_id=str(interaction.guild_id),
         channel_id=str(interaction.channel_id),
         user_id=str(interaction.user.id),
-        target_name=str(target.display_name),
+        action=action,
+        target_id=str(target.id) if target else None,
+        target_name=str(target.display_name) if target else None,
         context=context,
     )
     try:
-        return await asyncio.wait_for(future, timeout=10)
+        return await asyncio.wait_for(future, timeout=15)
     finally:
         PENDING_JAIDEN_RESPONSES.pop(request_id, None)
+
+
+async def deliver_jaiden_message(payload: dict) -> None:
+    request_id = str(payload.get("request_id", ""))
+    channel_id = str(payload.get("channel_id", ""))
+    try:
+        if not channel_id.isdigit():
+            raise ValueError("Invalid Discord channel ID.")
+        channel = bot.get_channel(int(channel_id))
+        if channel is None:
+            channel = await bot.fetch_channel(int(channel_id))
+        content = str(payload.get("message", ""))
+        if not content.strip():
+            raise ValueError("Empty Jaiden message.")
+        if payload.get("typing") is True:
+            async with channel.typing():
+                await channel.send(content[:1900], allowed_mentions=discord.AllowedMentions.none())
+        else:
+            await channel.send(content[:1900], allowed_mentions=discord.AllowedMentions.none())
+        emit("jaiden_send_result", request_id=request_id, sent=True)
+    except discord.Forbidden as error:
+        emit("jaiden_send_result", request_id=request_id, sent=False, retryable=False, error="Discord permission denied.")
+    except discord.HTTPException as error:
+        status = int(getattr(error, "status", 0) or 0)
+        retryable = status == 429 or status >= 500
+        emit("jaiden_send_result", request_id=request_id, sent=False, retryable=retryable, error="Discord HTTP " + str(status or "error"))
+    except Exception as error:
+        emit("jaiden_send_result", request_id=request_id, sent=False, retryable=False, error=type(error).__name__)
 
 
 async def request_banat_trigger(message: discord.Message) -> dict:
@@ -792,6 +830,14 @@ class EclipseBot(commands.Bot):
         if message.author.bot or message.guild is None:
             return
         guild_id = str(message.guild.id)
+        if message.content and not message.content.startswith("/"):
+            emit(
+                "jaiden_message",
+                guild_id=guild_id,
+                channel_id=str(message.channel.id),
+                user_id=str(message.author.id),
+                message=message.content[:2000],
+            )
         if AUTOMOD_ENABLED.get(guild_id, False):
             key = (guild_id, str(message.author.id))
             now = time.monotonic()
@@ -843,6 +889,7 @@ class EclipseBot(commands.Bot):
             await asyncio.sleep(10)
 
     async def close(self) -> None:
+        emit("shutdown")
         if self._parent_reader_task:
             self._parent_reader_task.cancel()
             try:
@@ -986,9 +1033,25 @@ async def games_command(
     )
 
 
-@bot.tree.command(name="jaiden", description="Generate a Jaiden Target line for a selected server member")
+@bot.tree.command(name="jaiden", description="Manage this channel's Jaiden Target and rotation")
 @app_commands.default_permissions(manage_messages=True)
-@app_commands.describe(target="Member selected as the Jaiden Target", context="Choose the line personality")
+@app_commands.describe(
+    action="Set or rotate targets, enable automation, inspect status, or control the countdown",
+    target="Server member to add, set, or remove",
+    context="Personality line style for the line action",
+)
+@app_commands.choices(action=[
+    app_commands.Choice(name="Set active target", value="set"),
+    app_commands.Choice(name="Add to rotation", value="add"),
+    app_commands.Choice(name="Remove from rotation", value="remove"),
+    app_commands.Choice(name="List rotation", value="list"),
+    app_commands.Choice(name="Enable automation", value="enable"),
+    app_commands.Choice(name="Disable automation", value="disable"),
+    app_commands.Choice(name="Status", value="status"),
+    app_commands.Choice(name="Force-start countdown", value="force-start"),
+    app_commands.Choice(name="Stop countdown", value="stop"),
+    app_commands.Choice(name="Queue personality line", value="line"),
+])
 @app_commands.choices(context=[
     app_commands.Choice(name="General", value="general"),
     app_commands.Choice(name="Insult / Roast", value="insult"),
@@ -999,7 +1062,8 @@ async def games_command(
 ])
 async def jaiden_command(
     interaction: discord.Interaction,
-    target: discord.Member,
+    action: app_commands.Choice[str],
+    target: discord.Member | None = None,
     context: app_commands.Choice[str] | None = None,
 ) -> None:
     if interaction.guild is None or not (
@@ -1008,22 +1072,26 @@ async def jaiden_command(
     ):
         await interaction.response.send_message("Manage Messages permission is required in a server.", ephemeral=True)
         return
-    if target.bot or target.id == interaction.user.id:
-        await interaction.response.send_message("Choose another human server member as the target.", ephemeral=True)
+    if target is not None and target.bot:
+        await interaction.response.send_message("Choose a human server member, not a bot.", ephemeral=True)
+        return
+    if action.value in {"set", "add", "remove"} and target is None:
+        await interaction.response.send_message("Select a server member for this action.", ephemeral=True)
         return
     await interaction.response.defer(thinking=True, ephemeral=True)
     try:
-        result = await request_jaiden_command(interaction, target, context.value if context else "general")
-        if not result.get("ok"):
-            await interaction.followup.send(str(result.get("error") or "Jaiden Target failed."), ephemeral=True)
-            return
-        await interaction.followup.send(
-            str(result.get("message") or "No Jaiden line was generated."),
-            ephemeral=False,
-            allowed_mentions=discord.AllowedMentions.none(),
+        result = await request_jaiden_command(
+            interaction,
+            action.value,
+            target,
+            context.value if context else "general",
         )
+        if not result.get("ok"):
+            await interaction.followup.send(str(result.get("error") or "Jaiden action failed."), ephemeral=True)
+            return
+        await interaction.followup.send(str(result.get("message") or "Jaiden action completed."), ephemeral=True)
     except asyncio.TimeoutError:
-        await interaction.followup.send("Jaiden Target did not respond in time.", ephemeral=True)
+        await interaction.followup.send("Jaiden runtime did not respond in time.", ephemeral=True)
 
 
 @bot.tree.command(name="banat", description="Run or stop ECLIPSE Normal Spam, Dogmode, or Custom Text")
