@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createDiscordRpgBridge } = require("../discordRpgBridge");
 const { handleRpgCommand } = require("../rpg");
+const { scoreBanatAddressContext } = require("../triggers");
 
 const defaultHandlers = {
   handleRpgCommand: async () => false,
@@ -213,6 +214,23 @@ test("Discord message trigger bridge evaluates explicit trigger pools without ch
   });
   assert.equal(response.type, "banat_message_response");
   assert.equal(response.message, "triggered reply");
+});
+
+
+test("Messenger Banat scorer recognizes namespaced Discord replies to the bot", () => {
+  const decision = scoreBanatAddressContext({
+    rawText: "following up",
+    senderId: "discord:111",
+    threadId: "discord:guild:77:channel:88",
+    botId: "discord:999",
+    event: {
+      messageReply: { senderID: "discord:999" },
+      mentions: {},
+    },
+  });
+  assert.equal(decision.shouldRespond, true);
+  assert.equal(decision.direct, true);
+  assert.equal(decision.reason, "reply-to-bot");
 });
 
 
