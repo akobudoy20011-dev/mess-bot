@@ -66,7 +66,7 @@ async function boot() {
     const { initializePlatformRuntimeControl } = require("./platformRuntimeControl");
     try {
       const { handleRpgCommand } = require("./rpg");
-      const { handleRpgCharacterMessage } = require("./rpg/character-ai");
+      const { handleRpgCharacterMessage, matchesRpgCharacterCommand } = require("./rpg/character-ai");
       const {
         isSpecialPlayer,
         isEclipseAdmin,
@@ -77,6 +77,7 @@ async function boot() {
       const onEvent = createDiscordRpgBridge({
         handleRpgCommand,
         handleRpgCharacterMessage,
+        matchesRpgCharacterCommand,
         handleLoveQuestCommand,
         isSpecialPlayer,
         isEclipseAdmin,
