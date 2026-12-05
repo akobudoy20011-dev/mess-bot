@@ -18,8 +18,10 @@ class FakeChild extends EventEmitter {
     this.stdout = new EventEmitter();
     this.stderr = new EventEmitter();
     this.exitCode = null;
+    this.killedWith = [];
   }
   kill(signal) {
+    this.killedWith.push(signal);
     setImmediate(() => {
       this.exitCode = 0;
       this.emit("exit", 0, signal);
@@ -28,7 +30,7 @@ class FakeChild extends EventEmitter {
   }
 }
 
-test("Discord can be toggled independently while Messenger remains legacy-managed", async () => {
+test("Messenger and Discord runtime toggles remain independent in both directions", async () => {
   const oldToken = process.env.DISCORD_BOT_TOKEN;
   process.env.DISCORD_BOT_TOKEN = "test-token-not-real";
   const states = new Map([["messenger", false], ["discord", false]]);
