@@ -134,24 +134,38 @@ function createDiscordRpgBridge({
         const mode = String(event.mode || "").trim().toLowerCase();
         const displayName = String(event.display_name || "Discord Player").trim().slice(0, 80);
         let message = "";
+        const count = Math.max(1, Math.min(200, Number(event.count) || (mode === "normal" ? 100 : 200)));
+        let messages = [];
         if (mode === "normal") {
           if (!Array.isArray(normalSpamLines) || !normalSpamLines.length) {
             throw new Error("The Normal Spam reply pool is unavailable.");
           }
-          message = String(normalSpamLines[Math.floor(Math.random() * normalSpamLines.length)] || "");
+          if (count > 100) throw new Error("Normal Spam is limited to 100 lines per run.");
+          const pool = normalSpamLines.slice();
+          for (let i = pool.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [pool[i], pool[j]] = [pool[j], pool[i]];
+          }
+          messages = pool.slice(0, count).map(line => String(line || ""));
         } else if (mode === "dogmode") {
           if (!Array.isArray(dogmodeLines) || !dogmodeLines.length) {
             throw new Error("The Dogmode reply pool is unavailable.");
           }
-          message = String(dogmodeLines[Math.floor(Math.random() * dogmodeLines.length)] || "") + " -" + displayName;
+          const pool = dogmodeLines.slice();
+          for (let i = pool.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [pool[i], pool[j]] = [pool[j], pool[i]];
+          }
+          messages = pool.slice(0, Math.min(count, 200)).map(line => String(line || "") + " -" + displayName);
         } else if (mode === "custom") {
           message = String(event.text ?? "");
           if (!message.trim()) throw new Error("Custom Text cannot be empty.");
           if (message.length > 1800) throw new Error("Custom Text must be 1,800 characters or fewer.");
+          messages = [message];
         } else {
           throw new Error("Choose Normal Spam, Dogmode, or Custom Text.");
         }
-        await respond({ ok: true, message });
+        await respond({ ok: true, messages });
         return true;
       } catch (error) {
         logger.error?.("[ECLIPSE BANAT] Discord command failed:", error?.message || error);
