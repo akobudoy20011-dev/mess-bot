@@ -75,3 +75,12 @@ Never paste bot tokens into chat or commit them. Configure them through the Rend
 Messenger still boots through its legacy entrypoint. Messenger's complete resource lifecycle has not yet been extracted and verified, so the new backend intentionally reports it as LEGACY_MANAGED and does not expose an independent OFF action. Discord can be independently started/stopped without invoking Messenger logout or disconnect.
 
 The combined Dockerfile is a build artifact for CI/review. The existing Render service has not been switched from its native Node runtime, no production migration has been manually run, and no service has been merged or deployed.
+
+
+## Durable Banat queues
+
+Normal Spam, Dogmode, and Custom Text queues are stored in PostgreSQL. Active queues resume after a Discord child restart. Delivery is at-least-once: if the process exits after Discord accepts a message but before the database checkpoint commits, the most recent message can be repeated. A failed send marks the queue failed for operator review rather than looping indefinitely.
+
+## Join RaidGuard
+
+Join-burst protection is opt-in and requires the Discord Server Members privileged intent. First enable **Server Members Intent** in the Discord Developer Portal for the application. Then set `DISCORD_MEMBER_INTENT_ENABLED=true` in the Render environment and restart the Discord runtime. Only after that, use `/raidguard action:on` in a server (Manage Server permission). A burst of at least 10 joins within 30 seconds times out new arrivals for 10 minutes and posts alerts in the channel where RaidGuard was enabled. Use `/raidguard action:off` to disable it. The privileged intent remains disabled by default so existing deployments do not unexpectedly request it.
