@@ -42,21 +42,28 @@ def emit(kind: str, **payload) -> None:
 
 async def read_parent_responses() -> None:
     """Resolve requests sent to the Node host over the child's stdin pipe."""
-    while True:
-        line = await asyncio.to_thread(sys.stdin.readline)
-        if not line:
-            return
-        try:
-            payload = json.loads(line)
-        except (TypeError, json.JSONDecodeError):
-            emit("ipc_invalid_response")
-            continue
-        if payload.get("type") != "rpg_response":
-            continue
-        request_id = str(payload.get("request_id", ""))
-        future = PENDING_RPG_RESPONSES.get(request_id)
-        if future is not None and not future.done():
-            future.set_result(payload)
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader()
+    protocol = asyncio.StreamReaderProtocol(reader)
+    transport, _ = await loop.connect_read_pipe(lambda: protocol, sys.stdin)
+    try:
+        while True:
+            line = await reader.readline()
+            if not line:
+                return
+            try:
+                payload = json.loads(line)
+            except (TypeError, json.JSONDecodeError):
+                emit("ipc_invalid_response")
+                continue
+            if payload.get("type") != "rpg_response":
+                continue
+            request_id = str(payload.get("request_id", ""))
+            future = PENDING_RPG_RESPONSES.get(request_id)
+            if future is not None and not future.done():
+                future.set_result(payload)
+    finally:
+        transport.close()
 
 
 async def request_rpg_command(interaction: discord.Interaction, command: str,
