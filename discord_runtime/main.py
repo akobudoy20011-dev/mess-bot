@@ -36,6 +36,7 @@ EVENT_PREFIX = "ECLIPSE_DISCORD_EVENT "
 ACTIVE_SESSIONS: set[tuple[str, str]] = set()
 PENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_AI_RESPONSES: dict[str, asyncio.Future] = {}
+PENDING_BANAT_RESPONSES: dict[str, asyncio.Future] = {}
 ACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
 MESSAGE_WINDOWS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 AUTOMOD_ENABLED: dict[str, bool] = {}
@@ -66,10 +67,10 @@ async def read_parent_responses() -> None:
             if not isinstance(payload, dict):
                 emit("ipc_invalid_response")
                 continue
-            if payload.get("type") not in {"rpg_response", "rpg_visibility_response", "ai_response"}:
+            if payload.get("type") not in {"rpg_response", "rpg_visibility_response", "ai_response", "banat_response"}:
                 continue
             request_id = str(payload.get("request_id", ""))
-            pending = PENDING_AI_RESPONSES if payload.get("type") == "ai_response" else PENDING_RPG_RESPONSES
+            pending = PENDING_AI_RESPONSES if payload.get("type") == "ai_response" else PENDING_BANAT_RESPONSES if payload.get("type") == "banat_response" else PENDING_RPG_RESPONSES
             future = pending.get(request_id)
             if future is not None and not future.done():
                 future.set_result(payload)
@@ -98,6 +99,26 @@ async def request_rpg_visibility(interaction: discord.Interaction, command: str)
         return True
     finally:
         PENDING_RPG_RESPONSES.pop(request_id, None)
+
+
+async def request_banat_command(interaction: discord.Interaction, mode: str, text: str | None = None) -> dict:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_BANAT_RESPONSES[request_id] = future
+    emit(
+        "banat_command",
+        request_id=request_id,
+        mode=mode,
+        text=text,
+        guild_id=str(interaction.guild_id) if interaction.guild_id else None,
+        channel_id=str(interaction.channel_id),
+        user_id=str(interaction.user.id),
+        display_name=str(interaction.user.display_name),
+    )
+    try:
+        return await asyncio.wait_for(future, timeout=10)
+    finally:
+        PENDING_BANAT_RESPONSES.pop(request_id, None)
 
 
 async def request_ai_command(interaction: discord.Interaction, message: str) -> dict:
@@ -907,6 +928,50 @@ async def games_command(
         "Use /games action:rules for complete rules or /games action:status for your profile.",
         ephemeral=True,
     )
+
+
+@bot.tree.command(name="banat", description="Generate an ECLIPSE Normal Spam, Dogmode, or Custom Text reply")
+@app_commands.default_permissions(manage_messages=True)
+@app_commands.describe(
+    mode="Choose a Banat reply mode",
+    text="Exact custom message (required only for Custom Text)",
+)
+@app_commands.choices(mode=[
+    app_commands.Choice(name="Normal Spam", value="normal"),
+    app_commands.Choice(name="Dogmode", value="dogmode"),
+    app_commands.Choice(name="Custom Text", value="custom"),
+])
+async def banat_command(
+    interaction: discord.Interaction,
+    mode: app_commands.Choice[str],
+    text: app_commands.Range[str, 1, 1800] | None = None,
+) -> None:
+    if interaction.guild is None or not (
+        interaction.user.guild_permissions.manage_messages or
+        interaction.user.guild_permissions.administrator
+    ):
+        await interaction.response.send_message("Manage Messages permission is required in a server.", ephemeral=True)
+        return
+    if mode.value == "custom" and text is None:
+        await interaction.response.send_message("Provide the exact Custom Text to send.", ephemeral=True)
+        return
+    await interaction.response.defer(thinking=True, ephemeral=True)
+    try:
+        result = await request_banat_command(interaction, mode.value, text)
+        if not result.get("ok"):
+            await interaction.followup.send(str(result.get("error") or "Banat mode failed."), ephemeral=True)
+            return
+        message = str(result.get("message") or "")
+        if not message:
+            await interaction.followup.send("The selected Banat mode returned an empty message.", ephemeral=True)
+            return
+        await interaction.followup.send(
+            message,
+            ephemeral=False,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+    except asyncio.TimeoutError:
+        await interaction.followup.send("The Banat host did not respond in time.", ephemeral=True)
 
 
 @bot.tree.command(name="ai", description="Chat privately with the ECLIPSE AI companion")
