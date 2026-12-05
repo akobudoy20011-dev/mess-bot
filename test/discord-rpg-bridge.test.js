@@ -162,9 +162,9 @@ test("Discord Banat bridge preserves exact custom text and appends the Dogmode p
     }, payload => { response = payload; });
     return response;
   };
-  assert.equal((await run("normal")).message, "normal line");
-  assert.equal((await run("dogmode")).message, "dog line -Player One");
-  assert.equal((await run("custom", "  exact custom  ")).message, "  exact custom  ");
+  assert.deepEqual((await run("normal")).messages, ["normal line"]);
+  assert.deepEqual((await run("dogmode")).messages, ["dog line -Player One"]);
+  assert.deepEqual((await run("custom", "  exact custom  ")).messages, ["  exact custom  "]);
 });
 
 
