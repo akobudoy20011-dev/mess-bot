@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createDiscordRpgBridge } = require("../discordRpgBridge");
+const { handleRpgCommand } = require("../rpg");
 
 test("Discord RPG bridge reuses the Messenger router with isolated Discord IDs", async () => {
   let call;
@@ -60,4 +61,24 @@ test("Discord RPG bridge ignores unrelated runtime events", async () => {
     handleRpgCommand: async () => { throw new Error("must not run"); },
   });
   assert.equal(await bridge({ type: "heartbeat" }, () => {}), false);
+});
+
+test("Discord bridge executes the real Messenger RPG help and class-list routes", async () => {
+  const bridge = createDiscordRpgBridge({
+    db: { async setUserDisplayName() {} },
+    handleRpgCommand,
+    logger: { error() {} },
+  });
+  for (const command of ["help", "class"]) {
+    let response;
+    await bridge({
+      type: "rpg_command", request_id: "real-" + command,
+      guild_id: "77", channel_id: "88", user_id: "11",
+      display_name: "Test Player", command,
+    }, payload => { response = payload; });
+    assert.equal(response.ok, true);
+    assert.equal(response.handled, true);
+    assert.ok(response.messages.length > 0);
+    assert.match(response.messages.join("\\n"), command === "help" ? /ECLIPSE/ : /CLASSES/);
+  }
 });
