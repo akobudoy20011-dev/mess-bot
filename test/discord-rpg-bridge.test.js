@@ -118,6 +118,7 @@ test("Discord RPG bridge dispatches character roleplay before normal RPG command
   assert.deepEqual(characterInput, { senderID: "discord:11", text: "!dorian hello" });
   assert.equal(routed, false);
   assert.deepEqual(response.messages, ["Dorian replies."]);
+  assert.equal(response.ephemeral, true);
 });
 
 test("Discord RPG bridge keeps Last Star private and routes it only for the configured player", async () => {
@@ -146,6 +147,7 @@ test("Discord RPG bridge keeps Last Star private and routes it only for the conf
   });
   assert.equal(normalRouterCalled, false);
   assert.deepEqual(response.messages, ["Private quest response."]);
+  assert.equal(response.ephemeral, true);
 });
 
 test("Discord RPG bridge does not invoke the private quest handler for other players", async () => {
