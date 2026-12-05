@@ -31,7 +31,9 @@ from discord_runtime.game_rules import (
 )
 
 EVENT_PREFIX = "ECLIPSE_DISCORD_EVENT "
-ACTIVE_SESSIONS: set[tuple[str, str]] = set()\nPENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}\nACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
+ACTIVE_SESSIONS: set[tuple[str, str]] = set()
+PENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}
+ACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
 
 
 def emit(kind: str, **payload) -> None:
@@ -606,10 +608,12 @@ class EclipseBot(commands.Bot):
     def __init__(self) -> None:
         super().__init__(command_prefix=commands.when_mentioned, intents=discord.Intents.none())
         self._heartbeat_task: asyncio.Task | None = None
+        self._parent_reader_task: asyncio.Task | None = None
         self.store = None
         self.chamber: DiscordChamberManager | None = None
 
     async def setup_hook(self) -> None:
+        self._parent_reader_task = asyncio.create_task(read_parent_responses())
         from discord_runtime.store import create_store
         self.store = await create_store(os.getenv("DATABASE_URL", ""))
         recovered = await self.store.recover_open_wagers()
@@ -638,6 +642,13 @@ class EclipseBot(commands.Bot):
             await asyncio.sleep(10)
 
     async def close(self) -> None:
+        if self._parent_reader_task:
+            self._parent_reader_task.cancel()
+            try:
+                await self._parent_reader_task
+            except asyncio.CancelledError:
+                pass
+            self._parent_reader_task = None
         if self._heartbeat_task:
             self._heartbeat_task.cancel()
             try:
@@ -721,7 +732,8 @@ async def games_command(interaction: discord.Interaction) -> None:
         "/game 8ball · Magic 8-Ball\n"
         "/game exam · mixed 20-question examination\n/exam · mixed or subject-specific 20-question exam\n"
         "/daily · daily reward · /work · hourly work shift\n/chamber · multiplayer Last Chamber\n"
-        "/social · Social Chaos games\\n"\n        "/rpg command:<mode> · Full Messenger RPG command system",
+        "/social · Social Chaos games\\n"
+        "/rpg command:<mode> · Full Messenger RPG command system",
         ephemeral=True,
     )
 
