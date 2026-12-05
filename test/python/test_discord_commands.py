@@ -37,7 +37,13 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
     def test_native_moderation_commands_are_registered(self):
         self.assertIsNotNone(bot.tree.get_command("ai"))
         self.assertIsNotNone(bot.tree.get_command("banat"))
-        self.assertIsNotNone(bot.tree.get_command("jaiden"))
+        jaiden = bot.tree.get_command("jaiden")
+        self.assertIsNotNone(jaiden)
+        action = next(option for option in jaiden.parameters if option.name == "action")
+        self.assertTrue({
+            "set", "add", "remove", "list", "enable", "disable",
+            "status", "force-start", "stop", "line",
+        }.issubset({choice.value for choice in action.choices}))
         self.assertIsNotNone(bot.tree.get_command("automod"))
         self.assertIsNotNone(bot.tree.get_command("moderate"))
         self.assertIsNotNone(bot.tree.get_command("unban"))
