@@ -20,7 +20,9 @@ function createDiscordRuntimeAdapter(options = {}) {
 
   function normalizeMetrics(value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    const number = key => Number.isFinite(Number(value[key])) ? Math.max(0, Number(value[key])) : null;
+    const number = key => value[key] == null || value[key] === "" || !Number.isFinite(Number(value[key]))
+      ? null
+      : Math.max(0, Number(value[key]));
     return {
       guild_count: number("guild_count"),
       member_count: number("member_count"),
