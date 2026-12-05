@@ -9,6 +9,7 @@ import signal
 import sys
 import time
 import uuid
+from functools import wraps
 from collections import defaultdict, deque
 from datetime import timedelta
 from pathlib import Path
@@ -35,6 +36,7 @@ from discord_runtime.game_rules import (
 
 EVENT_PREFIX = "ECLIPSE_DISCORD_EVENT "
 ACTIVE_SESSIONS: set[tuple[str, str]] = set()
+GAME_START_LOCKS: dict[tuple[str, str], tuple[asyncio.Lock, int]] = {}
 PENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_AI_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_BANAT_RESPONSES: dict[str, asyncio.Future] = {}
@@ -46,6 +48,41 @@ MESSAGE_WINDOWS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 JOIN_WINDOWS: dict[str, deque[float]] = defaultdict(deque)
 AUTOMOD_ENABLED: dict[str, bool] = {}
 PARENT_READER_READY = asyncio.Event()
+
+
+def serialize_game_start(callback):
+    """Serialize command setup per player so simultaneous starts cannot bypass session checks."""
+    @wraps(callback)
+    async def wrapped(interaction, *args, **kwargs):
+        key = session_key(interaction)
+        entry = GAME_START_LOCKS.get(key)
+        lock, users = entry if entry is not None else (asyncio.Lock(), 0)
+        GAME_START_LOCKS[key] = (lock, users + 1)
+        try:
+            async with lock:
+                return await callback(interaction, *args, **kwargs)
+        finally:
+            current = GAME_START_LOCKS.get(key)
+            if current is not None and current[0] is lock:
+                if current[1] <= 1:
+                    GAME_START_LOCKS.pop(key, None)
+                else:
+                    GAME_START_LOCKS[key] = (lock, current[1] - 1)
+    return wrapped
+
+
+def serialized_action(callback):
+    """Make each interactive view action atomic and reject actions after closure."""
+    @wraps(callback)
+    async def wrapped(self, interaction, *args, **kwargs):
+        async with self.action_lock:
+            if self.closed:
+                await interaction.response.send_message(
+                    "This game has already ended.", ephemeral=True
+                )
+                return
+            return await callback(self, interaction, *args, **kwargs)
+    return wrapped
 
 
 def emit(kind: str, **payload) -> None:
@@ -294,8 +331,23 @@ class SessionView(discord.ui.View):
         self.scope_id = str(scope_id)
         self.key = (self.scope_id, self.owner_id)
         self.closed = False
+        self.action_lock = asyncio.Lock()
+
+    def serialize_callback(self, callback):
+        async def wrapped(interaction):
+            async with self.action_lock:
+                if self.closed:
+                    await interaction.response.send_message(
+                        "This game has already ended.", ephemeral=True
+                    )
+                    return
+                return await callback(interaction)
+        return wrapped
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if self.closed:
+            await interaction.response.send_message("This game has already ended.", ephemeral=True)
+            return False
         if str(interaction.user.id) != self.owner_id:
             await interaction.response.send_message(
                 "This game belongs to another player.", ephemeral=True
@@ -313,8 +365,15 @@ class SessionView(discord.ui.View):
         ACTIVE_SESSIONS.discard(self.key)
         self.stop()
 
-    async def on_timeout(self) -> None:
+    def close_session(self, *, stop: bool = True) -> None:
+        self.closed = True
         ACTIVE_SESSIONS.discard(self.key)
+        if stop:
+            self.stop()
+
+    async def on_timeout(self) -> None:
+        async with self.action_lock:
+            self.close_session(stop=False)
 
 
 class ClaimGambleView(SessionView):
@@ -324,6 +383,7 @@ class ClaimGambleView(SessionView):
         self.source = source
 
     @discord.ui.button(label="Keep it safe", style=discord.ButtonStyle.success)
+    @serialized_action
     async def keep(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.release()
         await interaction.response.edit_message(
@@ -332,6 +392,7 @@ class ClaimGambleView(SessionView):
         )
 
     @discord.ui.button(label="Gamble 50/50", style=discord.ButtonStyle.danger)
+    @serialized_action
     async def gamble(self, interaction: discord.Interaction, button: discord.ui.Button):
         won = random.randint(0, 1) == 0
         try:
@@ -371,7 +432,7 @@ class ChoiceAnswerView(SessionView):
                 style=discord.ButtonStyle.secondary,
                 row=index // 2,
             )
-            button.callback = self._make_callback(index)
+            button.callback = self.serialize_callback(self._make_callback(index))
             self.add_item(button)
 
     def _make_callback(self, selected: int):
@@ -417,6 +478,7 @@ class TextAnswerView(SessionView):
         label = "Enter your answer"
         await interaction.response.send_modal(AnswerModal(self, self.game.upper(), label))
 
+    @serialized_action
     async def resolve_text(self, interaction: discord.Interaction, answer: str):
         if self.numeric_answer is not None:
             try:
@@ -447,6 +509,7 @@ class LadderView(SessionView):
         self.max_doubles = max_doubles
 
     @discord.ui.button(label="Cash out", style=discord.ButtonStyle.success)
+    @serialized_action
     async def cashout(self, interaction: discord.Interaction, button: discord.ui.Button):
         result = await bot.store.settle_reserved_wager(
             self.wager_id, gross_payout=self.pending,
@@ -460,6 +523,7 @@ class LadderView(SessionView):
         )
 
     @discord.ui.button(label="Double down · 50/50", style=discord.ButtonStyle.danger)
+    @serialized_action
     async def double_down(self, interaction: discord.Interaction, button: discord.ui.Button):
         if self.doubles >= self.max_doubles:
             await interaction.response.send_message("Maximum ladder reached. Cash out now.", ephemeral=True)
@@ -486,13 +550,15 @@ class LadderView(SessionView):
         )
 
     async def on_timeout(self):
-        if self.closed:
-            return
-        try:
-            await bot.store.forfeit_reserved_wager(self.wager_id)
-        except Exception as error:
-            emit("wager_timeout_settlement_failed", error_type=type(error).__name__)
-        await super().on_timeout()
+        async with self.action_lock:
+            if self.closed:
+                return
+            self.closed = True
+            try:
+                await bot.store.forfeit_reserved_wager(self.wager_id)
+            except Exception as error:
+                emit("wager_timeout_settlement_failed", error_type=type(error).__name__)
+            self.close_session(stop=False)
 
 
 class GuessView(SessionView):
@@ -515,6 +581,7 @@ class GuessView(SessionView):
         await interaction.response.send_modal(AnswerModal(self, "NUMBER GUESS", f"Guess from {self.minimum} to {self.maximum}"))
 
     @discord.ui.button(label="Double down", style=discord.ButtonStyle.danger)
+    @serialized_action
     async def double_down(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not self.wager_id or self.doubled or self.tries >= 2:
             await interaction.response.send_message("Double down is no longer available.", ephemeral=True)
@@ -531,6 +598,7 @@ class GuessView(SessionView):
             view=self,
         )
 
+    @serialized_action
     async def resolve_text(self, interaction: discord.Interaction, answer: str):
         try:
             guess = int(answer.strip())
@@ -570,16 +638,18 @@ class GuessView(SessionView):
         )
 
     async def on_timeout(self):
-        if self.closed:
-            return
-        if self.wager_id:
-            try:
-                await bot.store.settle_reserved_wager(
-                    self.wager_id, gross_payout=0, xp_delta=0, won=False,
-                )
-            except Exception as error:
-                emit("guess_timeout_settlement_failed", error_type=type(error).__name__)
-        await super().on_timeout()
+        async with self.action_lock:
+            if self.closed:
+                return
+            self.closed = True
+            if self.wager_id:
+                try:
+                    await bot.store.settle_reserved_wager(
+                        self.wager_id, gross_payout=0, xp_delta=0, won=False,
+                    )
+                except Exception as error:
+                    emit("guess_timeout_settlement_failed", error_type=type(error).__name__)
+            self.close_session(stop=False)
 
 
 class BlackjackView(SessionView):
@@ -642,16 +712,19 @@ class BlackjackView(SessionView):
             await interaction.response.edit_message(content=self.render(), view=self)
 
     @discord.ui.button(label="Hit", style=discord.ButtonStyle.primary)
+    @serialized_action
     async def hit(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self.draw(interaction)
 
     @discord.ui.button(label="Stand", style=discord.ButtonStyle.success)
+    @serialized_action
     async def stand(self, interaction: discord.Interaction, button: discord.ui.Button):
         while blackjack_total(self.dealer) < 17 and self.deck:
             self.dealer.append(self.deck.pop())
         await self.finish(interaction, blackjack_outcome(self.player, self.dealer))
 
     @discord.ui.button(label="Double", style=discord.ButtonStyle.danger)
+    @serialized_action
     async def double(self, interaction: discord.Interaction, button: discord.ui.Button):
         if len(self.player) != 2:
             await interaction.response.send_message("Double down is only available on your first two cards.", ephemeral=True)
@@ -670,16 +743,18 @@ class BlackjackView(SessionView):
         await self.finish(interaction, blackjack_outcome(self.player, self.dealer))
 
     async def on_timeout(self):
-        if self.closed:
-            return
-        try:
-            await bot.store.settle_reserved_wager(
-                self.wager_id, gross_payout=0,
-                xp_delta=-(GAME_XP["blackjack"] // 2), won=False,
-            )
-        except Exception as error:
-            emit("blackjack_timeout_settlement_failed", error_type=type(error).__name__)
-        await super().on_timeout()
+        async with self.action_lock:
+            if self.closed:
+                return
+            self.closed = True
+            try:
+                await bot.store.settle_reserved_wager(
+                    self.wager_id, gross_payout=0,
+                    xp_delta=-(GAME_XP["blackjack"] // 2), won=False,
+                )
+            except Exception as error:
+                emit("blackjack_timeout_settlement_failed", error_type=type(error).__name__)
+            self.close_session(stop=False)
 
 
 class ExamView(SessionView):
@@ -699,7 +774,8 @@ class ExamView(SessionView):
 
     async def _deadline(self) -> None:
         await asyncio.sleep(15 * 60)
-        await self.finish(timed_out=True)
+        async with self.action_lock:
+            await self.finish(timed_out=True)
 
     def release(self) -> None:
         current = asyncio.current_task()
@@ -711,7 +787,7 @@ class ExamView(SessionView):
         self.clear_items()
         for index, option in enumerate(self.questions[self.index][2]):
             button = discord.ui.Button(label=f"{chr(65 + index)} · {option[:60]}", row=index // 2)
-            button.callback = self._answer(index)
+            button.callback = self.serialize_callback(self._answer(index, self.index))
             self.add_item(button)
 
     def prompt(self) -> str:
@@ -724,8 +800,11 @@ class ExamView(SessionView):
             f"⏳ {minutes}:{seconds:02d} remaining"
         )
 
-    def _answer(self, selected: int):
+    def _answer(self, selected: int, question_index: int):
         async def callback(interaction: discord.Interaction):
+            if question_index != self.index:
+                await interaction.response.send_message("That question was already answered.", ephemeral=True)
+                return
             if selected == self.questions[self.index][3]:
                 self.correct += 1
             self.answered += 1
@@ -740,6 +819,7 @@ class ExamView(SessionView):
     async def finish(self, interaction: discord.Interaction | None = None, timed_out: bool = False):
         if self.closed:
             return
+        self.closed = True
         passed = not timed_out and (self.correct / max(1, len(self.questions))) * 100 >= 70
         xp = 100 if passed else -50
         coins = 250 if passed else 0
@@ -1564,6 +1644,7 @@ async def balance_command(interaction: discord.Interaction) -> None:
     app_commands.Choice(name="Balanced · 2x", value="normal"),
     app_commands.Choice(name="Risky · 4x", value="risky"),
 ])
+@serialize_game_start
 async def game_command(
     interaction: discord.Interaction,
     mode: app_commands.Choice[str],
@@ -1812,6 +1893,7 @@ async def game_command(
     app_commands.Choice(name="Logic", value="logic"),
     app_commands.Choice(name="Geography", value="geography"),
 ])
+@serialize_game_start
 async def exam_command(interaction: discord.Interaction, track: app_commands.Choice[str]) -> None:
     key = session_key(interaction)
     if key in ACTIVE_SESSIONS:
@@ -2045,6 +2127,44 @@ async def chamber_command(
 
 
 
+
+# Preserve Messenger's !roulette and !lastchamber Last Chamber aliases.
+def _make_chamber_alias():
+    async def callback(
+        interaction: discord.Interaction,
+        action: app_commands.Choice[str],
+        wager: app_commands.Range[int, 100_000, 2_000_000] | None = None,
+        mode: app_commands.Choice[str] | None = None,
+    ) -> None:
+        await chamber_command.callback(interaction, action, wager, mode)
+
+    callback = app_commands.choices(action=[
+        app_commands.Choice(name="Create lobby", value="create"),
+        app_commands.Choice(name="Join lobby", value="join"),
+        app_commands.Choice(name="Join jackpot", value="jackpot"),
+        app_commands.Choice(name="Leave lobby", value="leave"),
+        app_commands.Choice(name="Start game", value="start"),
+        app_commands.Choice(name="Status", value="status"),
+        app_commands.Choice(name="Cash out", value="cashout"),
+        app_commands.Choice(name="Continue", value="continue"),
+        app_commands.Choice(name="Cancel lobby", value="cancel"),
+        app_commands.Choice(name="History", value="history"),
+        app_commands.Choice(name="Rules", value="rules"),
+    ])(callback)
+    return app_commands.choices(mode=[
+        app_commands.Choice(name="Standard · 2+ players", value="standard"),
+        app_commands.Choice(name="Jackpot · 4+ players", value="jackpot"),
+    ])(callback)
+
+
+for _chamber_alias in ("roulette", "lastchamber"):
+    bot.tree.add_command(app_commands.Command(
+        name=_chamber_alias,
+        description="Play ECLIPSE Last Chamber",
+        callback=_make_chamber_alias(),
+    ))
+
+
 # Messenger exposes Social Chaos as individual commands (for example !rizz and
 # !compat). Keep the grouped /social command, while also registering native
 # Discord slash-command equivalents so each Messenger mode is directly usable.
@@ -2095,6 +2215,24 @@ bot.tree.add_command(app_commands.Command(
     description="Run the ECLIPSE compatibility check for two names",
     callback=_make_social_alias("compat"),
 ))
+
+# Messenger's !vibes / !social / !socialgames aliases open the Social Chaos menu.
+async def _social_menu_alias(interaction: discord.Interaction) -> None:
+    await interaction.response.send_message(
+        "♡ SOCIAL CHAOS ♡\n"
+        "Single-player: /rizz /simp /clown /aura /npc /delulu /menace /grass /bro /roast\n"
+        "Pair games: /compat /ship /battle\n"
+        "Use /social mode:rules for the full rules.",
+        ephemeral=True,
+    )
+
+
+for _social_alias in ("vibes", "socialgames"):
+    bot.tree.add_command(app_commands.Command(
+        name=_social_alias,
+        description="Open the ECLIPSE Social Chaos menu",
+        callback=_social_menu_alias,
+    ))
 
 
 
