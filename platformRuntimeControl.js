@@ -126,10 +126,22 @@ async function stopDiscordRuntimeForHostShutdown() {
   if (restartPromise) await restartPromise.catch(() => {});
   if (!control) return;
   if (messengerAdapter) {
+    try {
+      await control.supervisor.stopForHostShutdown("messenger");
+    } catch (error) {
+      console.warn("[ECLIPSE] Supervised Messenger shutdown failed:", error?.message || error);
+    }
+    // Also stop an adapter that was started in legacy-safe fallback mode
+    // before the supervisor could persist or restore its desired state.
     try { await messengerAdapter.stop(); }
     catch (error) { console.warn("[ECLIPSE] Messenger shutdown cleanup failed:", error?.message || error); }
   }
-  await control.discordAdapter.stop();
+  try {
+    await control.supervisor.stopForHostShutdown("discord");
+  } catch (error) {
+    console.warn("[ECLIPSE] Supervised Discord shutdown failed:", error?.message || error);
+    await control.discordAdapter.stop();
+  }
 }
 
 async function getPlatformRuntimeStatus() {
