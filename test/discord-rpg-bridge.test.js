@@ -269,9 +269,10 @@ test("Discord AI bridge routes namespaced Discord identities through the Messeng
     channel_id: "88", user_id: "11", display_name: "Test Player",
     message: "hello",
   }, payload => { response = payload; });
-  assert.equal(call.event.threadID, "discord:guild:77");
-  assert.equal(call.event.senderID, "discord:11");
-  assert.equal(call.text, "!lucien hello");
+  assert.deepEqual(calls.map(call => call.text), ["!lucien", "hello"]);
+  assert.equal(calls[0].event.threadID, "discord:guild:77:channel:88");
+  assert.equal(calls[0].event.senderID, "discord:11");
+  assert.equal(calls[1].event.body, "hello");
   assert.deepEqual(response, {
     type: "ai_response", request_id: "ai-1", ok: true,
     handled: true, ephemeral: true, messages: ["Private AI reply."],
