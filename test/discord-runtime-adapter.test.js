@@ -128,7 +128,7 @@ test("Discord adapter exposes validated heartbeat telemetry", async () => {
           registered_command_count: 12, active_game_sessions: 1,
           uptime_seconds: 360,
           commands: [{ name: "game", description: "Play a game" }],
-          guilds: [{ id: "123", name: "ECLIPSE", member_count: 240 }],
+          guilds: [{ id: "123", name: "ECLIPSE", member_count: 240, commands_completed: 14, commands_failed: 1 }],
         },
       }));
       return child;
@@ -146,7 +146,7 @@ test("Discord adapter exposes validated heartbeat telemetry", async () => {
   assert.equal(metrics.command_count, 19);
   assert.equal(metrics.command_error_count, 2);
   assert.deepEqual(metrics.commands, [{ name: "game", description: "Play a game" }]);
-  assert.deepEqual(metrics.guilds, [{ id: "123", name: "ECLIPSE", member_count: 240 }]);
+  assert.deepEqual(metrics.guilds, [{ id: "123", name: "ECLIPSE", member_count: 240, commands_completed: 14, commands_failed: 1 }]);
   assert.equal(metrics.stale, false);
   await handle.stop();
   if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
