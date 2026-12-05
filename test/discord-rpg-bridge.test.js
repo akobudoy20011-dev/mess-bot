@@ -5,6 +5,14 @@ const assert = require("node:assert/strict");
 const { createDiscordRpgBridge } = require("../discordRpgBridge");
 const { handleRpgCommand } = require("../rpg");
 
+const defaultHandlers = {
+  handleRpgCharacterMessage: async () => false,
+  handleLoveQuestCommand: async () => false,
+  isSpecialPlayer: () => false,
+  isEclipseAdmin: () => false,
+  discoverLoveQuest: async () => false,
+};
+
 test("Discord RPG bridge reuses the Messenger router with isolated Discord IDs", async () => {
   let call;
   const bridge = createDiscordRpgBridge({
@@ -81,4 +89,76 @@ test("Discord bridge executes the real Messenger RPG help and class-list routes"
     assert.ok(response.messages.length > 0);
     assert.match(response.messages.join(" "), command.includes("class") ? /CLASSES/ : /ECLIPSE/);
   }
+});
+
+test("Discord RPG bridge dispatches character roleplay before normal RPG commands", async () => {
+  let characterInput;
+  let routed = false;
+  const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
+    db: { async setUserDisplayName() {} },
+    handleRpgCharacterMessage: async (api, event, text) => {
+      characterInput = { senderID: event.senderID, text };
+      await api.sendMessage("Dorian replies.", event.threadID, () => {});
+      return true;
+    },
+    handleRpgCommand: async () => { routed = true; return true; },
+    logger: { error() {} },
+  });
+  let response;
+  await bridge({
+    type: "rpg_command", request_id: "character-1", guild_id: "77",
+    channel_id: "88", user_id: "11", display_name: "Test Player",
+    command: "!dorian hello",
+  }, payload => { response = payload; });
+  assert.deepEqual(characterInput, { senderID: "discord:11", text: "!dorian hello" });
+  assert.equal(routed, false);
+  assert.deepEqual(response.messages, ["Dorian replies."]);
+});
+
+test("Discord RPG bridge keeps Last Star private and routes it only for the configured player", async () => {
+  let questArgs;
+  let normalRouterCalled = false;
+  const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
+    db: { async setUserDisplayName() {} },
+    isSpecialPlayer: id => id === "discord:11",
+    handleLoveQuestCommand: async (api, threadID, playerID, args) => {
+      questArgs = { threadID, playerID, args };
+      await api.sendMessage("Private quest response.", threadID);
+      return true;
+    },
+    handleRpgCommand: async () => { normalRouterCalled = true; return true; },
+    logger: { error() {} },
+  });
+  let response;
+  await bridge({
+    type: "rpg_command", request_id: "quest-1", guild_id: "77",
+    channel_id: "88", user_id: "11", display_name: "Test Player",
+    command: "laststar continue",
+  }, payload => { response = payload; });
+  assert.deepEqual(questArgs, {
+    threadID: "discord:guild:77", playerID: "discord:11", args: ["laststar", "continue"],
+  });
+  assert.equal(normalRouterCalled, false);
+  assert.deepEqual(response.messages, ["Private quest response."]);
+});
+
+test("Discord RPG bridge does not invoke the private quest handler for other players", async () => {
+  let questCalled = false;
+  let routed = false;
+  const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
+    db: { async setUserDisplayName() {} },
+    handleLoveQuestCommand: async () => { questCalled = true; return true; },
+    handleRpgCommand: async () => { routed = true; return true; },
+    logger: { error() {} },
+  });
+  await bridge({
+    type: "rpg_command", request_id: "quest-2", guild_id: "77",
+    channel_id: "88", user_id: "99", display_name: "Other Player",
+    command: "laststar continue",
+  }, () => {});
+  assert.equal(questCalled, false);
+  assert.equal(routed, true);
 });
