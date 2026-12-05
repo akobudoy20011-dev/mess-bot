@@ -43,6 +43,7 @@ PENDING_JAIDEN_RESPONSES: dict[str, asyncio.Future] = {}
 BANAT_JOBS: dict[tuple[str, str], dict] = {}
 ACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
 MESSAGE_WINDOWS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+JOIN_WINDOWS: dict[str, deque[float]] = defaultdict(deque)
 AUTOMOD_ENABLED: dict[str, bool] = {}
 PARENT_READER_READY = asyncio.Event()
 
