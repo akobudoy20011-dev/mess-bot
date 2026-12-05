@@ -848,7 +848,7 @@ function classifyJammyAttack({
   const sender = String(senderId || "").trim();
   const jammy = String(jammyId || "").trim();
 
-  if (!value || !jammy || !sender || sender === jammy) {
+  if (!value || !jammy || !sender || sameBanatIdentity(sender, jammy)) {
     return {
       targeted: false,
       confidence: 0,
@@ -857,7 +857,7 @@ function classifyJammyAttack({
   }
 
   const repliedToJammy =
-    String(replySenderId || "").trim() === jammy;
+    sameBanatIdentity(replySenderId, jammy);
 
   const namedJammy = /\bjammy\b/i.test(value);
   const lexicalAttack = JAMMY_ATTACK_PATTERNS.some((pattern) =>
@@ -867,9 +867,7 @@ function classifyJammyAttack({
   const lastSpeakerWasJammy =
     Array.isArray(recentMessages) &&
     recentMessages.length > 0 &&
-    String(
-      recentMessages[recentMessages.length - 1]?.senderId || ""
-    ).trim() === jammy;
+    sameBanatIdentity(recentMessages[recentMessages.length - 1]?.senderId || "", jammy);
 
   let confidence = 0;
 
@@ -2605,7 +2603,7 @@ function scoreBanatAddressContext({
     isAdmin(senderId) || isPrimaryUser(senderId);
 
   // A reply to ECLIPSE is the clearest conversational invitation.
-  if (botIdentity && replySenderId === botIdentity) {
+  if (botIdentity && sameBanatIdentity(replySenderId, botIdentity)) {
     score += 0.62;
     reason = "reply-to-bot";
   }
@@ -2616,7 +2614,7 @@ function scoreBanatAddressContext({
     ? Object.keys(event.mentions).map(String)
     : [];
 
-  if (botIdentity && mentionIds.includes(botIdentity)) {
+  if (botIdentity && mentionIds.some((id) => sameBanatIdentity(id, botIdentity))) {
     score += 0.58;
     reason = "mentioned";
   }
@@ -2654,8 +2652,8 @@ function scoreBanatAddressContext({
 
   const topicOverlap = getBanatTopicOverlap(key, text);
   const explicitSwitchSignal =
-    (botIdentity && replySenderId === botIdentity) ||
-    (botIdentity && mentionIds.includes(botIdentity));
+    (botIdentity && sameBanatIdentity(replySenderId, botIdentity)) ||
+    (botIdentity && mentionIds.some((id) => sameBanatIdentity(id, botIdentity)));
 
   // Once Banat chooses a person, other speakers are not allowed to steal
   // the turn merely by talking. They can take ownership only when they
@@ -2694,13 +2692,13 @@ function scoreBanatAddressContext({
 
   const replyToJammy =
     jammyId &&
-    replySenderId === jammyId;
+    sameBanatIdentity(replySenderId, jammyId);
 
   const jammyReference =
     /\b(you|u|ur|your|mo|ka|iyo|sayo)\b/i.test(text) &&
     Array.isArray(messages) &&
     messages.length > 0 &&
-    String(messages[messages.length - 1]?.senderId || "").trim() === jammyId;
+    sameBanatIdentity(messages[messages.length - 1]?.senderId || "", jammyId);
 
   // Build a short-lived who-to-whom graph from explicit reply metadata.
   // This survives unrelated intervening messages better than last-speaker-only logic.
@@ -2708,12 +2706,12 @@ function scoreBanatAddressContext({
     recordBanatInteraction(key, {
       senderId,
       addresseeId: replySenderId || (jammyMentioned ? jammyId : null),
-      relation: replySenderId === jammyId
+      relation: sameBanatIdentity(replySenderId, jammyId)
         ? "reply-to-jammy"
         : jammyMentioned
           ? "named-jammy"
           : "conversation",
-      confidence: replySenderId === jammyId
+      confidence: sameBanatIdentity(replySenderId, jammyId)
         ? 0.98
         : jammyMentioned
           ? 0.86
@@ -2734,7 +2732,7 @@ function scoreBanatAddressContext({
     score += 0.52 + jammyAttack.confidence * 0.18;
     reason = "jammy-defense";
 
-    if (senderId && senderId !== jammyId) {
+    if (senderId && !sameBanatIdentity(senderId, jammyId)) {
       updateJammyDefenseEngagement(
         key,
         senderId,
@@ -2772,7 +2770,7 @@ function scoreBanatAddressContext({
     const continuation =
       jammyAttack.targeted ||
       replyToJammy ||
-      replySenderId === botIdentity ||
+      sameBanatIdentity(replySenderId, botIdentity) ||
       classifyBanatIntent(text) === "roast";
 
     if (continuation) {
@@ -3130,14 +3128,12 @@ async function getBanatConversationReply(
       Object.keys(event.mentions).map(String).includes(jammyId));
 
   const repliedToJammy =
-    jammyId && replySenderId === jammyId;
+    jammyId && sameBanatIdentity(replySenderId, jammyId);
 
   const lastWasJammy =
     jammyId &&
     recentMessages.length > 0 &&
-    String(
-      recentMessages[recentMessages.length - 1]?.senderId || ""
-    ).trim() === jammyId;
+    sameBanatIdentity(recentMessages[recentMessages.length - 1]?.senderId || "", jammyId);
 
   const activeDefense = getJammyDefenseEngagement(
     String(threadId || "unknown")
@@ -3334,6 +3330,13 @@ function getNextReply(group) {
 // ============================================================
 // NORMALIZATION
 // ============================================================
+
+function sameBanatIdentity(left, right) {
+  const normalize = value => String(value || "").trim().replace(/^discord:/i, "");
+  const a = normalize(left);
+  const b = normalize(right);
+  return Boolean(a && b && a === b);
+}
 
 function normalizeText(text) {
   return String(text || "")
