@@ -7,6 +7,8 @@ function createDiscordRpgBridge({
   handleRpgCommand,
   handleAiMessage,
   getTriggerReply,
+  getBanatConversationReply,
+  scoreBanatAddressContext,
   pickJaidenAutoTargetLine,
   jaidenRuntime: injectedJaidenRuntime,
   normalSpamLines = [],
@@ -145,7 +147,7 @@ function createDiscordRpgBridge({
           senderID,
           body: rawText,
           messageID: String(event.message_id || ""),
-          mentions: {},
+          mentions: event.mentions && typeof event.mentions === "object" ? event.mentions : {},
           messageReply: event.reply_user_id ? { senderID: "discord:" + String(event.reply_user_id) } : null,
           isGroup: true,
         };
@@ -186,6 +188,14 @@ function createDiscordRpgBridge({
           sendToChild({ type: "banat_message_response", request_id: requestId, message: "", channel_id: channelId });
           return true;
         }
+        // A channel with an enabled selected Jaiden target remains exclusive:
+        // other members do not enter the ambient Banat scorer.
+        if (savedTarget?.target_user_id && jaidenRuntime &&
+            typeof jaidenRuntime.isEnabled === "function" &&
+            await jaidenRuntime.isEnabled(threadID)) {
+          sendToChild({ type: "banat_message_response", request_id: requestId, message: "", channel_id: channelId });
+          return true;
+        }
         const reply = await getTriggerReply(rawText, senderID, threadID, api, eventForTrigger);
         if (reply) {
           sendToChild({
@@ -195,6 +205,32 @@ function createDiscordRpgBridge({
             channel_id: channelId,
           });
           return true;
+        }
+        // Reuse Messenger's full conversational scorer and reply generator
+        // after explicit trigger pools have had first priority.
+        if (typeof scoreBanatAddressContext === "function" &&
+            typeof getBanatConversationReply === "function") {
+          const decision = scoreBanatAddressContext({
+            rawText,
+            senderId: senderID,
+            threadId: threadID,
+            event: eventForTrigger,
+            botId: event.bot_user_id ? "discord:" + String(event.bot_user_id) : "",
+          });
+          if (decision?.shouldRespond) {
+            const conversationalReply = await getBanatConversationReply(
+              rawText, senderID, threadID, api, eventForTrigger,
+            );
+            if (conversationalReply) {
+              sendToChild({
+                type: "banat_message_response",
+                request_id: requestId,
+                message: String(conversationalReply).slice(0, 1900),
+                channel_id: channelId,
+              });
+              return true;
+            }
+          }
         }
 
         // Mirror Messenger's opt-in AI session behavior: the user first
