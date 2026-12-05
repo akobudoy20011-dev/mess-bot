@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import random
@@ -867,6 +868,7 @@ class EclipseBot(commands.Bot):
         self._heartbeat_task: asyncio.Task | None = None
         self._parent_reader_task: asyncio.Task | None = None
         self._started_monotonic = time.monotonic()
+        self._gateway_connected = False
         self._command_count = 0
         self._command_error_count = 0
         self._guild_command_counts: dict[str, int] = defaultdict(int)
@@ -925,14 +927,54 @@ class EclipseBot(commands.Bot):
         AUTOMOD_ENABLED.update({str(row["guild_id"]): bool(row["automod_enabled"]) for row in rows})
         self.raidguard_settings.update({str(row["guild_id"]): {"enabled": bool(row["enabled"]), "alert_channel_id": str(row["alert_channel_id"] or "")} for row in raid_rows})
         guild_id = os.getenv("DISCORD_GUILD_ID", "").strip()
-        if guild_id:
-            guild = discord.Object(id=int(guild_id))
-            self.tree.copy_global_to(guild=guild)
-            synced = await self.tree.sync(guild=guild)
-            emit("commands_synced", scope="guild", count=len(synced))
+        sync_scope = "guild:" + guild_id if guild_id else "global"
+        command_manifest = [
+            command.to_dict(self.tree)
+            for command in sorted(self.tree.get_commands(), key=lambda item: item.name)
+        ]
+        command_hash = hashlib.sha256(
+            json.dumps(command_manifest, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        ).hexdigest()
+        async with self.store.pool.acquire() as connection:
+            await connection.execute("""
+                CREATE TABLE IF NOT EXISTS eclipse_discord_command_sync (
+                    scope TEXT PRIMARY KEY,
+                    command_hash TEXT NOT NULL,
+                    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            previous_hash = await connection.fetchval(
+                "SELECT command_hash FROM eclipse_discord_command_sync WHERE scope = $1",
+                sync_scope,
+            )
+        force_sync = os.getenv("DISCORD_FORCE_COMMAND_SYNC", "").strip().lower() in {"1", "true", "yes", "on"}
+        if previous_hash == command_hash and not force_sync:
+            emit("commands_sync_skipped", scope=sync_scope, reason="unchanged", count=len(command_manifest))
         else:
-            synced = await self.tree.sync()
-            emit("commands_synced", scope="global", count=len(synced))
+            try:
+                if guild_id:
+                    guild = discord.Object(id=int(guild_id))
+                    self.tree.copy_global_to(guild=guild)
+                    synced = await self.tree.sync(guild=guild)
+                else:
+                    synced = await self.tree.sync()
+                async with self.store.pool.acquire() as connection:
+                    await connection.execute("""
+                        INSERT INTO eclipse_discord_command_sync (scope, command_hash, synced_at)
+                        VALUES ($1, $2, NOW())
+                        ON CONFLICT (scope) DO UPDATE
+                        SET command_hash = EXCLUDED.command_hash, synced_at = NOW()
+                    """, sync_scope, command_hash)
+                emit("commands_synced", scope=sync_scope, count=len(synced), command_hash=command_hash[:12])
+            except discord.HTTPException as error:
+                emit(
+                    "commands_sync_failed",
+                    scope=sync_scope,
+                    status=int(getattr(error, "status", 0) or 0),
+                    retry_after=getattr(error, "retry_after", None),
+                    error_type=type(error).__name__,
+                )
+                raise
 
     async def on_member_join(self, member: discord.Member) -> None:
         guild_id = str(member.guild.id)
@@ -1038,6 +1080,8 @@ class EclipseBot(commands.Bot):
             "guild_count": len(self.guilds),
             "member_count": sum(int(guild.member_count or len(guild.members)) for guild in self.guilds),
             "latency_ms": round(self.latency * 1000, 1) if self.latency is not None else None,
+            "gateway_connected": self._gateway_connected and self.is_ready(),
+            "connection_state": "CONNECTED" if self._gateway_connected and self.is_ready() else "DISCONNECTED",
             "command_count": self._command_count,
             "command_error_count": self._command_error_count,
             "registered_command_count": len(self.tree.get_commands()),
@@ -1082,9 +1126,18 @@ class EclipseBot(commands.Bot):
         )
 
     async def on_ready(self) -> None:
+        self._gateway_connected = True
         emit("ready", user=str(self.user), user_id=str(self.user.id if self.user else ""), metrics=self._dashboard_metrics())
         if self._heartbeat_task is None or self._heartbeat_task.done():
             self._heartbeat_task = asyncio.create_task(self._heartbeat())
+
+    async def on_disconnect(self) -> None:
+        self._gateway_connected = False
+        emit("gateway_disconnected", metrics=self._dashboard_metrics())
+
+    async def on_resumed(self) -> None:
+        self._gateway_connected = True
+        emit("gateway_resumed", metrics=self._dashboard_metrics())
 
     async def _heartbeat(self) -> None:
         while not self.is_closed():
