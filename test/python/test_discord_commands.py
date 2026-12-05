@@ -37,6 +37,7 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
         self.assertIsNotNone(bot.tree.get_command("automod"))
         self.assertIsNotNone(bot.tree.get_command("moderate"))
         self.assertIsNotNone(bot.tree.get_command("unban"))
+        self.assertIsNotNone(bot.tree.get_command("warnings"))
 
     def test_moderation_action_choices_cover_warn_timeout_kick_ban(self):
         command = bot.tree.get_command("moderate")
