@@ -98,7 +98,7 @@ function createDiscordRuntimeAdapter(options = {}) {
           if (!child.stdin || child.stdin.destroyed || typeof child.stdin.write !== "function") {
             throw new Error("Discord runtime stdin is unavailable for IPC response.");
           }
-          child.stdin.write(JSON.stringify(payload) + "\\n");
+          child.stdin.write(JSON.stringify(payload) + "\n");
         };
         Promise.resolve(options.onEvent(event, sendToChild)).catch(error => {
           logger.error?.("[DISCORD child] IPC handler failed:", redact(error?.message || error, token));
