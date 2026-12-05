@@ -1200,6 +1200,9 @@ async def unban_command(
     if interaction.guild is None or not interaction.user.guild_permissions.ban_members:
         await interaction.response.send_message("Ban Members permission is required in a server.", ephemeral=True)
         return
+    if not str(user_id).isdigit():
+        await interaction.response.send_message("Enter a numeric Discord user ID.", ephemeral=True)
+        return
     try:
         user = await bot.fetch_user(int(user_id))
         await interaction.guild.unban(user, reason=str(reason))
