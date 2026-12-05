@@ -127,6 +127,8 @@ test("Discord adapter exposes validated heartbeat telemetry and marks it stale a
           command_count: 19, command_error_count: 2,
           registered_command_count: 12, active_game_sessions: 1,
           uptime_seconds: 360,
+          commands: [{ name: "game", description: "Play a game" }],
+          guilds: [{ id: "123", name: "ECLIPSE", member_count: 240 }],
         },
       }));
       return child;
@@ -143,6 +145,8 @@ test("Discord adapter exposes validated heartbeat telemetry and marks it stale a
   assert.equal(metrics.latency_ms, 42.5);
   assert.equal(metrics.command_count, 19);
   assert.equal(metrics.command_error_count, 2);
+  assert.deepEqual(metrics.commands, [{ name: "game", description: "Play a game" }]);
+  assert.deepEqual(metrics.guilds, [{ id: "123", name: "ECLIPSE", member_count: 240 }]);
   assert.equal(metrics.stale, false);
   await handle.stop();
   if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
