@@ -66,8 +66,24 @@ async function boot() {
     const { initializePlatformRuntimeControl } = require("./platformRuntimeControl");
     try {
       const { handleRpgCommand } = require("./rpg");
+      const { handleRpgCharacterMessage } = require("./rpg/character-ai");
+      const {
+        isSpecialPlayer,
+        isEclipseAdmin,
+        discover: discoverLoveQuest,
+        handleLoveQuestCommand,
+      } = require("./rpg/love-quest");
       const { createDiscordRpgBridge } = require("./discordRpgBridge");
-      const onEvent = createDiscordRpgBridge({ handleRpgCommand, db, logger: console });
+      const onEvent = createDiscordRpgBridge({
+        handleRpgCommand,
+        handleRpgCharacterMessage,
+        handleLoveQuestCommand,
+        isSpecialPlayer,
+        isEclipseAdmin,
+        discoverLoveQuest,
+        db,
+        logger: console,
+      });
       await initializePlatformRuntimeControl({
         db,
         logger: console,
