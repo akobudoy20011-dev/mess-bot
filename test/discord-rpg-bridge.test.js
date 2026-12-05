@@ -168,3 +168,31 @@ test("Discord RPG bridge does not invoke the private quest handler for other pla
   assert.equal(questCalled, false);
   assert.equal(routed, true);
 });
+
+test("configured private player exploration triggers Last Star discovery ephemerally", async () => {
+  let discovered = false;
+  const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
+    db: { async setUserDisplayName() {} },
+    isSpecialPlayer: id => id === "discord:11",
+    handleRpgCommand: async (api, event) => {
+      await api.sendMessage("Exploration result.", event.threadID);
+      return true;
+    },
+    discoverLoveQuest: async (api, threadID, playerID) => {
+      discovered = playerID === "discord:11" && threadID === "discord:guild:77";
+      await api.sendMessage("Private discovery.", threadID);
+      return true;
+    },
+    logger: { error() {} },
+  });
+  let response;
+  await bridge({
+    type: "rpg_command", request_id: "explore-1", guild_id: "77",
+    channel_id: "88", user_id: "11", display_name: "Test Player",
+    command: "explore",
+  }, payload => { response = payload; });
+  assert.equal(discovered, true);
+  assert.equal(response.ephemeral, true);
+  assert.deepEqual(response.messages, ["Exploration result.", "Private discovery."]);
+});
