@@ -29,6 +29,17 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
         self.assertIsNotNone(bot.tree.get_command("exam"))
         self.assertIsNotNone(bot.tree.get_command("chamber"))
 
+    def test_games_exposes_menu_rules_and_status_actions(self):
+        command = bot.tree.get_command("games")
+        self.assertIsNotNone(command)
+        action = next(option for option in command.parameters if option.name == "action")
+        self.assertEqual({choice.value for choice in action.choices}, {"menu", "rules", "status"})
+
+    def test_social_chaos_exposes_its_rules_mode(self):
+        command = bot.tree.get_command("social")
+        mode = next(option for option in command.parameters if option.name == "mode")
+        self.assertIn("rules", {choice.value for choice in mode.choices})
+
     def test_social_chaos_command_exposes_social_games(self):
         command = bot.tree.get_command("social")
         self.assertIsNotNone(command)
