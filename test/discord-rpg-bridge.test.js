@@ -216,6 +216,39 @@ test("Discord message trigger bridge evaluates explicit trigger pools without ch
 });
 
 
+test("Discord Banat bridge reuses Messenger's contextual conversation scorer after explicit triggers", async () => {
+  let scored;
+  let generated;
+  const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
+    db: { async setUserDisplayName() {}, async getBanatThreadTarget() { return null; } },
+    getTriggerReply: async () => null,
+    scoreBanatAddressContext: input => {
+      scored = input;
+      return { shouldRespond: true, score: 0.78, reason: "reply-to-bot" };
+    },
+    getBanatConversationReply: async (...args) => {
+      generated = args;
+      return "Context-aware Messenger Banat reply.";
+    },
+    logger: { warn() {}, error() {} },
+  });
+  let response;
+  await bridge({
+    type: "banat_incoming_message", request_id: "conversation-1",
+    guild_id: "77", channel_id: "88", user_id: "11",
+    bot_user_id: "999", display_name: "Test Player",
+    message: "that's what I meant", reply_user_id: "999",
+    mentions: { "999": true },
+  }, payload => { response = payload; });
+  assert.equal(scored.senderId, "discord:11");
+  assert.equal(scored.botId, "discord:999");
+  assert.equal(scored.event.mentions["999"], true);
+  assert.equal(generated[0], "that's what I meant");
+  assert.equal(response.message, "Context-aware Messenger Banat reply.");
+});
+
+
 test("Discord Banat bridge preserves exact custom text and appends the Dogmode player suffix", async () => {
   const bridge = createDiscordRpgBridge({
     handleRpgCommand: async () => false,
