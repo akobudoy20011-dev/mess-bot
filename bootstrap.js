@@ -66,6 +66,7 @@ async function boot() {
     const { initializePlatformRuntimeControl } = require("./platformRuntimeControl");
     try {
       const { handleRpgCommand } = require("./rpg");
+      const { handleAiMessage } = require("./ai");
       const { handleRpgCharacterMessage, matchesRpgCharacterCommand } = require("./rpg/character-ai");
       const {
         isSpecialPlayer,
@@ -76,6 +77,7 @@ async function boot() {
       const { createDiscordRpgBridge } = require("./discordRpgBridge");
       const onEvent = createDiscordRpgBridge({
         handleRpgCommand,
+        handleAiMessage,
         handleRpgCharacterMessage,
         matchesRpgCharacterCommand,
         handleLoveQuestCommand,
