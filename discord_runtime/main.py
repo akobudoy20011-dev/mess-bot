@@ -1368,12 +1368,19 @@ async def raidguard_command(
             )
         bot.raidguard_settings[guild_id] = {"enabled": enabled, "alert_channel_id": str(channel_id or "")}
     enabled = bool((bot.raidguard_settings.get(guild_id) or {}).get("enabled"))
-    await interaction.response.send_message(
-        ("RaidGuard is **ON**. A burst of 10 joins within 30 seconds triggers a 10-minute timeout "
-         "for new arrivals until the burst subsides. Alerts are sent to this channel."
-         if enabled else "RaidGuard is **OFF**."),
-        ephemeral=True,
-    )
+    if enabled and not bot.intents.members:
+        message = (
+            "RaidGuard is saved as **ON** but currently inactive. Enable Server Members Intent "
+            "in the Discord Developer Portal and set DISCORD_MEMBER_INTENT_ENABLED=true in Render."
+        )
+    elif enabled:
+        message = (
+            "RaidGuard is **ON**. A burst of 10 joins within 30 seconds triggers a 10-minute timeout "
+            "for new arrivals until the burst subsides. Alerts are sent to this channel."
+        )
+    else:
+        message = "RaidGuard is **OFF**."
+    await interaction.response.send_message(message, ephemeral=True)
 
 
 @bot.tree.command(name="moderate", description="Warn, timeout, kick, or ban a server member")
