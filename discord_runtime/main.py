@@ -61,7 +61,7 @@ async def read_parent_responses() -> None:
             if not isinstance(payload, dict):
                 emit("ipc_invalid_response")
                 continue
-            if payload.get("type") != "rpg_response":
+            if payload.get("type") not in {"rpg_response", "rpg_visibility_response"}:
                 continue
             request_id = str(payload.get("request_id", ""))
             future = PENDING_RPG_RESPONSES.get(request_id)
@@ -69,6 +69,26 @@ async def read_parent_responses() -> None:
                 future.set_result(payload)
     finally:
         transport.close()
+
+
+async def request_rpg_visibility(interaction: discord.Interaction, command: str) -> bool:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_RPG_RESPONSES[request_id] = future
+    emit(
+        "rpg_visibility",
+        request_id=request_id,
+        command=command,
+        user_id=str(interaction.user.id),
+    )
+    try:
+        result = await asyncio.wait_for(future, timeout=2)
+        return bool(result.get("ephemeral", True))
+    except asyncio.TimeoutError:
+        # Prefer privacy if the host cannot classify before Discord's 3s ACK deadline.
+        return True
+    finally:
+        PENDING_RPG_RESPONSES.pop(request_id, None)
 
 
 async def request_rpg_command(interaction: discord.Interaction, command: str,
@@ -701,7 +721,8 @@ async def rpg_command(
         )
         return
     ACTIVE_RPG_COMMANDS.add(key)
-    await interaction.response.defer(thinking=True)
+    private_response = await request_rpg_visibility(interaction, command)
+    await interaction.response.defer(thinking=True, ephemeral=private_response)
     try:
         result = await request_rpg_command(interaction, command, target)
     except asyncio.TimeoutError:
