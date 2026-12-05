@@ -34,6 +34,7 @@ EVENT_PREFIX = "ECLIPSE_DISCORD_EVENT "
 ACTIVE_SESSIONS: set[tuple[str, str]] = set()
 PENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}
 ACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
+PARENT_READER_READY = asyncio.Event()
 
 
 def emit(kind: str, **payload) -> None:
@@ -46,6 +47,7 @@ async def read_parent_responses() -> None:
     reader = asyncio.StreamReader()
     protocol = asyncio.StreamReaderProtocol(reader)
     transport, _ = await loop.connect_read_pipe(lambda: protocol, sys.stdin)
+    PARENT_READER_READY.set()
     try:
         while True:
             line = await reader.readline()
@@ -54,6 +56,9 @@ async def read_parent_responses() -> None:
             try:
                 payload = json.loads(line)
             except (TypeError, json.JSONDecodeError):
+                emit("ipc_invalid_response")
+                continue
+            if not isinstance(payload, dict):
                 emit("ipc_invalid_response")
                 continue
             if payload.get("type") != "rpg_response":
@@ -621,6 +626,7 @@ class EclipseBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         self._parent_reader_task = asyncio.create_task(read_parent_responses())
+        await asyncio.wait_for(PARENT_READER_READY.wait(), timeout=5)
         from discord_runtime.store import create_store
         self.store = await create_store(os.getenv("DATABASE_URL", ""))
         recovered = await self.store.recover_open_wagers()
