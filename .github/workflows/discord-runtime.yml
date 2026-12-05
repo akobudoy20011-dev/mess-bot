@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "discord_runtime/**"
+      - "test/python/test_discord_banat_queue.py"
       - "Dockerfile.unified"
       - ".dockerignore"
       - "discordRuntimeAdapter.js"
