@@ -42,6 +42,8 @@ function createDiscordRuntimeAdapter(options = {}) {
         id: item.id.slice(0, 32),
         name: item.name.slice(0, 100),
         member_count: Number.isFinite(Number(item.member_count)) ? Math.max(0, Number(item.member_count)) : null,
+        commands_completed: Number.isFinite(Number(item.commands_completed)) ? Math.max(0, Number(item.commands_completed)) : 0,
+        commands_failed: Number.isFinite(Number(item.commands_failed)) ? Math.max(0, Number(item.commands_failed)) : 0,
       })) : [],
     };
   }
