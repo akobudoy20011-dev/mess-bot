@@ -239,3 +239,31 @@ test("requestEnable returns immediately while the platform handshake is still pe
   }
   assert.equal((await supervisor.getStatus("discord")).state, RUNTIME_STATES.RUNNING);
 });
+
+
+test("running runtime is exposed as DISCONNECTED when its gateway health check fails", async () => {
+  let connected = true;
+  const supervisor = createPlatformRuntimeSupervisor({
+    store: makeStore(),
+    adapters: {
+      discord: {
+        async start() {
+          return {
+            async health() { return connected; },
+            healthReason() { return "Discord gateway is disconnected."; },
+            async stop() {},
+          };
+        },
+        async stop() {},
+      },
+    },
+    logger: { error() {} },
+  });
+  await supervisor.enable("discord");
+  assert.equal((await supervisor.getStatus("discord")).state, RUNTIME_STATES.RUNNING);
+  connected = false;
+  const status = await supervisor.getStatus("discord");
+  assert.equal(status.state, RUNTIME_STATES.DISCONNECTED);
+  assert.equal(status.healthy, false);
+  assert.equal(status.lastError, "Discord gateway is disconnected.");
+});
