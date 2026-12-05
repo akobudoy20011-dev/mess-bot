@@ -103,6 +103,56 @@ test("Discord Jaiden bridge routes target management to the lifecycle runtime", 
   assert.equal(command.type, "stop");
 });
 
+test("Discord selected Jaiden target uses the Messenger Jaiden pool and persisted reply queue", async () => {
+  let triggerOptions;
+  let queued;
+  const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
+    db: {
+      async setUserDisplayName() {},
+      async getBanatThreadTarget(threadId) {
+        assert.equal(threadId, "discord:guild:77:channel:88");
+        return {
+          target_user_id: "discord:11",
+          target_name: "Target One",
+          jaiden_interval_seconds: 9,
+          jaiden_typing_enabled: false,
+          jaiden_reply_mode: "always",
+        };
+      },
+    },
+    getTriggerReply: async (...args) => {
+      triggerOptions = args;
+      return "Jaiden pool reply";
+    },
+    jaidenRuntime: {
+      async isEnabled() { return true; },
+      async queueTargetReply(...args) { queued = args; return true; },
+      async handleCommand() { return true; },
+      async onMessage() { return true; },
+      async start() {},
+      stop() {},
+    },
+    logger: { warn() {}, error() {} },
+  });
+  let response;
+  await bridge({
+    type: "banat_incoming_message", request_id: "target-message-1",
+    guild_id: "77", channel_id: "88", user_id: "11",
+    display_name: "Target One", message: "hello everyone",
+  }, payload => { response = payload; });
+  assert.equal(triggerOptions[5].forceJaidenTarget, true);
+  assert.equal(triggerOptions[5].targetName, "Target One");
+  assert.deepEqual(queued, [
+    "discord:guild:77:channel:88",
+    "discord:11",
+    "Jaiden pool reply",
+    { interval_seconds: 9, typing_enabled: false },
+  ]);
+  assert.equal(response.message, "");
+});
+
+
 test("Discord message trigger bridge evaluates explicit trigger pools without changing unrelated event routing", async () => {
   let input;
   const bridge = createDiscordRpgBridge({
