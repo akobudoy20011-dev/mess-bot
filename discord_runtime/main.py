@@ -761,24 +761,62 @@ async def rpg_command(
         ACTIVE_RPG_COMMANDS.discard(key)
 
 
-@bot.tree.command(name="games", description="Show the ECLIPSE games available on Discord")
-async def games_command(interaction: discord.Interaction) -> None:
+@bot.tree.command(name="games", description="ECLIPSE game room, rules, and player status")
+@app_commands.describe(action="Open the game menu, full rules, or your game status")
+@app_commands.choices(action=[
+    app_commands.Choice(name="Game menu", value="menu"),
+    app_commands.Choice(name="All game rules", value="rules"),
+    app_commands.Choice(name="My game status", value="status"),
+])
+async def games_command(
+    interaction: discord.Interaction,
+    action: app_commands.Choice[str] | None = None,
+) -> None:
+    selected = action.value if action else "menu"
+    if selected == "status":
+        profile = await bot.store.get_profile(scope_for(interaction), str(interaction.user.id))
+        active = session_key(interaction) in ACTIVE_SESSIONS
+        rpg_active = (scope_for(interaction), str(interaction.user.id)) in ACTIVE_RPG_COMMANDS
+        session = "RPG COMMAND" if rpg_active else ("MINI-GAME" if active else "NONE")
+        await interaction.response.send_message(
+            "♡ ECLIPSE GAME STATUS ♡\n"
+            f"Wallet: {profile['balance']:,} coins\nXP: {profile['xp']:,}\n"
+            f"Games: {profile['games_played']:,} · Wins: {profile['wins']:,}\n"
+            f"Daily streak: {profile['daily_streak']:,} · RPS streak: {profile['rps_streak']:,}\n"
+            f"Active session: {session}",
+            ephemeral=True,
+        )
+        return
+    if selected == "rules":
+        await interaction.response.send_message(
+            "♡ ECLIPSE GAME RULES ♡\n"
+            "RPS: best of three; win streak increases rewards.\n"
+            "Roll: choose SAFE, BALANCED, or RISKY; cash out or risk up to three doubles.\n"
+            "Coin Flip: call heads/tails; cash out or risk up to five doubles.\n"
+            "Guess: choose a range; three attempts, optional wager and one double-down.\n"
+            "Trivia: multiple choice from the full question bank; questions do not repeat until the cycle resets.\n"
+            "Blackjack: hit, stand, or double once; aces adjust; natural blackjack pays 3:2.\n"
+            "Slots: 3×3 weighted reels; five paylines; matching triples pay.\n"
+            "Math and Riddle: submit an answer through the interactive prompt.\n"
+            "8-Ball: ask a question (1–180 characters).\n"
+            "Exam: 20 questions, 15-minute limit, 70% pass mark; choose a track with /exam.\n"
+            "Daily / Work: cooldown-based rewards; choose safe keep or a 50/50 gamble.\n"
+            "Social Chaos: 13 profile and pair modes; no wagers or permanent stat changes.\n"
+            "Last Chamber: standard or jackpot multiplayer lobbies; create, join, start, cash out, continue, cancel, history, and rules.\n"
+            "RPG: /rpg command:<mode> forwards to the Messenger RPG router, including character and quest handlers.\n"
+            "Wallets and sessions are isolated by Discord server/player and do not merge with Messenger.",
+            ephemeral=True,
+        )
+        return
     await interaction.response.send_message(
         "♡ ECLIPSE GAME ROOM ♡\n"
-        "/game rps · best-of-three Rock Paper Scissors\n"
-        "/game roll · wagered SAFE / BALANCED / RISKY dice ladder\n"
-        "/game coinflip · wagered heads/tails ladder\n"
-        "/game guess · number challenge\n"
-        "/game trivia · multiple-choice trivia\n"
-        "/game blackjack · hit / stand / double\n"
-        "/game slots · five-payline 3×3 reels\n"
-        "/game math · quick calculation\n"
-        "/game riddle · answer a riddle\n"
-        "/game 8ball · Magic 8-Ball\n"
-        "/game exam · mixed 20-question examination\n/exam · mixed or subject-specific 20-question exam\n"
-        "/daily · daily reward · /work · hourly work shift\n/chamber · multiplayer Last Chamber\n"
-        "/social · Social Chaos games\n"
-        "/rpg command:<mode> · Full Messenger RPG command system",
+        "/game · RPS, Roll, Coin Flip, Guess, Trivia, Blackjack, Slots, Math, Riddle, 8-Ball, Exam\n"
+        "/exam · mixed or subject-specific 20-question exam\n"
+        "/daily · daily reward · /work · hourly work shift\n"
+        "/social · all 13 Social Chaos modes (including pair games)\n"
+        "/chamber · standard/jackpot multiplayer Last Chamber\n"
+        "/rpg command:<mode> [target] · full Messenger RPG command system\n"
+        "Use /games action:rules for complete rules or /games action:status for your profile.",
         ephemeral=True,
     )
 
@@ -1151,6 +1189,7 @@ async def work_command(interaction: discord.Interaction) -> None:
     app_commands.Choice(name="Compatibility", value="compat"),
     app_commands.Choice(name="Ship", value="ship"),
     app_commands.Choice(name="Battle", value="battle"),
+    app_commands.Choice(name="Rules", value="rules"),
 ])
 async def social_command(
     interaction: discord.Interaction,
@@ -1159,6 +1198,15 @@ async def social_command(
     other: str | None = None,
 ) -> None:
     kind = mode.value
+    if kind == "rules":
+        await interaction.response.send_message(
+            "♡ SOCIAL CHAOS RULES ♡\n"
+            "Single-target: Rizz, Simp, Clown, Aura, NPC, Delulu, Menace, Grass, Bro, and Roast.\n"
+            "Pair modes: Compatibility, Ship, and Battle; provide both target and other.\n"
+            "Scores are deterministic fictional profiles. No wagers, economy changes, RPG stats, or permanent data writes.",
+            ephemeral=True,
+        )
+        return
     first = (target or interaction.user.display_name).strip()[:80]
     try:
         text = render_social_game(kind, first, other.strip()[:80] if other else None)
