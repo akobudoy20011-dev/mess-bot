@@ -67,6 +67,7 @@ async function boot() {
     try {
       const { handleRpgCommand } = require("./rpg");
       const { handleAiMessage } = require("./ai");
+      const { getTriggerReply } = require("./triggers");
       const normalSpamLines = require("./normalSpamBanats");
       const dogmodeLines = require("./dogmodeBanats");
       const { handleRpgCharacterMessage, matchesRpgCharacterCommand } = require("./rpg/character-ai");
@@ -80,6 +81,7 @@ async function boot() {
       const onEvent = createDiscordRpgBridge({
         handleRpgCommand,
         handleAiMessage,
+        getTriggerReply,
         normalSpamLines,
         dogmodeLines,
         handleRpgCharacterMessage,
