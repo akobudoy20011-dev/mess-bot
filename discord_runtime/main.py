@@ -956,11 +956,17 @@ async def moderate_command(
         return
     permissions = interaction.user.guild_permissions
     selected = action.value
-    if selected == "warn" and not (permissions.moderate_members or permissions.manage_messages or permissions.administrator):
-        await interaction.response.send_message("You need a moderation permission to warn members.", ephemeral=True)
-        return
-    if selected in {"timeout", "kick", "ban"} and not (permissions.moderate_members or permissions.kick_members or permissions.ban_members or permissions.administrator):
-        await interaction.response.send_message("You do not have permission for that action.", ephemeral=True)
+    required_permission = {
+        "warn": permissions.moderate_members or permissions.manage_messages,
+        "timeout": permissions.moderate_members,
+        "kick": permissions.kick_members,
+        "ban": permissions.ban_members,
+    }.get(selected, False)
+    if not (required_permission or permissions.administrator):
+        await interaction.response.send_message(
+            f"You do not have the Discord permission required for {selected}.",
+            ephemeral=True,
+        )
         return
     if target.id == interaction.user.id or target.id == (bot.user.id if bot.user else 0):
         await interaction.response.send_message("You cannot moderate yourself or the bot.", ephemeral=True)
@@ -999,6 +1005,42 @@ async def moderate_command(
     except Exception as error:
         emit("moderation_action_failed", action=selected, error_type=type(error).__name__)
         await interaction.response.send_message("The moderation action failed. Check ECLIPSE logs.", ephemeral=True)
+
+
+@bot.tree.command(name="warnings", description="View recent ECLIPSE moderation warnings for a member")
+@app_commands.default_permissions(moderate_members=True)
+async def warnings_command(
+    interaction: discord.Interaction,
+    target: discord.Member,
+) -> None:
+    if interaction.guild is None or not (
+        interaction.user.guild_permissions.moderate_members or
+        interaction.user.guild_permissions.manage_messages or
+        interaction.user.guild_permissions.administrator
+    ):
+        await interaction.response.send_message("A moderation permission is required.", ephemeral=True)
+        return
+    async with bot.store.pool.acquire() as connection:
+        rows = await connection.fetch(
+            """SELECT moderator_id, reason, created_at
+               FROM eclipse_discord_moderation_warnings
+               WHERE guild_id = $1 AND user_id = $2
+               ORDER BY created_at DESC LIMIT 10""",
+            str(interaction.guild.id), str(target.id),
+        )
+    if not rows:
+        content = f"{target.mention} has no recorded warnings."
+    else:
+        lines = [
+            f"• <t:{int(row['created_at'].timestamp())}:R> — {str(row['reason'])[:180]} (by <@{row['moderator_id']}>)"
+            for row in rows
+        ]
+        content = f"**Recent warnings for {target.display_name}**\n" + "\n".join(lines)
+    await interaction.response.send_message(
+        content,
+        ephemeral=True,
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
 
 
 @bot.tree.command(name="unban", description="Unban a user by their Discord ID")
