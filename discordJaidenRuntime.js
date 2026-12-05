@@ -1,7 +1,6 @@
 "use strict";
 
 const { createJaidenTargetCountdown } = require("./jaiden-target-countdown");
-const { createJaidenCooldownRuntime } = require("./jaiden-cooldown-runtime");
 const jaidenTargetRecords = require("./jaidenTargetRecords");
 const QUEUE = "eclipse_discord_jaiden_queue";
 const SETTINGS = "eclipse_discord_jaiden_settings";
@@ -30,7 +29,8 @@ function createDiscordJaidenRuntime({ db, pickLine, send, logger = console } = {
         await db.query("CREATE TABLE IF NOT EXISTS eclipse_discord_jaiden_settings (thread_id TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL DEFAULT FALSE, updated_at BIGINT NOT NULL)");
         await db.query("CREATE TABLE IF NOT EXISTS eclipse_discord_jaiden_roster (id BIGSERIAL PRIMARY KEY, thread_id TEXT NOT NULL, user_id TEXT NOT NULL, display_name TEXT NOT NULL DEFAULT '', added_at BIGINT NOT NULL, last_targeted_at BIGINT NOT NULL DEFAULT 0, UNIQUE(thread_id,user_id))");
         await db.query("CREATE INDEX IF NOT EXISTS eclipse_discord_jaiden_roster_rotation ON eclipse_discord_jaiden_roster(thread_id,last_targeted_at,id)");
-        await db.query("CREATE TABLE IF NOT EXISTS eclipse_discord_jaiden_queue (id BIGSERIAL PRIMARY KEY, thread_id TEXT NOT NULL, target_id TEXT NOT NULL, channel_id TEXT NOT NULL, message TEXT NOT NULL, interval_ms INTEGER NOT NULL DEFAULT 3000, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)");
+        await db.query("CREATE TABLE IF NOT EXISTS eclipse_discord_jaiden_queue (id BIGSERIAL PRIMARY KEY, thread_id TEXT NOT NULL, target_id TEXT NOT NULL, channel_id TEXT NOT NULL, message TEXT NOT NULL, interval_ms INTEGER NOT NULL DEFAULT 3000, available_at BIGINT NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '', created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL)");
+        await db.query("ALTER TABLE eclipse_discord_jaiden_queue ADD COLUMN IF NOT EXISTS available_at BIGINT NOT NULL DEFAULT 0");
         await db.query("CREATE INDEX IF NOT EXISTS eclipse_discord_jaiden_queue_pending ON eclipse_discord_jaiden_queue(thread_id,status,id)");
         // Never replay a send whose Discord acknowledgement was lost on process death.
         await db.query("UPDATE eclipse_discord_jaiden_queue SET status='unknown',last_error='Process stopped during send; not replayed to avoid duplicates.',updated_at=$1 WHERE status='sending'", [Date.now()]);
@@ -64,20 +64,18 @@ function createDiscordJaidenRuntime({ db, pickLine, send, logger = console } = {
     return db.query("DELETE FROM eclipse_discord_jaiden_queue WHERE thread_id=$1 AND status='pending'", [threadId]);
   }
 
-  async function enqueue(threadId, targetId, message, intervalMs = 3000) {
+  async function enqueue(threadId, targetId, message, intervalMs = 3000, availableAt = Date.now()) {
     await ensureSchema();
     const channelId = channelFromThread(threadId);
     if (stopped || !channelId || !targetId || !String(message || "").trim()) return false;
-    await db.query("INSERT INTO eclipse_discord_jaiden_queue(thread_id,target_id,channel_id,message,interval_ms,status,attempts,created_at,updated_at) VALUES($1,$2,$3,$4,$5,'pending',0,$6,$6)", [
-      threadId, targetId, channelId, String(message).slice(0, 1800), Math.max(0, Math.min(120000, Number(intervalMs) || 0)), Date.now(),
+    await db.query("INSERT INTO eclipse_discord_jaiden_queue(thread_id,target_id,channel_id,message,interval_ms,available_at,status,attempts,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,'pending',0,$7,$7)", [
+      threadId, targetId, channelId, String(message).slice(0, 1800),
+      Math.max(0, Math.min(120000, Number(intervalMs) || 0)),
+      Math.max(0, Number(availableAt) || 0), Date.now(),
     ]);
     void runWorker(threadId);
     return true;
   }
-
-  const cooldown = createJaidenCooldownRuntime({
-    accept: (threadId, job) => enqueue(threadId, job.targetId, job.message, 0),
-  });
 
   const sleep = ms => new Promise(resolve => {
     const timer = setTimeout(resolve, Math.max(0, ms));
@@ -90,9 +88,14 @@ function createDiscordJaidenRuntime({ db, pickLine, send, logger = console } = {
     workers.set(threadId, worker);
     try {
       while (!stopped && !worker.cancelled) {
-        const selected = await db.query("SELECT id,target_id,channel_id,message,interval_ms,attempts FROM eclipse_discord_jaiden_queue WHERE thread_id=$1 AND status='pending' ORDER BY id LIMIT 1", [threadId]);
+        const selected = await db.query("SELECT id,target_id,channel_id,message,interval_ms,available_at,attempts FROM eclipse_discord_jaiden_queue WHERE thread_id=$1 AND status='pending' ORDER BY id LIMIT 1", [threadId]);
         const row = selected.rows?.[0];
         if (!row) break;
+        const waitUntil = Math.max(0, Number(row.available_at || 0) - Date.now());
+        if (waitUntil > 0) {
+          await sleep(Math.min(waitUntil, 120000));
+          continue;
+        }
         const claim = await db.query("UPDATE eclipse_discord_jaiden_queue SET status='sending',attempts=attempts+1,updated_at=$2 WHERE id=$1 AND status='pending' RETURNING id", [row.id, Date.now()]);
         if (!claim.rowCount) continue;
         const target = await getTarget(threadId).catch(() => null);
@@ -131,7 +134,6 @@ function createDiscordJaidenRuntime({ db, pickLine, send, logger = console } = {
   }
 
   function clearCooldown(threadId) {
-    cooldown.clear(threadId);
     const worker = workers.get(threadId);
     if (worker) worker.cancelled = true;
     void clearQueue(threadId).catch(error => logger.warn?.("[DISCORD JAIDEN] Queue clear failed:", error?.message || error));
@@ -149,8 +151,20 @@ function createDiscordJaidenRuntime({ db, pickLine, send, logger = console } = {
     const interval = Math.max(3, Math.min(120, Number(current.jaiden_interval_seconds) || 3));
     const mode = ["extend", "queue", "ignore"].includes(current.jaiden_cooldown_mode) ? current.jaiden_cooldown_mode : "extend";
     const job = { targetId, message };
-    if (mode === "queue") return enqueue(threadId, targetId, message, interval * 1000);
-    return cooldown.schedule(threadId, targetId, job, { interval_seconds: interval, cooldown_mode: mode });
+    if (mode === "queue") return enqueue(threadId, targetId, message, interval * 1000, Date.now());
+    if (mode === "ignore") {
+      const pending = await db.query(
+        "SELECT id FROM eclipse_discord_jaiden_queue WHERE thread_id=$1 AND target_id=$2 AND status IN ('pending','sending') LIMIT 1",
+        [threadId, targetId],
+      );
+      if (pending.rows?.length) return true;
+    } else {
+      await db.query(
+        "DELETE FROM eclipse_discord_jaiden_queue WHERE thread_id=$1 AND target_id=$2 AND status='pending'",
+        [threadId, targetId],
+      );
+    }
+    return enqueue(threadId, targetId, message, 0, Date.now() + interval * 1000);
   }
 
   async function rotate(threadId, previousId) {
@@ -333,7 +347,6 @@ function createDiscordJaidenRuntime({ db, pickLine, send, logger = console } = {
   function stop() {
     stopped = true;
     countdown.stop();
-    cooldown.stop();
     for (const worker of workers.values()) worker.cancelled = true;
     workers.clear();
   }
