@@ -49,24 +49,22 @@ class GameLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(second.response.messages), 1)
 
     async def test_simultaneous_game_starts_are_serialized_per_player(self):
-        class Probe:
-            def __init__(self):
-                self.active = 0
-                self.max_active = 0
+        active = 0
+        max_active = 0
 
-            @serialize_game_start
-            async def start(self, interaction):
-                self.active += 1
-                self.max_active = max(self.max_active, self.active)
-                await asyncio.sleep(0.01)
-                self.active -= 1
+        @serialize_game_start
+        async def start(interaction):
+            nonlocal active, max_active
+            active += 1
+            max_active = max(max_active, active)
+            await asyncio.sleep(0.01)
+            active -= 1
 
-        probe = Probe()
         await asyncio.gather(
-            probe.start(FakeInteraction()),
-            probe.start(FakeInteraction()),
+            start(FakeInteraction()),
+            start(FakeInteraction()),
         )
-        self.assertEqual(probe.max_active, 1)
+        self.assertEqual(max_active, 1)
 
     async def test_stale_exam_button_cannot_answer_the_next_question(self):
         questions = [
