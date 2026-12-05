@@ -171,9 +171,9 @@ async function setPlatformRuntimeEnabled(platform, enabled, updatedBy = "dashboa
   }
   if (typeof enabled !== "boolean") throw new TypeError("enabled must be a boolean.");
   if (!control) throw new Error("Platform runtime control is not initialized.");
-  return enabled
-    ? control.supervisor.enable(key, updatedBy)
-    : control.supervisor.disable(key, updatedBy);
+  if (!enabled) return control.supervisor.disable(key, updatedBy);
+  if (key === "discord") return control.supervisor.requestEnable(key, updatedBy);
+  return control.supervisor.enable(key, updatedBy);
 }
 
 module.exports = {

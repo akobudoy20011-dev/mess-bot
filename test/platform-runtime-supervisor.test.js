@@ -202,3 +202,40 @@ test("a Messenger adapter can be registered after bootstrap without replacing Di
   assert.equal((await supervisor.getStatus("messenger")).state, RUNTIME_STATES.RUNNING);
   assert.equal((await supervisor.getStatus("discord")).state, RUNTIME_STATES.RUNNING);
 });
+
+test("requestEnable returns immediately while the platform handshake is still pending", async () => {
+  const gate = deferred();
+  let starts = 0;
+  const supervisor = createPlatformRuntimeSupervisor({
+    store: makeStore(),
+    adapters: {
+      discord: {
+        async start() {
+          starts++;
+          await gate.promise;
+          return { async stop() {} };
+        },
+        async stop() {},
+      },
+    },
+    logger: { error() {} },
+  });
+
+  const accepted = await supervisor.requestEnable("discord", "dashboard");
+  assert.equal(accepted.accepted, true);
+  assert.equal(accepted.state, RUNTIME_STATES.STARTING);
+  assert.equal(accepted.desiredEnabled, true);
+  await new Promise(resolve => setImmediate(resolve));
+  const starting = await supervisor.getStatus("discord");
+  assert.equal(starting.state, RUNTIME_STATES.STARTING);
+  assert.equal(starting.desiredEnabled, true);
+  assert.equal(starts, 1);
+
+  gate.resolve();
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const current = await supervisor.getStatus("discord");
+    if (current.state === RUNTIME_STATES.RUNNING) break;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.equal((await supervisor.getStatus("discord")).state, RUNTIME_STATES.RUNNING);
+});
