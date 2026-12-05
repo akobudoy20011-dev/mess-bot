@@ -30,6 +30,19 @@ function createDiscordRuntimeAdapter(options = {}) {
       registered_command_count: number("registered_command_count"),
       active_game_sessions: number("active_game_sessions"),
       uptime_seconds: number("uptime_seconds"),
+      commands: Array.isArray(value.commands) ? value.commands.slice(0, 100).filter(item =>
+        item && typeof item.name === "string"
+      ).map(item => ({
+        name: item.name.slice(0, 80),
+        description: typeof item.description === "string" ? item.description.slice(0, 100) : "",
+      })) : [],
+      guilds: Array.isArray(value.guilds) ? value.guilds.slice(0, 100).filter(item =>
+        item && typeof item.id === "string" && typeof item.name === "string"
+      ).map(item => ({
+        id: item.id.slice(0, 32),
+        name: item.name.slice(0, 100),
+        member_count: Number.isFinite(Number(item.member_count)) ? Math.max(0, Number(item.member_count)) : null,
+      })) : [],
     };
   }
 
