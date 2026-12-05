@@ -365,14 +365,15 @@ class SessionView(discord.ui.View):
         ACTIVE_SESSIONS.discard(self.key)
         self.stop()
 
-    def close_session(self) -> None:
+    def close_session(self, *, stop: bool = True) -> None:
         self.closed = True
         ACTIVE_SESSIONS.discard(self.key)
-        self.stop()
+        if stop:
+            self.stop()
 
     async def on_timeout(self) -> None:
         async with self.action_lock:
-            self.close_session()
+            self.close_session(stop=False)
 
 
 class ClaimGambleView(SessionView):
@@ -557,7 +558,7 @@ class LadderView(SessionView):
                 await bot.store.forfeit_reserved_wager(self.wager_id)
             except Exception as error:
                 emit("wager_timeout_settlement_failed", error_type=type(error).__name__)
-            self.close_session()
+            self.close_session(stop=False)
 
 
 class GuessView(SessionView):
@@ -648,7 +649,7 @@ class GuessView(SessionView):
                     )
                 except Exception as error:
                     emit("guess_timeout_settlement_failed", error_type=type(error).__name__)
-            self.close_session()
+            self.close_session(stop=False)
 
 
 class BlackjackView(SessionView):
@@ -753,7 +754,7 @@ class BlackjackView(SessionView):
                 )
             except Exception as error:
                 emit("blackjack_timeout_settlement_failed", error_type=type(error).__name__)
-            self.close_session()
+            self.close_session(stop=False)
 
 
 class ExamView(SessionView):
