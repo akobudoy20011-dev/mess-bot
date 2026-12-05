@@ -210,6 +210,7 @@ function createDiscordJaidenRuntime({ db, pickLine, send, logger = console } = {
     await db.query("INSERT INTO eclipse_discord_jaiden_roster(thread_id,user_id,display_name,added_at,last_targeted_at) VALUES($1,$2,$3,$4,0) ON CONFLICT(thread_id,user_id) DO UPDATE SET display_name=EXCLUDED.display_name", [threadId, namespaced, name, Date.now()]);
     const current = await getTarget(threadId);
     if (makeActive || !current?.target_user_id) {
+      countdown.cancel(threadId);
       clearCooldown(threadId);
       await db.setBanatThreadTarget(threadId, namespaced, setBy, null, name);
     }
