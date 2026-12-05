@@ -74,10 +74,10 @@ function makeDb(seedQueue = []) {
         return { rows: [], rowCount: item ? 1 : 0 };
       }
       if (q.startsWith("INSERT INTO eclipse_discord_jaiden_queue")) {
-        queue.push({ id: nextQueueId++, thread_id: params[0], target_id: params[1], channel_id: params[2], message: params[3], interval_ms: params[4], status: "pending", attempts: 0 });
+        queue.push({ id: nextQueueId++, thread_id: params[0], target_id: params[1], channel_id: params[2], message: params[3], interval_ms: params[4], available_at: params[5], status: "pending", attempts: 0 });
         return { rows: [], rowCount: 1 };
       }
-      if (q.startsWith("SELECT id,target_id,channel_id,message,interval_ms,attempts FROM eclipse_discord_jaiden_queue")) {
+      if (q.startsWith("SELECT id,target_id,channel_id,message,interval_ms,available_at,attempts FROM eclipse_discord_jaiden_queue")) {
         const rows = queue.filter(x => x.thread_id === params[0] && x.status === "pending").sort((a,b)=>a.id-b.id);
         return { rows: rows.slice(0,1), rowCount: 0 };
       }
