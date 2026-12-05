@@ -26,7 +26,6 @@ on:
       - "test/platform-runtime-control.test.js"
       - "test/python/test_discord_game_rules.py"
       - "test/python/test_discord_commands.py"
-      - "test/python/test_discord_banat_queue.py"
       - "migrations/20261204_discord_game_profiles.sql"
       - "migrations/20261204_discord_chamber.sql"
       - "migrations/20261204_discord_question_cycles.sql"
