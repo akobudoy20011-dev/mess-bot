@@ -134,10 +134,11 @@ async function command(runtime, action, extra = {}) {
 
 test("Discord Jaiden maintains a channel roster and rotates after the active target is removed", async () => {
   const { db, targets, enabled } = makeDb();
+  const sent = [];
   const runtime = createDiscordJaidenRuntime({
     db,
     pickLine: () => "Jaiden test line",
-    send: async () => ({ sent: true }),
+    send: async payload => { sent.push(payload.message); return { sent: true }; },
     logger: { info() {}, warn() {}, error() {} },
   });
   const thread = "discord:guild:77:channel:88";
@@ -154,6 +155,9 @@ test("Discord Jaiden maintains a channel roster and rotates after the active tar
   result = await command(runtime, "status");
   assert.match(result.message, /Jaiden Target: ON/);
   assert.match(result.message, /Active target: Beta/);
+  await command(runtime, "line", { context: "laugh" });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.deepEqual(sent, ["Jaiden test line"]);
   runtime.stop();
 });
 
@@ -175,5 +179,6 @@ test("Discord Jaiden resumes persisted pending queue items and never replays an 
   await new Promise(resolve => setTimeout(resolve, 30));
   assert.deepEqual(sent, ["pending reply"]);
   assert.ok(queue.some(item => item.message === "ambiguous reply" && item.status === "unknown"));
+  assert.ok(!queue.some(item => item.message === "pending reply"));
   runtime.stop();
 });
