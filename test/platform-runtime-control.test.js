@@ -115,12 +115,21 @@ test("Discord can be toggled independently while Messenger remains legacy-manage
   assert.equal(discordAfterMessengerStop.discord.desiredEnabled, true);
   assert.equal(states.get("discord"), true);
 
+  const messengerReenabled = await setPlatformRuntimeEnabled("messenger", true);
+  assert.equal(messengerReenabled.state, "RUNNING");
+
   const stopped = await setPlatformRuntimeEnabled("discord", false);
   assert.equal(stopped.state, "STOPPED");
   assert.equal(states.get("discord"), false);
+  assert.equal(messengerActive, true, "stopping Discord must not stop the Messenger runtime");
+  assert.equal(messengerStops, 1);
 
-  const messengerReenabled = await setPlatformRuntimeEnabled("messenger", true);
-  assert.equal(messengerReenabled.state, "RUNNING");
+  const messengerStoppedAgain = await setPlatformRuntimeEnabled("messenger", false);
+  assert.equal(messengerStoppedAgain.state, "STOPPED");
+  assert.equal(messengerStops, 2);
+
+  const messengerForShutdown = await setPlatformRuntimeEnabled("messenger", true);
+  assert.equal(messengerForShutdown.state, "RUNNING");
   await stopDiscordRuntimeForHostShutdown();
   assert.equal(messengerActive, false, "host shutdown must stop Messenger resources");
   assert.equal(states.get("messenger"), true, "host shutdown must preserve the desired ON state for the next boot");
