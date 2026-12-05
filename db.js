@@ -4275,7 +4275,7 @@ async function saveJaidenTargetCountdownState(state = {}) {
   const lockedAt = Number.isFinite(Number(state.lockedAt)) ? Number(state.lockedAt) : Date.now();
   const lastActivityAt = Number.isFinite(Number(state.lastActivityAt)) ? Number(state.lastActivityAt) : lockedAt;
   const nextNumber = Math.min(101, Math.max(1, Math.trunc(Number(state.nextNumber) || 1)));
-  const status = ['locked', 'waiting', 'counting'].includes(state.status) ? state.status : 'waiting';
+  const status = ['locked', 'waiting', 'counting', 'force_counting', 'send_failed', 'force_send_failed'].includes(state.status) ? state.status : 'waiting';
   await requireConn().query(`
     INSERT INTO jaiden_target_countdown_state
       (thread_id, target_user_id, target_name, locked_at, last_activity_at, countdown_started_at, targeting_started_at, next_number, status, updated_at)
@@ -4304,7 +4304,7 @@ async function getJaidenTargetCountdownState(threadId) {
 async function listJaidenTargetCountdownStates() {
   await ensureJaidenCountdownStateTable();
   const { rows } = await requireConn().query(
-    "SELECT thread_id, target_user_id, target_name, locked_at, last_activity_at, countdown_started_at, targeting_started_at, next_number, status FROM jaiden_target_countdown_state WHERE status IN ('waiting','counting')"
+    "SELECT thread_id, target_user_id, target_name, locked_at, last_activity_at, countdown_started_at, targeting_started_at, next_number, status FROM jaiden_target_countdown_state WHERE status IN ('waiting','counting','force_counting')"
   );
   return (rows || []).map(row => ({ threadId: row.thread_id, targetId: row.target_user_id,
     targetName: row.target_name, lockedAt: Number(row.locked_at), lastActivityAt: Number(row.last_activity_at), countdownStartedAt: row.countdown_started_at == null ? null : Number(row.countdown_started_at), targetingStartedAt: row.targeting_started_at == null ? Number(row.locked_at) : Number(row.targeting_started_at),

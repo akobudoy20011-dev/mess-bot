@@ -66,15 +66,25 @@ function buildMessages(character, history, currentMessage) {
   ];
 }
 
+function findRpgCharacter(text) {
+  const normalized = String(text || "").trim().toLowerCase();
+  const characterMap = CHARACTERS.CHARACTERS || CHARACTERS || {};
+  return Object.values(characterMap).find(
+    (entry) => entry && entry.command &&
+      (normalized === entry.command || normalized.startsWith(entry.command + " "))
+  ) || null;
+}
+
+function matchesRpgCharacterCommand(text) {
+  return Boolean(findRpgCharacter(text));
+}
+
 async function handleRpgCharacterMessage(api, event, text, originalText) {
   const original = String(originalText || text || "").trim();
   const normalized = original.toLowerCase();
 
   // Guard safety check for characters export structure
-  const characterMap = CHARACTERS.CHARACTERS || CHARACTERS || {};
-  const character = Object.values(characterMap).find(
-    (entry) => entry && entry.command && (normalized === entry.command || normalized.startsWith(entry.command + " "))
-  );
+  const character = findRpgCharacter(original);
 
   if (!character) return false;
 
@@ -128,4 +138,4 @@ async function handleRpgCharacterMessage(api, event, text, originalText) {
   return true;
 }
 
-module.exports = { handleRpgCharacterMessage };
+module.exports = { handleRpgCharacterMessage, matchesRpgCharacterCommand };

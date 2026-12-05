@@ -65,7 +65,43 @@ async function boot() {
   try {
     const { initializePlatformRuntimeControl } = require("./platformRuntimeControl");
     try {
-      await initializePlatformRuntimeControl({ db, logger: console });
+      const { handleRpgCommand } = require("./rpg");
+      const { handleAiMessage } = require("./ai");
+      const { getTriggerReply, getBanatConversationReply, scoreBanatAddressContext } = require("./triggers");
+      const { pickJaidenAutoTargetLine } = require("./jaiden-auto-target-personality");
+      const normalSpamLines = require("./normalSpamBanats");
+      const dogmodeLines = require("./dogmodeBanats");
+      const { handleRpgCharacterMessage, matchesRpgCharacterCommand } = require("./rpg/character-ai");
+      const {
+        isSpecialPlayer,
+        isEclipseAdmin,
+        discover: discoverLoveQuest,
+        handleLoveQuestCommand,
+      } = require("./rpg/love-quest");
+      const { createDiscordRpgBridge } = require("./discordRpgBridge");
+      const onEvent = createDiscordRpgBridge({
+        handleRpgCommand,
+        handleAiMessage,
+        getTriggerReply,
+        getBanatConversationReply,
+        scoreBanatAddressContext,
+        pickJaidenAutoTargetLine,
+        normalSpamLines,
+        dogmodeLines,
+        handleRpgCharacterMessage,
+        matchesRpgCharacterCommand,
+        handleLoveQuestCommand,
+        isSpecialPlayer,
+        isEclipseAdmin,
+        discoverLoveQuest,
+        db,
+        logger: console,
+      });
+      await initializePlatformRuntimeControl({
+        db,
+        logger: console,
+        adapterOptions: { onEvent },
+      });
     } catch (error) {
       console.error("[BOOT] Platform runtime control initialization failed; legacy Messenger startup will continue:", String(error?.message || error).slice(0, 300));
     }

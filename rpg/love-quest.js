@@ -42,8 +42,12 @@ const { reply } = require("../util");
 const QUEST_ID =
   String(process.env.LOVE_QUEST_ID || "the_last_star").trim();
 
-const SPECIAL_PLAYER_ID =
-  String(process.env.SPECIAL_PLAYER_ID || "").trim();
+const SPECIAL_PLAYER_IDS = new Set(
+  String(process.env.SPECIAL_PLAYER_ID || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean)
+);
 
 const MAX_CHAPTER = 20;
 
@@ -781,8 +785,10 @@ EXPANSION_SCENES[19] = {
 // ============================================================
 
 function isHer(playerID) {
-  if (!SPECIAL_PLAYER_ID) return false;
-  return String(playerID) === SPECIAL_PLAYER_ID;
+  const id = String(playerID || "").trim();
+  if (SPECIAL_PLAYER_IDS.has(id)) return true;
+  return id.startsWith("discord:") &&
+    SPECIAL_PLAYER_IDS.has(id.slice("discord:".length));
 }
 
 // ECLIPSE admin identity. This is used ONLY for the letter preview.
@@ -793,7 +799,9 @@ const ECLIPSE_ADMIN_IDS = String(process.env.ADMIN_IDS || "")
   .filter(Boolean);
 
 function isEclipseAdmin(playerID) {
-  return ECLIPSE_ADMIN_IDS.includes(String(playerID || "").trim());
+  const id = String(playerID || "").trim();
+  return ECLIPSE_ADMIN_IDS.includes(id) ||
+    (id.startsWith("discord:") && ECLIPSE_ADMIN_IDS.includes(id.slice("discord:".length)));
 }
 
 /**

@@ -8,6 +8,9 @@ import random
 import signal
 import sys
 import time
+import uuid
+from collections import defaultdict, deque
+from datetime import timedelta
 from pathlib import Path
 
 import discord
@@ -20,6 +23,7 @@ sys.path.insert(0, str(ROOT / "shared" / "game-rules" / "python"))
 
 from eclipse_rps import resolve_rps
 from discord_runtime.chamber import DiscordChamberManager
+from discord_runtime.banat_queue import DurableBanatQueue
 from discord_runtime.social_games import render_social_game
 from discord_runtime.game_rules import (
     BALL_ANSWERS, EXAM_QUESTIONS, GAME_COINS, GAME_XP, MAX_BET, RIDDLES, TRIVIA_QUESTIONS,
@@ -31,10 +35,223 @@ from discord_runtime.game_rules import (
 
 EVENT_PREFIX = "ECLIPSE_DISCORD_EVENT "
 ACTIVE_SESSIONS: set[tuple[str, str]] = set()
+PENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}
+PENDING_AI_RESPONSES: dict[str, asyncio.Future] = {}
+PENDING_BANAT_RESPONSES: dict[str, asyncio.Future] = {}
+PENDING_TRIGGER_RESPONSES: dict[str, asyncio.Future] = {}
+PENDING_JAIDEN_RESPONSES: dict[str, asyncio.Future] = {}
+BANAT_JOBS: dict[tuple[str, str], dict] = {}
+ACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
+MESSAGE_WINDOWS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+JOIN_WINDOWS: dict[str, deque[float]] = defaultdict(deque)
+AUTOMOD_ENABLED: dict[str, bool] = {}
+PARENT_READER_READY = asyncio.Event()
 
 
 def emit(kind: str, **payload) -> None:
     print(EVENT_PREFIX + json.dumps({"type": kind, **payload}), flush=True)
+
+
+async def read_parent_responses() -> None:
+    """Resolve requests sent to the Node host over the child's stdin pipe."""
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader()
+    protocol = asyncio.StreamReaderProtocol(reader)
+    transport, _ = await loop.connect_read_pipe(lambda: protocol, sys.stdin)
+    PARENT_READER_READY.set()
+    try:
+        while True:
+            line = await reader.readline()
+            if not line:
+                return
+            try:
+                payload = json.loads(line)
+            except (TypeError, json.JSONDecodeError):
+                emit("ipc_invalid_response")
+                continue
+            if not isinstance(payload, dict):
+                emit("ipc_invalid_response")
+                continue
+            if payload.get("type") == "jaiden_send":
+                asyncio.create_task(deliver_jaiden_message(payload))
+                continue
+            if payload.get("type") not in {"rpg_response", "rpg_visibility_response", "ai_response", "banat_response", "banat_message_response", "jaiden_response"}:
+                continue
+            request_id = str(payload.get("request_id", ""))
+            pending = PENDING_AI_RESPONSES if payload.get("type") == "ai_response" else PENDING_BANAT_RESPONSES if payload.get("type") == "banat_response" else PENDING_TRIGGER_RESPONSES if payload.get("type") == "banat_message_response" else PENDING_JAIDEN_RESPONSES if payload.get("type") == "jaiden_response" else PENDING_RPG_RESPONSES
+            future = pending.get(request_id)
+            if future is not None and not future.done():
+                future.set_result(payload)
+    finally:
+        transport.close()
+
+
+async def request_rpg_visibility(interaction: discord.Interaction, command: str) -> bool:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_RPG_RESPONSES[request_id] = future
+    emit(
+        "rpg_visibility",
+        request_id=request_id,
+        command=command,
+        user_id=str(interaction.user.id),
+    )
+    try:
+        result = await asyncio.wait_for(future, timeout=2)
+        return bool(result.get("ephemeral", True))
+    except asyncio.TimeoutError:
+        # Prefer privacy if the host cannot classify before Discord's 3s ACK deadline.
+        return True
+    except Exception as error:
+        emit("rpg_visibility_failed", error_type=type(error).__name__)
+        return True
+    finally:
+        PENDING_RPG_RESPONSES.pop(request_id, None)
+
+
+async def request_jaiden_command(
+    interaction: discord.Interaction,
+    action: str,
+    target: discord.Member | None = None,
+    context: str = "general",
+) -> dict:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_JAIDEN_RESPONSES[request_id] = future
+    emit(
+        "jaiden_command",
+        request_id=request_id,
+        guild_id=str(interaction.guild_id),
+        channel_id=str(interaction.channel_id),
+        user_id=str(interaction.user.id),
+        action=action,
+        target_id=str(target.id) if target else None,
+        target_name=str(target.display_name) if target else None,
+        context=context,
+    )
+    try:
+        return await asyncio.wait_for(future, timeout=15)
+    finally:
+        PENDING_JAIDEN_RESPONSES.pop(request_id, None)
+
+
+async def deliver_jaiden_message(payload: dict) -> None:
+    request_id = str(payload.get("request_id", ""))
+    channel_id = str(payload.get("channel_id", ""))
+    try:
+        if not channel_id.isdigit():
+            raise ValueError("Invalid Discord channel ID.")
+        channel = bot.get_channel(int(channel_id))
+        if channel is None:
+            channel = await bot.fetch_channel(int(channel_id))
+        content = str(payload.get("message", ""))
+        if not content.strip():
+            raise ValueError("Empty Jaiden message.")
+        if payload.get("typing") is True:
+            async with channel.typing():
+                await channel.send(content[:1900], allowed_mentions=discord.AllowedMentions.none())
+        else:
+            await channel.send(content[:1900], allowed_mentions=discord.AllowedMentions.none())
+        emit("jaiden_send_result", request_id=request_id, sent=True)
+    except discord.Forbidden as error:
+        emit("jaiden_send_result", request_id=request_id, sent=False, retryable=False, error="Discord permission denied.")
+    except discord.HTTPException as error:
+        status = int(getattr(error, "status", 0) or 0)
+        retryable = status == 429 or status >= 500
+        emit("jaiden_send_result", request_id=request_id, sent=False, retryable=retryable, error="Discord HTTP " + str(status or "error"))
+    except Exception as error:
+        emit("jaiden_send_result", request_id=request_id, sent=False, retryable=False, error=type(error).__name__)
+
+
+async def request_banat_trigger(message: discord.Message) -> dict:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_TRIGGER_RESPONSES[request_id] = future
+    reply_user_id = None
+    if message.reference and message.reference.resolved:
+        reply_user_id = str(getattr(getattr(message.reference.resolved, "author", None), "id", "")) or None
+    mention_map = {str(member.id): True for member in message.mentions}
+    emit(
+        "banat_incoming_message",
+        request_id=request_id,
+        message=message.content,
+        message_id=str(message.id),
+        guild_id=str(message.guild.id),
+        channel_id=str(message.channel.id),
+        user_id=str(message.author.id),
+        display_name=str(message.author.display_name),
+        reply_user_id=reply_user_id,
+        bot_user_id=str(bot.user.id) if bot.user else "",
+        mentions=mention_map,
+    )
+    try:
+        return await asyncio.wait_for(future, timeout=10)
+    except asyncio.TimeoutError:
+        emit("banat_trigger_timeout", guild_id=str(message.guild.id))
+        return {}
+    finally:
+        PENDING_TRIGGER_RESPONSES.pop(request_id, None)
+
+
+async def request_banat_command(interaction: discord.Interaction, mode: str, text: str | None = None, count: int | None = None) -> dict:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_BANAT_RESPONSES[request_id] = future
+    emit(
+        "banat_command",
+        request_id=request_id,
+        mode=mode,
+        text=text,
+        count=count,
+        guild_id=str(interaction.guild_id) if interaction.guild_id else None,
+        channel_id=str(interaction.channel_id),
+        user_id=str(interaction.user.id),
+        display_name=str(interaction.user.display_name),
+    )
+    try:
+        return await asyncio.wait_for(future, timeout=10)
+    finally:
+        PENDING_BANAT_RESPONSES.pop(request_id, None)
+
+
+async def request_ai_command(interaction: discord.Interaction, message: str) -> dict:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_AI_RESPONSES[request_id] = future
+    emit(
+        "ai_command",
+        request_id=request_id,
+        message=message,
+        guild_id=str(interaction.guild_id) if interaction.guild_id else None,
+        channel_id=str(interaction.channel_id),
+        user_id=str(interaction.user.id),
+        display_name=str(interaction.user.display_name),
+    )
+    try:
+        return await asyncio.wait_for(future, timeout=55)
+    finally:
+        PENDING_AI_RESPONSES.pop(request_id, None)
+
+
+async def request_rpg_command(interaction: discord.Interaction, command: str,
+                              target: discord.User | None = None) -> dict:
+    request_id = uuid.uuid4().hex
+    future = asyncio.get_running_loop().create_future()
+    PENDING_RPG_RESPONSES[request_id] = future
+    emit(
+        "rpg_command",
+        request_id=request_id,
+        command=command,
+        guild_id=str(interaction.guild_id) if interaction.guild_id else None,
+        channel_id=str(interaction.channel_id),
+        user_id=str(interaction.user.id),
+        display_name=str(interaction.user.display_name),
+        target_user_id=str(target.id) if target else None,
+    )
+    try:
+        return await asyncio.wait_for(future, timeout=70)
+    finally:
+        PENDING_RPG_RESPONSES.pop(request_id, None)
 
 
 def scope_for(interaction: discord.Interaction) -> str:
@@ -563,12 +780,19 @@ class ExamView(SessionView):
 
 class EclipseBot(commands.Bot):
     def __init__(self) -> None:
-        super().__init__(command_prefix=commands.when_mentioned, intents=discord.Intents.none())
+        intents = discord.Intents.default()
+        intents.message_content = True
+        intents.members = os.getenv("DISCORD_MEMBER_INTENT_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+        super().__init__(command_prefix=commands.when_mentioned, intents=intents)
         self._heartbeat_task: asyncio.Task | None = None
+        self._parent_reader_task: asyncio.Task | None = None
         self.store = None
         self.chamber: DiscordChamberManager | None = None
+        self.raidguard_settings: dict[str, dict] = {}
 
     async def setup_hook(self) -> None:
+        self._parent_reader_task = asyncio.create_task(read_parent_responses())
+        await asyncio.wait_for(PARENT_READER_READY.wait(), timeout=5)
         from discord_runtime.store import create_store
         self.store = await create_store(os.getenv("DATABASE_URL", ""))
         recovered = await self.store.recover_open_wagers()
@@ -576,6 +800,45 @@ class EclipseBot(commands.Bot):
             emit("pending_wagers_refunded", count=recovered)
         self.chamber = DiscordChamberManager(self, self.store.pool, logger=__import__("logging").getLogger("eclipse.discord.chamber"))
         await self.chamber.initialize()
+        self.banat_queue = DurableBanatQueue(self.store.pool, self._send_banat_queue_message)
+        await self.banat_queue.initialize()
+        await self.banat_queue.resume()
+        async with self.store.pool.acquire() as connection:
+            await connection.execute("""
+                CREATE TABLE IF NOT EXISTS eclipse_discord_moderation_settings (
+                    guild_id TEXT PRIMARY KEY,
+                    automod_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                    updated_by TEXT,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            await connection.execute("""
+                CREATE TABLE IF NOT EXISTS eclipse_discord_moderation_warnings (
+                    id BIGSERIAL PRIMARY KEY,
+                    guild_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    moderator_id TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            await connection.execute("""
+                CREATE TABLE IF NOT EXISTS eclipse_discord_raidguard_settings (
+                    guild_id TEXT PRIMARY KEY,
+                    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                    alert_channel_id TEXT,
+                    updated_by TEXT,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            raid_rows = await connection.fetch(
+                "SELECT guild_id, enabled, alert_channel_id FROM eclipse_discord_raidguard_settings"
+            )
+            rows = await connection.fetch(
+                "SELECT guild_id, automod_enabled FROM eclipse_discord_moderation_settings"
+            )
+        AUTOMOD_ENABLED.update({str(row["guild_id"]): bool(row["automod_enabled"]) for row in rows})
+        self.raidguard_settings.update({str(row["guild_id"]): {"enabled": bool(row["enabled"]), "alert_channel_id": str(row["alert_channel_id"] or "")} for row in raid_rows})
         guild_id = os.getenv("DISCORD_GUILD_ID", "").strip()
         if guild_id:
             guild = discord.Object(id=int(guild_id))
@@ -585,6 +848,105 @@ class EclipseBot(commands.Bot):
         else:
             synced = await self.tree.sync()
             emit("commands_synced", scope="global", count=len(synced))
+
+    async def on_member_join(self, member: discord.Member) -> None:
+        guild_id = str(member.guild.id)
+        settings = self.raidguard_settings.get(guild_id) or {}
+        if not settings.get("enabled"):
+            return
+        now = time.monotonic()
+        window = JOIN_WINDOWS[guild_id]
+        while window and now - window[0] > 30:
+            window.popleft()
+        window.append(now)
+        if len(window) < 10:
+            return
+        try:
+            await member.timeout(
+                timedelta(minutes=10),
+                reason="ECLIPSE RaidGuard: 10 or more joins within 30 seconds",
+            )
+            emit("raidguard_action", guild_id=guild_id, user_id=str(member.id), joins=len(window), action="timeout")
+        except discord.Forbidden:
+            emit("raidguard_action_failed", guild_id=guild_id, user_id=str(member.id), reason="missing_moderate_members_permission")
+            return
+        except Exception as error:
+            emit("raidguard_action_failed", guild_id=guild_id, user_id=str(member.id), error_type=type(error).__name__)
+            return
+        channel_id = str(settings.get("alert_channel_id") or "")
+        if channel_id.isdigit():
+            channel = self.get_channel(int(channel_id))
+            if channel is None:
+                try:
+                    channel = await self.fetch_channel(int(channel_id))
+                except Exception:
+                    channel = None
+            if channel is not None:
+                try:
+                    await channel.send(
+                        f"RaidGuard detected a join burst and timed out {member.mention} for 10 minutes.",
+                        allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
+                    )
+                except Exception:
+                    pass
+
+    async def on_message(self, message: discord.Message) -> None:
+        if message.author.bot or message.guild is None:
+            return
+        guild_id = str(message.guild.id)
+        if message.content and not message.content.startswith("/"):
+            emit(
+                "jaiden_message",
+                guild_id=guild_id,
+                channel_id=str(message.channel.id),
+                user_id=str(message.author.id),
+                message=message.content[:2000],
+            )
+        if AUTOMOD_ENABLED.get(guild_id, False):
+            key = (guild_id, str(message.author.id))
+            now = time.monotonic()
+            window = MESSAGE_WINDOWS[key]
+            while window and now - window[0] > 8:
+                window.popleft()
+            window.append(now)
+            if len(window) >= 9:
+                window.clear()
+                try:
+                    await message.author.timeout(
+                        timedelta(minutes=1),
+                        reason="ECLIPSE AutoMod: message flood (9 messages within 8 seconds)",
+                    )
+                    async with self.store.pool.acquire() as connection:
+                        await connection.execute(
+                            """INSERT INTO eclipse_discord_moderation_warnings
+                               (guild_id, user_id, moderator_id, reason)
+                               VALUES ($1, $2, $3, $4)""",
+                            guild_id, str(message.author.id), str(self.user.id if self.user else "0"),
+                            "Automatic timeout: message flood",
+                        )
+                    await message.channel.send(
+                        f"{message.author.mention} was timed out for 1 minute by ECLIPSE AutoMod.",
+                        allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
+                    )
+                    emit("automod_action", guild_id=guild_id, user_id=str(message.author.id), action="timeout", reason="message_flood")
+                    return
+                except discord.Forbidden:
+                    emit("automod_action_failed", guild_id=guild_id, user_id=str(message.author.id), reason="missing_moderate_members_permission")
+                except Exception as error:
+                    emit("automod_action_failed", guild_id=guild_id, user_id=str(message.author.id), error_type=type(error).__name__)
+        # Explicit Messenger trigger phrases are evaluated using the existing
+        # trigger pools; ordinary unaddressed chat is not auto-roasted.
+        if message.content and not message.content.startswith("/"):
+            result = await request_banat_trigger(message)
+            reply = str(result.get("message") or "").strip()
+            if reply:
+                await message.channel.send(reply, allowed_mentions=discord.AllowedMentions.none())
+
+    async def _send_banat_queue_message(self, channel_id: str, content: str) -> None:
+        channel = self.get_channel(int(channel_id))
+        if channel is None:
+            channel = await self.fetch_channel(int(channel_id))
+        await channel.send(content[:1900], allowed_mentions=discord.AllowedMentions.none())
 
     async def on_ready(self) -> None:
         emit("ready", user=str(self.user), user_id=str(self.user.id if self.user else ""))
@@ -597,6 +959,14 @@ class EclipseBot(commands.Bot):
             await asyncio.sleep(10)
 
     async def close(self) -> None:
+        emit("shutdown")
+        if self._parent_reader_task:
+            self._parent_reader_task.cancel()
+            try:
+                await self._parent_reader_task
+            except asyncio.CancelledError:
+                pass
+            self._parent_reader_task = None
         if self._heartbeat_task:
             self._heartbeat_task.cancel()
             try:
@@ -605,6 +975,9 @@ class EclipseBot(commands.Bot):
                 pass
             self._heartbeat_task = None
         try:
+            if getattr(self, "banat_queue", None) is not None:
+                await self.banat_queue.shutdown()
+                self.banat_queue = None
             if self.chamber is not None:
                 await self.chamber.shutdown()
                 self.chamber = None
@@ -618,25 +991,534 @@ class EclipseBot(commands.Bot):
 bot = EclipseBot()
 
 
-@bot.tree.command(name="games", description="Show the ECLIPSE games available on Discord")
-async def games_command(interaction: discord.Interaction) -> None:
+@bot.tree.command(name="rpg", description="Play the complete ECLIPSE RPG system")
+@app_commands.describe(
+    command="RPG command and mode, e.g. help, profile, hunt, attack, dungeon enter",
+    target="Optional player target for invite, ambush, or owner tools",
+)
+async def rpg_command(
+    interaction: discord.Interaction,
+    command: app_commands.Range[str, 1, 500],
+    target: discord.User | None = None,
+) -> None:
+    scope = scope_for(interaction)
+    key = (scope, str(interaction.user.id))
+    if key in ACTIVE_RPG_COMMANDS:
+        await interaction.response.send_message(
+            "Finish your current RPG command before starting another one.", ephemeral=True
+        )
+        return
+    ACTIVE_RPG_COMMANDS.add(key)
+    try:
+        private_response = await request_rpg_visibility(interaction, command)
+        await interaction.response.defer(thinking=True, ephemeral=private_response)
+        try:
+            result = await request_rpg_command(interaction, command, target)
+        except asyncio.TimeoutError:
+            await interaction.followup.send(
+                "The RPG host did not respond in time. Check the ECLIPSE runtime logs before retrying.",
+                ephemeral=private_response,
+            )
+            return
+        except Exception as error:
+            emit("rpg_command_failed", error_type=type(error).__name__)
+            await interaction.followup.send(
+                "The RPG command could not be completed.", ephemeral=private_response
+            )
+            return
+
+        response_is_private = bool(result.get("ephemeral", private_response))
+        if not result.get("ok"):
+            await interaction.followup.send(
+                str(result.get("error") or "The RPG command failed.")[:1900],
+                ephemeral=response_is_private,
+            )
+            return
+        messages = result.get("messages") or []
+        if not messages:
+            messages = ["RPG command completed."]
+        for message in messages:
+            content = str(message)
+            chunks = [content[index:index + 1900] for index in range(0, len(content), 1900)] or [""]
+            for chunk in chunks:
+                await interaction.followup.send(chunk, ephemeral=response_is_private)
+    finally:
+        ACTIVE_RPG_COMMANDS.discard(key)
+
+
+@bot.tree.command(name="games", description="ECLIPSE game room, rules, and player status")
+@app_commands.describe(action="Open the game menu, full rules, or your game status")
+@app_commands.choices(action=[
+    app_commands.Choice(name="Game menu", value="menu"),
+    app_commands.Choice(name="All game rules", value="rules"),
+    app_commands.Choice(name="My game status", value="status"),
+])
+async def games_command(
+    interaction: discord.Interaction,
+    action: app_commands.Choice[str] | None = None,
+) -> None:
+    selected = action.value if action else "menu"
+    if selected == "status":
+        profile = await bot.store.get_profile(scope_for(interaction), str(interaction.user.id))
+        active = session_key(interaction) in ACTIVE_SESSIONS
+        rpg_active = (scope_for(interaction), str(interaction.user.id)) in ACTIVE_RPG_COMMANDS
+        session = "RPG COMMAND" if rpg_active else ("MINI-GAME" if active else "NONE")
+        await interaction.response.send_message(
+            "♡ ECLIPSE GAME STATUS ♡\n"
+            f"Wallet: {profile['balance']:,} coins\nXP: {profile['xp']:,}\n"
+            f"Games: {profile['games_played']:,} · Wins: {profile['wins']:,}\n"
+            f"Daily streak: {profile['daily_streak']:,} · RPS streak: {profile['rps_streak']:,}\n"
+            f"Active session: {session}",
+            ephemeral=True,
+        )
+        return
+    if selected == "rules":
+        await interaction.response.send_message(
+            "♡ ECLIPSE GAME RULES ♡\n"
+            "RPS: best of three; win streak increases rewards.\n"
+            "Roll: choose SAFE, BALANCED, or RISKY; cash out or risk up to three doubles.\n"
+            "Coin Flip: call heads/tails; cash out or risk up to five doubles.\n"
+            "Guess: choose a range; three attempts, optional wager and one double-down.\n"
+            "Trivia: multiple choice from the full question bank; questions do not repeat until the cycle resets.\n"
+            "Blackjack: hit, stand, or double once; aces adjust; natural blackjack pays 3:2.\n"
+            "Slots: 3×3 weighted reels; five paylines; matching triples pay.\n"
+            "Math and Riddle: submit an answer through the interactive prompt.\n"
+            "8-Ball: ask a question (1–180 characters).\n"
+            "Exam: 20 questions, 15-minute limit, 70% pass mark; choose a track with /exam.\n"
+            "Daily / Work: cooldown-based rewards; choose safe keep or a 50/50 gamble.\n"
+            "Social Chaos: 13 profile and pair modes; no wagers or permanent stat changes.\n"
+            "Last Chamber: standard or jackpot multiplayer lobbies; create, join, start, cash out, continue, cancel, history, and rules.\n"
+            "RPG: /rpg command:<mode> forwards to the Messenger RPG router, including character and quest handlers.\n"
+            "Wallets and sessions are isolated by Discord server/player and do not merge with Messenger.",
+            ephemeral=True,
+        )
+        return
     await interaction.response.send_message(
         "♡ ECLIPSE GAME ROOM ♡\n"
-        "/game rps · best-of-three Rock Paper Scissors\n"
-        "/game roll · wagered SAFE / BALANCED / RISKY dice ladder\n"
-        "/game coinflip · wagered heads/tails ladder\n"
-        "/game guess · number challenge\n"
-        "/game trivia · multiple-choice trivia\n"
-        "/game blackjack · hit / stand / double\n"
-        "/game slots · five-payline 3×3 reels\n"
-        "/game math · quick calculation\n"
-        "/game riddle · answer a riddle\n"
-        "/game 8ball · Magic 8-Ball\n"
-        "/game exam · mixed 20-question examination\n/exam · mixed or subject-specific 20-question exam\n"
-        "/daily · daily reward · /work · hourly work shift\n/chamber · multiplayer Last Chamber\n"
-        "/social · Social Chaos games",
+        "/game · RPS, Roll, Coin Flip, Guess, Trivia, Blackjack, Slots, Math, Riddle, 8-Ball, Exam\n"
+        "/exam · mixed or subject-specific 20-question exam\n"
+        "/daily · daily reward · /work · hourly work shift\n"
+        "/social · all 13 Social Chaos modes (including pair games)\n"
+        "/chamber · standard/jackpot multiplayer Last Chamber\n"
+        "/rpg command:<mode> [target] · full Messenger RPG command system\n"
+        "Use /games action:rules for complete rules or /games action:status for your profile.",
         ephemeral=True,
     )
+
+
+@bot.tree.command(name="jaiden", description="Manage this channel's Jaiden Target and rotation")
+@app_commands.default_permissions(manage_messages=True)
+@app_commands.describe(
+    action="Set or rotate targets, enable automation, inspect status, or control the countdown",
+    target="Server member to add, set, or remove",
+    context="Personality line style for the line action",
+)
+@app_commands.choices(action=[
+    app_commands.Choice(name="Set active target", value="set"),
+    app_commands.Choice(name="Add to rotation", value="add"),
+    app_commands.Choice(name="Remove from rotation", value="remove"),
+    app_commands.Choice(name="List rotation", value="list"),
+    app_commands.Choice(name="Enable automation", value="enable"),
+    app_commands.Choice(name="Disable automation", value="disable"),
+    app_commands.Choice(name="Status", value="status"),
+    app_commands.Choice(name="Force-start countdown", value="force-start"),
+    app_commands.Choice(name="Stop countdown", value="stop"),
+    app_commands.Choice(name="Queue personality line", value="line"),
+])
+@app_commands.choices(context=[
+    app_commands.Choice(name="General", value="general"),
+    app_commands.Choice(name="Insult / Roast", value="insult"),
+    app_commands.Choice(name="Laugh", value="laugh"),
+    app_commands.Choice(name="Command", value="command"),
+    app_commands.Choice(name="Boast", value="boast"),
+    app_commands.Choice(name="Slow / Delayed", value="slow"),
+])
+async def jaiden_command(
+    interaction: discord.Interaction,
+    action: app_commands.Choice[str],
+    target: discord.Member | None = None,
+    context: app_commands.Choice[str] | None = None,
+) -> None:
+    if interaction.guild is None or not (
+        interaction.user.guild_permissions.manage_messages or
+        interaction.user.guild_permissions.administrator
+    ):
+        await interaction.response.send_message("Manage Messages permission is required in a server.", ephemeral=True)
+        return
+    if target is not None and target.bot:
+        await interaction.response.send_message("Choose a human server member, not a bot.", ephemeral=True)
+        return
+    if action.value in {"set", "add", "remove"} and target is None:
+        await interaction.response.send_message("Select a server member for this action.", ephemeral=True)
+        return
+    await interaction.response.defer(thinking=True, ephemeral=True)
+    try:
+        result = await request_jaiden_command(
+            interaction,
+            action.value,
+            target,
+            context.value if context else "general",
+        )
+        if not result.get("ok"):
+            await interaction.followup.send(str(result.get("error") or "Jaiden action failed."), ephemeral=True)
+            return
+        await interaction.followup.send(str(result.get("message") or "Jaiden action completed."), ephemeral=True)
+    except asyncio.TimeoutError:
+        await interaction.followup.send("Jaiden runtime did not respond in time.", ephemeral=True)
+
+
+@bot.tree.command(name="banat", description="Run or stop ECLIPSE Normal Spam, Dogmode, or Custom Text")
+@app_commands.default_permissions(manage_messages=True)
+@app_commands.describe(
+    action="Start, stop, or inspect the channel's Banat queue",
+    mode="Reply mode (required for start)",
+    text="Exact custom message (required only for Custom Text)",
+    count="Normal Spam: up to 100 lines; Dogmode: up to 200 lines",
+)
+@app_commands.choices(action=[
+    app_commands.Choice(name="Start", value="start"),
+    app_commands.Choice(name="Stop", value="stop"),
+    app_commands.Choice(name="Status", value="status"),
+])
+@app_commands.choices(mode=[
+    app_commands.Choice(name="Normal Spam · 100 max", value="normal"),
+    app_commands.Choice(name="Dogmode · 200 max", value="dogmode"),
+    app_commands.Choice(name="Custom Text · exact", value="custom"),
+])
+async def banat_command(
+    interaction: discord.Interaction,
+    action: app_commands.Choice[str],
+    mode: app_commands.Choice[str] | None = None,
+    text: app_commands.Range[str, 1, 1800] | None = None,
+    count: app_commands.Range[int, 1, 200] | None = None,
+) -> None:
+    if interaction.guild is None or not (
+        interaction.user.guild_permissions.manage_messages or
+        interaction.user.guild_permissions.administrator
+    ):
+        await interaction.response.send_message("Manage Messages permission is required in a server.", ephemeral=True)
+        return
+    queue = getattr(bot, "banat_queue", None)
+    if queue is None:
+        await interaction.response.send_message("Durable Banat queue is not ready.", ephemeral=True)
+        return
+    guild_id, channel_id = str(interaction.guild.id), str(interaction.channel_id)
+    selected_action = action.value
+    if selected_action == "status":
+        status = await queue.status(guild_id, channel_id)
+        if not status:
+            await interaction.response.send_message("No Banat queue is running in this channel.", ephemeral=True)
+        else:
+            await interaction.response.send_message(
+                f"Banat {status['status']}: {status['sent_count']}/{status['total']} messages sent.",
+                ephemeral=True,
+            )
+        return
+    if selected_action == "stop":
+        stopped = await queue.stop(guild_id, channel_id)
+        await interaction.response.send_message(
+            "Banat queue stopped." if stopped else "No Banat queue is running in this channel.",
+            ephemeral=True,
+        )
+        return
+    if mode is None:
+        await interaction.response.send_message("Choose Normal Spam, Dogmode, or Custom Text.", ephemeral=True)
+        return
+    if mode.value == "custom" and text is None:
+        await interaction.response.send_message("Provide the exact Custom Text to send.", ephemeral=True)
+        return
+    requested_count = 1 if mode.value == "custom" else min(
+        int(count or (100 if mode.value == "normal" else 200)),
+        100 if mode.value == "normal" else 200,
+    )
+    await interaction.response.defer(thinking=True, ephemeral=True)
+    try:
+        result = await request_banat_command(interaction, mode.value, text, requested_count)
+        if not result.get("ok"):
+            await interaction.followup.send(str(result.get("error") or "Banat mode failed."), ephemeral=True)
+            return
+        messages = [str(item)[:1900] for item in result.get("messages", []) if str(item).strip()]
+        if not messages:
+            await interaction.followup.send("The selected Banat mode returned no messages.", ephemeral=True)
+            return
+        try:
+            status = await queue.start(
+                guild_id, channel_id, str(interaction.user.id), mode.value, messages, interval_seconds=2.5
+            )
+        except RuntimeError as error:
+            await interaction.followup.send(str(error), ephemeral=True)
+            return
+        await interaction.followup.send(
+            f"Banat queue started: {status['total']} messages at 2.5-second intervals. "
+            "Progress is saved and resumes after a runtime restart.",
+            ephemeral=True,
+        )
+    except asyncio.TimeoutError:
+        await interaction.followup.send("The Banat host did not respond in time.", ephemeral=True)
+
+
+@bot.tree.command(name="ai", description="Chat privately with the ECLIPSE AI companion")
+@app_commands.describe(message="Message or AI control, e.g. hello, reset, off")
+async def ai_command(interaction: discord.Interaction, message: app_commands.Range[str, 1, 1000]) -> None:
+    await interaction.response.defer(thinking=True, ephemeral=True)
+    try:
+        result = await request_ai_command(interaction, str(message))
+        if not result.get("ok"):
+            await interaction.followup.send(str(result.get("error") or "The AI request failed."), ephemeral=True)
+            return
+        messages = result.get("messages") or ["No response was generated."]
+        for index, content in enumerate(messages):
+            safe_content = str(content)[:1900]
+            if index == 0:
+                await interaction.followup.send(safe_content, ephemeral=True)
+            else:
+                await interaction.followup.send(safe_content, ephemeral=True)
+    except asyncio.TimeoutError:
+        await interaction.followup.send(
+            "The AI provider did not respond in time. Check the AI provider settings and logs.",
+            ephemeral=True,
+        )
+    except Exception as error:
+        emit("ai_command_failed", error_type=type(error).__name__)
+        await interaction.followup.send("The AI request could not be completed.", ephemeral=True)
+
+
+@bot.tree.command(name="automod", description="Configure ECLIPSE Discord flood protection")
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.describe(action="Enable, disable, or inspect automatic flood protection")
+@app_commands.choices(action=[
+    app_commands.Choice(name="Status", value="status"),
+    app_commands.Choice(name="Enable", value="on"),
+    app_commands.Choice(name="Disable", value="off"),
+])
+async def automod_command(
+    interaction: discord.Interaction,
+    action: app_commands.Choice[str],
+) -> None:
+    if interaction.guild is None:
+        await interaction.response.send_message("AutoMod is only available inside a server.", ephemeral=True)
+        return
+    permissions = interaction.user.guild_permissions
+    if not (permissions.manage_guild or permissions.administrator):
+        await interaction.response.send_message("Manage Server permission is required.", ephemeral=True)
+        return
+    guild_id = str(interaction.guild.id)
+    selected = action.value
+    if selected != "status":
+        enabled = selected == "on"
+        async with bot.store.pool.acquire() as connection:
+            await connection.execute(
+                """INSERT INTO eclipse_discord_moderation_settings
+                   (guild_id, automod_enabled, updated_by, updated_at)
+                   VALUES ($1, $2, $3, NOW())
+                   ON CONFLICT (guild_id) DO UPDATE SET
+                     automod_enabled = EXCLUDED.automod_enabled,
+                     updated_by = EXCLUDED.updated_by,
+                     updated_at = NOW()""",
+                guild_id, enabled, str(interaction.user.id),
+            )
+        AUTOMOD_ENABLED[guild_id] = enabled
+    enabled = AUTOMOD_ENABLED.get(guild_id, False)
+    await interaction.response.send_message(
+        "ECLIPSE AutoMod is **ON**." if enabled else "ECLIPSE AutoMod is **OFF**.",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(name="raidguard", description="Configure opt-in Discord join-raid protection")
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.choices(action=[
+    app_commands.Choice(name="Status", value="status"),
+    app_commands.Choice(name="Enable", value="on"),
+    app_commands.Choice(name="Disable", value="off"),
+])
+async def raidguard_command(
+    interaction: discord.Interaction,
+    action: app_commands.Choice[str],
+) -> None:
+    if interaction.guild is None:
+        await interaction.response.send_message("RaidGuard is only available inside a server.", ephemeral=True)
+        return
+    permissions = interaction.user.guild_permissions
+    if not (permissions.manage_guild or permissions.administrator):
+        await interaction.response.send_message("Manage Server permission is required.", ephemeral=True)
+        return
+    guild_id = str(interaction.guild.id)
+    if action.value == "on" and not bot.intents.members:
+        await interaction.response.send_message(
+            "RaidGuard needs the Server Members Intent. Enable it in the Discord Developer Portal, "
+            "then set DISCORD_MEMBER_INTENT_ENABLED=true in Render and restart the Discord runtime.",
+            ephemeral=True,
+        )
+        return
+    if action.value != "status":
+        enabled = action.value == "on"
+        channel_id = str(interaction.channel_id) if enabled else None
+        async with bot.store.pool.acquire() as connection:
+            await connection.execute(
+                """INSERT INTO eclipse_discord_raidguard_settings
+                   (guild_id, enabled, alert_channel_id, updated_by, updated_at)
+                   VALUES ($1, $2, $3, $4, NOW())
+                   ON CONFLICT (guild_id) DO UPDATE SET
+                     enabled = EXCLUDED.enabled,
+                     alert_channel_id = EXCLUDED.alert_channel_id,
+                     updated_by = EXCLUDED.updated_by,
+                     updated_at = NOW()""",
+                guild_id, enabled, channel_id, str(interaction.user.id),
+            )
+        bot.raidguard_settings[guild_id] = {"enabled": enabled, "alert_channel_id": str(channel_id or "")}
+    enabled = bool((bot.raidguard_settings.get(guild_id) or {}).get("enabled"))
+    if enabled and not bot.intents.members:
+        message = (
+            "RaidGuard is saved as **ON** but currently inactive. Enable Server Members Intent "
+            "in the Discord Developer Portal and set DISCORD_MEMBER_INTENT_ENABLED=true in Render."
+        )
+    elif enabled:
+        message = (
+            "RaidGuard is **ON**. A burst of 10 joins within 30 seconds triggers a 10-minute timeout "
+            "for new arrivals until the burst subsides. Alerts are sent to this channel."
+        )
+    else:
+        message = "RaidGuard is **OFF**."
+    await interaction.response.send_message(message, ephemeral=True)
+
+
+@bot.tree.command(name="moderate", description="Warn, timeout, kick, or ban a server member")
+@app_commands.default_permissions(moderate_members=True)
+@app_commands.describe(
+    action="Moderation action",
+    target="Member to moderate",
+    reason="Reason recorded in the moderation log",
+    duration_minutes="Timeout duration (1–40320 minutes)",
+)
+@app_commands.choices(action=[
+    app_commands.Choice(name="Warn", value="warn"),
+    app_commands.Choice(name="Timeout", value="timeout"),
+    app_commands.Choice(name="Kick", value="kick"),
+    app_commands.Choice(name="Ban", value="ban"),
+])
+async def moderate_command(
+    interaction: discord.Interaction,
+    action: app_commands.Choice[str],
+    target: discord.Member,
+    reason: app_commands.Range[str, 1, 400] = "No reason provided",
+    duration_minutes: app_commands.Range[int, 1, 40320] = 10,
+) -> None:
+    if interaction.guild is None:
+        await interaction.response.send_message("Moderation is server-only.", ephemeral=True)
+        return
+    permissions = interaction.user.guild_permissions
+    selected = action.value
+    required_permission = {
+        "warn": permissions.moderate_members or permissions.manage_messages,
+        "timeout": permissions.moderate_members,
+        "kick": permissions.kick_members,
+        "ban": permissions.ban_members,
+    }.get(selected, False)
+    if not (required_permission or permissions.administrator):
+        await interaction.response.send_message(
+            f"You do not have the Discord permission required for {selected}.",
+            ephemeral=True,
+        )
+        return
+    if target.id == interaction.user.id or target.id == (bot.user.id if bot.user else 0):
+        await interaction.response.send_message("You cannot moderate yourself or the bot.", ephemeral=True)
+        return
+    if interaction.guild.owner_id != interaction.user.id and target.top_role >= interaction.user.top_role:
+        await interaction.response.send_message("You cannot moderate a member with an equal or higher role.", ephemeral=True)
+        return
+    if target.top_role >= interaction.guild.me.top_role:
+        await interaction.response.send_message("The bot's role must be above the target's role.", ephemeral=True)
+        return
+    guild_id, user_id = str(interaction.guild.id), str(target.id)
+    selected_reason = str(reason).strip() or "No reason provided"
+    try:
+        if selected == "warn":
+            async with bot.store.pool.acquire() as connection:
+                await connection.execute(
+                    """INSERT INTO eclipse_discord_moderation_warnings
+                       (guild_id, user_id, moderator_id, reason)
+                       VALUES ($1, $2, $3, $4)""",
+                    guild_id, user_id, str(interaction.user.id), selected_reason,
+                )
+        elif selected == "timeout":
+            await target.timeout(timedelta(minutes=duration_minutes), reason=selected_reason)
+        elif selected == "kick":
+            await target.kick(reason=selected_reason)
+        elif selected == "ban":
+            await interaction.guild.ban(target, reason=selected_reason, delete_message_seconds=0)
+        await interaction.response.send_message(
+            f"**{selected.title()}** applied to {target.mention}. Reason: {selected_reason}",
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        emit("moderation_action", guild_id=guild_id, user_id=user_id, moderator_id=str(interaction.user.id), action=selected)
+    except discord.Forbidden:
+        await interaction.response.send_message("Discord denied the action. Check the bot's role hierarchy and permissions.", ephemeral=True)
+    except Exception as error:
+        emit("moderation_action_failed", action=selected, error_type=type(error).__name__)
+        await interaction.response.send_message("The moderation action failed. Check ECLIPSE logs.", ephemeral=True)
+
+
+@bot.tree.command(name="warnings", description="View recent ECLIPSE moderation warnings for a member")
+@app_commands.default_permissions(moderate_members=True)
+async def warnings_command(
+    interaction: discord.Interaction,
+    target: discord.Member,
+) -> None:
+    if interaction.guild is None or not (
+        interaction.user.guild_permissions.moderate_members or
+        interaction.user.guild_permissions.manage_messages or
+        interaction.user.guild_permissions.administrator
+    ):
+        await interaction.response.send_message("A moderation permission is required.", ephemeral=True)
+        return
+    async with bot.store.pool.acquire() as connection:
+        rows = await connection.fetch(
+            """SELECT moderator_id, reason, created_at
+               FROM eclipse_discord_moderation_warnings
+               WHERE guild_id = $1 AND user_id = $2
+               ORDER BY created_at DESC LIMIT 10""",
+            str(interaction.guild.id), str(target.id),
+        )
+    if not rows:
+        content = f"{target.mention} has no recorded warnings."
+    else:
+        lines = [
+            f"• <t:{int(row['created_at'].timestamp())}:R> — {str(row['reason'])[:180]} (by <@{row['moderator_id']}>)"
+            for row in rows
+        ]
+        content = f"**Recent warnings for {target.display_name}**\n" + "\n".join(lines)
+    await interaction.response.send_message(
+        content,
+        ephemeral=True,
+        allowed_mentions=discord.AllowedMentions.none(),
+    )
+
+
+@bot.tree.command(name="unban", description="Unban a user by their Discord ID")
+@app_commands.default_permissions(ban_members=True)
+@app_commands.describe(user_id="Discord user ID", reason="Reason recorded in the audit log")
+async def unban_command(
+    interaction: discord.Interaction,
+    user_id: app_commands.Range[str, 17, 22],
+    reason: app_commands.Range[str, 1, 400] = "No reason provided",
+) -> None:
+    if interaction.guild is None or not interaction.user.guild_permissions.ban_members:
+        await interaction.response.send_message("Ban Members permission is required in a server.", ephemeral=True)
+        return
+    if not str(user_id).isdigit():
+        await interaction.response.send_message("Enter a numeric Discord user ID.", ephemeral=True)
+        return
+    try:
+        user = await bot.fetch_user(int(user_id))
+        await interaction.guild.unban(user, reason=str(reason))
+        await interaction.response.send_message(f"Unbanned **{user}**.", ephemeral=True)
+        emit("moderation_action", guild_id=str(interaction.guild.id), user_id=str(user.id), moderator_id=str(interaction.user.id), action="unban")
+    except discord.NotFound:
+        await interaction.response.send_message("That user is not currently banned (or the ID is invalid).", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.response.send_message("Discord denied the unban. Check the bot's Ban Members permission.", ephemeral=True)
 
 
 @bot.tree.command(name="balance", description="View your Discord ECLIPSE game profile")
@@ -1007,6 +1889,7 @@ async def work_command(interaction: discord.Interaction) -> None:
     app_commands.Choice(name="Compatibility", value="compat"),
     app_commands.Choice(name="Ship", value="ship"),
     app_commands.Choice(name="Battle", value="battle"),
+    app_commands.Choice(name="Rules", value="rules"),
 ])
 async def social_command(
     interaction: discord.Interaction,
@@ -1015,6 +1898,15 @@ async def social_command(
     other: str | None = None,
 ) -> None:
     kind = mode.value
+    if kind == "rules":
+        await interaction.response.send_message(
+            "♡ SOCIAL CHAOS RULES ♡\n"
+            "Single-target: Rizz, Simp, Clown, Aura, NPC, Delulu, Menace, Grass, Bro, and Roast.\n"
+            "Pair modes: Compatibility, Ship, and Battle; provide both target and other.\n"
+            "Scores are deterministic fictional profiles. No wagers, economy changes, RPG stats, or permanent data writes.",
+            ephemeral=True,
+        )
+        return
     first = (target or interaction.user.display_name).strip()[:80]
     try:
         text = render_social_game(kind, first, other.strip()[:80] if other else None)

@@ -38,7 +38,7 @@ This document is the authoritative current status. Older planning notes from 202
 
 ## Game coverage
 
-All 15 entries currently marked shared in `shared/game-catalog.json` have Discord slash-command equivalents:
+All 16 entries currently marked shared in `shared/game-catalog.json` have Discord command equivalents:
 
 1. Rock Paper Scissors
 2. Dice Roll
@@ -55,6 +55,11 @@ All 15 entries currently marked shared in `shared/game-catalog.json` have Discor
 13. Work Reward
 14. Last Chamber
 15. Social Chaos
+16. ECLIPSE RPG (full Messenger RPG router)
+
+The RPG entry is exposed through Discord `/rpg command:<mode> [target]`. It forwards commands to the existing Messenger RPG router inside the Node host, preserving the same RPG mechanics instead of maintaining a divergent Python rewrite. Discord IDs are namespaced (`discord:<user-id>`) and each guild has its own RPG scope (`discord:guild:<guild-id>`); DM play uses a separate DM scope. The optional target maps to the existing mention/reply target used by guild invites, ambushes, and owner tools. Parent/child IPC is bidirectional and does not use a Messenger login or session. The Messenger character-roleplay handler and private Last Star quest handler are also invoked in the same order as the Messenger router; private quest access still requires an exact configured player/admin identity.
+
+The router includes character/class progression, skills, spells, affinities, special moves, combat, inventory/equipment, exploration, quests, dungeons, map/world state, seasons/weather, property/buildings, kingdoms/diplomacy, armies/regiments/formations, marches, scouting, raids/ambushes, guilds, companions, crafting, loot, world bosses/events, siege campaigns, and RPG special-access controls. The Discord command is an adapter for the existing text-command interface; it does not claim that Discord has a separately redesigned native UI for every RPG subsystem.
 
 Discord uses native slash commands, buttons, and modals rather than importing Messenger-specific message handlers. The RPS rule implementation is checked against shared language-neutral golden vectors. The Discord trivia, riddle, and exam banks are bundled in `discord_runtime/data/`; the riddle and exam source sets were checked against the Messenger banks, and the bundled counts are 1,450 trivia questions, 772 riddles, and 200 exam questions.
 
