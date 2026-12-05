@@ -2197,9 +2197,9 @@ bot.tree.add_command(app_commands.Command(
 # Messenger's !vibes / !social / !socialgames aliases open the Social Chaos menu.
 async def _social_menu_alias(interaction: discord.Interaction) -> None:
     await interaction.response.send_message(
-        "♡ SOCIAL CHAOS ♡\\n"
-        "Single-player: /rizz /simp /clown /aura /npc /delulu /menace /grass /bro /roast\\n"
-        "Pair games: /compat /ship /battle\\n"
+        "♡ SOCIAL CHAOS ♡\n"
+        "Single-player: /rizz /simp /clown /aura /npc /delulu /menace /grass /bro /roast\n"
+        "Pair games: /compat /ship /battle\n"
         "Use /social mode:rules for the full rules.",
         ephemeral=True,
     )
