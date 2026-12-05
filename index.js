@@ -105,11 +105,13 @@ const { createMessengerResourceScope } = require("./messengerResourceScope");
 const {
   registerMessengerRuntimeAdapter,
   restoreMessengerRuntimeState,
+  getPlatformRuntimeStatus,
+  setPlatformRuntimeEnabled,
+  stopDiscordRuntimeForHostShutdown,
 } = require("./platformRuntimeControl");
 const { createDashboardSecurity } = require("./dashboardSecurity");
 const { createDashboardSseClients } = require("./dashboardSseClients");
 const { createDashboardAccessRoutes } = require("./dashboardAccessRoutes");
-const { getPlatformRuntimeStatus, setPlatformRuntimeEnabled, stopDiscordRuntimeForHostShutdown } = require("./platformRuntimeControl");
 const { createSpotifyListeningRooms } = require("./spotifyListeningRooms");
 const { registerZenithStoryRoutes } = require("./zenithStory");
 const { registerZenithStoryAdvancedRoutes } = require("./zenithStoryAdvanced");
