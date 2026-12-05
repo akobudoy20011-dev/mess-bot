@@ -9,6 +9,8 @@ import signal
 import sys
 import time
 import uuid
+from collections import defaultdict, deque
+from datetime import timedelta
 from pathlib import Path
 
 import discord
@@ -34,6 +36,8 @@ EVENT_PREFIX = "ECLIPSE_DISCORD_EVENT "
 ACTIVE_SESSIONS: set[tuple[str, str]] = set()
 PENDING_RPG_RESPONSES: dict[str, asyncio.Future] = {}
 ACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
+MESSAGE_WINDOWS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+AUTOMOD_ENABLED: dict[str, bool] = {}
 PARENT_READER_READY = asyncio.Event()
 
 
@@ -641,7 +645,9 @@ class ExamView(SessionView):
 
 class EclipseBot(commands.Bot):
     def __init__(self) -> None:
-        super().__init__(command_prefix=commands.when_mentioned, intents=discord.Intents.none())
+        intents = discord.Intents.default()
+        intents.message_content = True
+        super().__init__(command_prefix=commands.when_mentioned, intents=intents)
         self._heartbeat_task: asyncio.Task | None = None
         self._parent_reader_task: asyncio.Task | None = None
         self.store = None
@@ -657,6 +663,29 @@ class EclipseBot(commands.Bot):
             emit("pending_wagers_refunded", count=recovered)
         self.chamber = DiscordChamberManager(self, self.store.pool, logger=__import__("logging").getLogger("eclipse.discord.chamber"))
         await self.chamber.initialize()
+        async with self.store.pool.acquire() as connection:
+            await connection.execute("""
+                CREATE TABLE IF NOT EXISTS eclipse_discord_moderation_settings (
+                    guild_id TEXT PRIMARY KEY,
+                    automod_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                    updated_by TEXT,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            await connection.execute("""
+                CREATE TABLE IF NOT EXISTS eclipse_discord_moderation_warnings (
+                    id BIGSERIAL PRIMARY KEY,
+                    guild_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    moderator_id TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            rows = await connection.fetch(
+                "SELECT guild_id, automod_enabled FROM eclipse_discord_moderation_settings"
+            )
+        AUTOMOD_ENABLED.update({str(row["guild_id"]): bool(row["automod_enabled"]) for row in rows})
         guild_id = os.getenv("DISCORD_GUILD_ID", "").strip()
         if guild_id:
             guild = discord.Object(id=int(guild_id))
@@ -666,6 +695,44 @@ class EclipseBot(commands.Bot):
         else:
             synced = await self.tree.sync()
             emit("commands_synced", scope="global", count=len(synced))
+
+    async def on_message(self, message: discord.Message) -> None:
+        if message.author.bot or message.guild is None:
+            return
+        guild_id = str(message.guild.id)
+        if not AUTOMOD_ENABLED.get(guild_id, False):
+            return
+        key = (guild_id, str(message.author.id))
+        now = time.monotonic()
+        window = MESSAGE_WINDOWS[key]
+        while window and now - window[0] > 8:
+            window.popleft()
+        window.append(now)
+        if len(window) < 9:
+            return
+        window.clear()
+        try:
+            await message.author.timeout(
+                timedelta(minutes=1),
+                reason="ECLIPSE AutoMod: message flood (9 messages within 8 seconds)",
+            )
+            async with self.store.pool.acquire() as connection:
+                await connection.execute(
+                    """INSERT INTO eclipse_discord_moderation_warnings
+                       (guild_id, user_id, moderator_id, reason)
+                       VALUES ($1, $2, $3, $4)""",
+                    guild_id, str(message.author.id), str(self.user.id if self.user else "0"),
+                    "Automatic timeout: message flood",
+                )
+            await message.channel.send(
+                f"{message.author.mention} was timed out for 1 minute by ECLIPSE AutoMod.",
+                allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
+            )
+            emit("automod_action", guild_id=guild_id, user_id=str(message.author.id), action="timeout", reason="message_flood")
+        except discord.Forbidden:
+            emit("automod_action_failed", guild_id=guild_id, user_id=str(message.author.id), reason="missing_moderate_members_permission")
+        except Exception as error:
+            emit("automod_action_failed", guild_id=guild_id, user_id=str(message.author.id), error_type=type(error).__name__)
 
     async def on_ready(self) -> None:
         emit("ready", user=str(self.user), user_id=str(self.user.id if self.user else ""))
@@ -819,6 +886,141 @@ async def games_command(
         "Use /games action:rules for complete rules or /games action:status for your profile.",
         ephemeral=True,
     )
+
+
+@bot.tree.command(name="automod", description="Configure ECLIPSE Discord flood protection")
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.describe(action="Enable, disable, or inspect automatic flood protection")
+@app_commands.choices(action=[
+    app_commands.Choice(name="Status", value="status"),
+    app_commands.Choice(name="Enable", value="on"),
+    app_commands.Choice(name="Disable", value="off"),
+])
+async def automod_command(
+    interaction: discord.Interaction,
+    action: app_commands.Choice[str],
+) -> None:
+    if interaction.guild is None:
+        await interaction.response.send_message("AutoMod is only available inside a server.", ephemeral=True)
+        return
+    permissions = interaction.user.guild_permissions
+    if not (permissions.manage_guild or permissions.administrator):
+        await interaction.response.send_message("Manage Server permission is required.", ephemeral=True)
+        return
+    guild_id = str(interaction.guild.id)
+    selected = action.value
+    if selected != "status":
+        enabled = selected == "on"
+        async with bot.store.pool.acquire() as connection:
+            await connection.execute(
+                """INSERT INTO eclipse_discord_moderation_settings
+                   (guild_id, automod_enabled, updated_by, updated_at)
+                   VALUES ($1, $2, $3, NOW())
+                   ON CONFLICT (guild_id) DO UPDATE SET
+                     automod_enabled = EXCLUDED.automod_enabled,
+                     updated_by = EXCLUDED.updated_by,
+                     updated_at = NOW()""",
+                guild_id, enabled, str(interaction.user.id),
+            )
+        AUTOMOD_ENABLED[guild_id] = enabled
+    enabled = AUTOMOD_ENABLED.get(guild_id, False)
+    await interaction.response.send_message(
+        "ECLIPSE AutoMod is **ON**." if enabled else "ECLIPSE AutoMod is **OFF**.",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(name="moderate", description="Warn, timeout, kick, or ban a server member")
+@app_commands.default_permissions(moderate_members=True)
+@app_commands.describe(
+    action="Moderation action",
+    target="Member to moderate",
+    reason="Reason recorded in the moderation log",
+    duration_minutes="Timeout duration (1–40320 minutes)",
+)
+@app_commands.choices(action=[
+    app_commands.Choice(name="Warn", value="warn"),
+    app_commands.Choice(name="Timeout", value="timeout"),
+    app_commands.Choice(name="Kick", value="kick"),
+    app_commands.Choice(name="Ban", value="ban"),
+])
+async def moderate_command(
+    interaction: discord.Interaction,
+    action: app_commands.Choice[str],
+    target: discord.Member,
+    reason: app_commands.Range[str, 1, 400] = "No reason provided",
+    duration_minutes: app_commands.Range[int, 1, 40320] = 10,
+) -> None:
+    if interaction.guild is None:
+        await interaction.response.send_message("Moderation is server-only.", ephemeral=True)
+        return
+    permissions = interaction.user.guild_permissions
+    selected = action.value
+    if selected == "warn" and not (permissions.moderate_members or permissions.manage_messages or permissions.administrator):
+        await interaction.response.send_message("You need a moderation permission to warn members.", ephemeral=True)
+        return
+    if selected in {"timeout", "kick", "ban"} and not (permissions.moderate_members or permissions.kick_members or permissions.ban_members or permissions.administrator):
+        await interaction.response.send_message("You do not have permission for that action.", ephemeral=True)
+        return
+    if target.id == interaction.user.id or target.id == (bot.user.id if bot.user else 0):
+        await interaction.response.send_message("You cannot moderate yourself or the bot.", ephemeral=True)
+        return
+    if interaction.guild.owner_id != interaction.user.id and target.top_role >= interaction.user.top_role:
+        await interaction.response.send_message("You cannot moderate a member with an equal or higher role.", ephemeral=True)
+        return
+    if target.top_role >= interaction.guild.me.top_role:
+        await interaction.response.send_message("The bot's role must be above the target's role.", ephemeral=True)
+        return
+    guild_id, user_id = str(interaction.guild.id), str(target.id)
+    selected_reason = str(reason).strip() or "No reason provided"
+    try:
+        if selected == "warn":
+            async with bot.store.pool.acquire() as connection:
+                await connection.execute(
+                    """INSERT INTO eclipse_discord_moderation_warnings
+                       (guild_id, user_id, moderator_id, reason)
+                       VALUES ($1, $2, $3, $4)""",
+                    guild_id, user_id, str(interaction.user.id), selected_reason,
+                )
+        elif selected == "timeout":
+            await target.timeout(timedelta(minutes=duration_minutes), reason=selected_reason)
+        elif selected == "kick":
+            await target.kick(reason=selected_reason)
+        elif selected == "ban":
+            await interaction.guild.ban(target, reason=selected_reason, delete_message_seconds=0)
+        await interaction.response.send_message(
+            f"**{selected.title()}** applied to {target.mention}. Reason: {selected_reason}",
+            ephemeral=True,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        emit("moderation_action", guild_id=guild_id, user_id=user_id, moderator_id=str(interaction.user.id), action=selected)
+    except discord.Forbidden:
+        await interaction.response.send_message("Discord denied the action. Check the bot's role hierarchy and permissions.", ephemeral=True)
+    except Exception as error:
+        emit("moderation_action_failed", action=selected, error_type=type(error).__name__)
+        await interaction.response.send_message("The moderation action failed. Check ECLIPSE logs.", ephemeral=True)
+
+
+@bot.tree.command(name="unban", description="Unban a user by their Discord ID")
+@app_commands.default_permissions(ban_members=True)
+@app_commands.describe(user_id="Discord user ID", reason="Reason recorded in the audit log")
+async def unban_command(
+    interaction: discord.Interaction,
+    user_id: app_commands.Range[str, 17, 22],
+    reason: app_commands.Range[str, 1, 400] = "No reason provided",
+) -> None:
+    if interaction.guild is None or not interaction.user.guild_permissions.ban_members:
+        await interaction.response.send_message("Ban Members permission is required in a server.", ephemeral=True)
+        return
+    try:
+        user = await bot.fetch_user(int(user_id))
+        await interaction.guild.unban(user, reason=str(reason))
+        await interaction.response.send_message(f"Unbanned **{user}**.", ephemeral=True)
+        emit("moderation_action", guild_id=str(interaction.guild.id), user_id=str(user.id), moderator_id=str(interaction.user.id), action="unban")
+    except discord.NotFound:
+        await interaction.response.send_message("That user is not currently banned (or the ID is invalid).", ephemeral=True)
+    except discord.Forbidden:
+        await interaction.response.send_message("Discord denied the unban. Check the bot's Ban Members permission.", ephemeral=True)
 
 
 @bot.tree.command(name="balance", description="View your Discord ECLIPSE game profile")
