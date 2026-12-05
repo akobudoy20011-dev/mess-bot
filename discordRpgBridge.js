@@ -273,7 +273,7 @@ function createDiscordRpgBridge({
         const channelId = String(event.channel_id || "");
         const userId = String(event.user_id || "");
         if (!channelId || !userId) throw new Error("Discord channel and player IDs are required.");
-        const threadID = guildId ? `discord:guild:${guildId}` : `discord:dm:${channelId}`;
+        const threadID = guildId ? `discord:guild:${guildId}:channel:${channelId}` : `discord:dm:${channelId}`;
         const senderID = `discord:${userId}`;
         const command = prompt.startsWith("!") ? prompt : "!lucien " + prompt;
         const eventForAi = {
