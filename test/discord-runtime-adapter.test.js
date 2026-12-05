@@ -10,6 +10,8 @@ class FakeChild extends EventEmitter {
     super();
     this.stdout = new EventEmitter();
     this.stderr = new EventEmitter();
+    this.stdinWrites = [];
+    this.stdin = { destroyed: false, write: value => { this.stdinWrites.push(String(value)); return true; } };
     this.exitCode = null;
     this.signalCode = null;
     this.killedWith = [];
@@ -76,6 +78,37 @@ test("Discord adapter rejects a child that never becomes ready", async () => {
   });
   await assert.rejects(adapter.start(), /readiness timed out/);
   assert.ok(child.killedWith.includes("SIGTERM"));
+  if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
+  else process.env.DISCORD_BOT_TOKEN = previous;
+});
+
+test("Discord adapter forwards child RPG requests to the host and writes the reply to child stdin", async () => {
+  const previous = process.env.DISCORD_BOT_TOKEN;
+  process.env.DISCORD_BOT_TOKEN = "test-token-not-real";
+  const child = new FakeChild();
+  let received;
+  const adapter = createDiscordRuntimeAdapter({
+    spawn() {
+      setImmediate(() => child.sendEvent({ type: "ready" }));
+      return child;
+    },
+    onEvent: async (event, sendToChild) => {
+      if (event.type !== "rpg_command") return;
+      received = event;
+      sendToChild({ type: "rpg_response", request_id: event.request_id, ok: true });
+    },
+    startupTimeoutMs: 100,
+    stopTimeoutMs: 100,
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  const handle = await adapter.start();
+  child.sendEvent({ type: "rpg_command", request_id: "rpc-1", command: "profile" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(received.request_id, "rpc-1");
+  assert.deepEqual(JSON.parse(child.stdinWrites[0]), {
+    type: "rpg_response", request_id: "rpc-1", ok: true,
+  });
+  await handle.stop();
   if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
   else process.env.DISCORD_BOT_TOKEN = previous;
 });
