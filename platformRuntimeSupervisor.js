@@ -126,6 +126,27 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
     });
   }
 
+  // Persist the desired state and queue startup without holding the HTTP
+  // request open for the Discord gateway handshake (which can take 60s).
+  async function requestEnable(platform, updatedBy = null) {
+    const key = normalizePlatform(platform);
+    const runtime = runtimes.get(key);
+    if (runtime.desiredEnabled && [RUNTIME_STATES.STARTING, RUNTIME_STATES.RUNNING].includes(runtime.state)) {
+      return snapshot(runtime);
+    }
+    const startTask = enqueue(key, async () => {
+      await store.setEnabled(key, true, updatedBy);
+      runtime.desiredEnabled = true;
+      return startInternal(runtime);
+    });
+    // The queued task owns error/state reporting. Do not create an unhandled
+    // rejection when the gateway fails after the caller received acceptance.
+    startTask.catch(error => {
+      logger.error?.(`[ECLIPSE] ${key} runtime background start failed:`, error?.message || error);
+    });
+    return Object.freeze({ ...snapshot(runtime), accepted: true });
+  }
+
   async function stopForHostShutdown(platform) {
     const key = normalizePlatform(platform);
     return enqueue(key, async () => {
@@ -198,6 +219,7 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
 
   return Object.freeze({
     enable,
+    requestEnable,
     disable,
     stopForHostShutdown,
     registerAdapter,
