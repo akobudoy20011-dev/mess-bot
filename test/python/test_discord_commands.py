@@ -4,9 +4,17 @@ from discord_runtime.main import bot
 
 class DiscordCommandRegistrationTests(unittest.TestCase):
     def test_core_game_and_economy_commands_are_registered(self):
-        expected = {"games", "balance", "game", "daily", "work", "social", "exam", "chamber"}
+        expected = {"games", "balance", "game", "daily", "work", "social", "exam", "chamber", "rpg"}
         actual = {command.name for command in bot.tree.get_commands()}
         self.assertTrue(expected.issubset(actual))
+
+    def test_rpg_command_accepts_the_full_messenger_router_input(self):
+        command = bot.tree.get_command("rpg")
+        self.assertIsNotNone(command)
+        options = {option.name: option for option in command.parameters}
+        self.assertIn("command", options)
+        self.assertIn("target", options)
+        self.assertEqual(options["command"].max_length, 500)
 
     def test_game_command_exposes_messenger_game_set(self):
         command = bot.tree.get_command("game")
