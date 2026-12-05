@@ -27,6 +27,7 @@ function createDiscordRpgBridge({
   return async function onDiscordEvent(event, sendToChild) {
     if (!event || event.type !== "rpg_command") return false;
     const requestId = String(event.request_id || "");
+    let privateResponse = false;
     const respond = payload => sendToChild({
       type: "rpg_response",
       request_id: requestId,
@@ -81,7 +82,8 @@ function createDiscordRpgBridge({
         api, eventForRpg, rpgText, rpgText,
       );
       if (characterHandled) {
-        await respond({ ok: true, handled: true, messages });
+        privateResponse = true;
+        await respond({ ok: true, handled: true, ephemeral: true, messages });
         return true;
       }
 
@@ -89,29 +91,32 @@ function createDiscordRpgBridge({
       // gate. Non-authorized players receive no information that it exists.
       if (/^!rpg(?:\\s|$)/i.test(rpgText) &&
           (isSpecialPlayer(senderID) || isEclipseAdmin(senderID))) {
+        privateResponse = true;
         const rpgArgs = rpgText.trim().split(/\\s+/).slice(1);
         const loveQuestHandled = await handleLoveQuestCommand(
           api, threadID, senderID, rpgArgs,
         );
         if (loveQuestHandled) {
-          await respond({ ok: true, handled: true, messages });
+          await respond({ ok: true, handled: true, ephemeral: true, messages });
           return true;
         }
       }
 
       const handled = await handleRpgCommand(api, eventForRpg, rpgText, rpgText);
       if (/^!rpg\\s+explore(?:\\s|$)/i.test(rpgText) && isSpecialPlayer(senderID)) {
+        privateResponse = true;
         await discoverLoveQuest(api, threadID, senderID);
       }
       if (!handled && messages.length === 0) {
         messages.push("That RPG command is not recognized. Use /rpg command:help.");
       }
-      await respond({ ok: true, handled: Boolean(handled) || messages.length > 0, messages });
+      await respond({ ok: true, handled: Boolean(handled) || messages.length > 0, ephemeral: privateResponse, messages });
       return true;
     } catch (error) {
       logger.error?.("[ECLIPSE RPG] Discord command failed:", error?.message || error);
       await respond({
         ok: false,
+        ephemeral: privateResponse,
         error: String(error?.message || "The RPG command could not be completed.").slice(0, 500),
         messages: [],
       });
