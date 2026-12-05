@@ -4275,7 +4275,7 @@ async function saveJaidenTargetCountdownState(state = {}) {
   const lockedAt = Number.isFinite(Number(state.lockedAt)) ? Number(state.lockedAt) : Date.now();
   const lastActivityAt = Number.isFinite(Number(state.lastActivityAt)) ? Number(state.lastActivityAt) : lockedAt;
   const nextNumber = Math.min(101, Math.max(1, Math.trunc(Number(state.nextNumber) || 1)));
-  const status = ['locked', 'waiting', 'counting', 'force_counting'].includes(state.status) ? state.status : 'waiting';
+  const status = ['locked', 'waiting', 'counting', 'force_counting', 'send_failed', 'force_send_failed'].includes(state.status) ? state.status : 'waiting';
   await requireConn().query(`
     INSERT INTO jaiden_target_countdown_state
       (thread_id, target_user_id, target_name, locked_at, last_activity_at, countdown_started_at, targeting_started_at, next_number, status, updated_at)
