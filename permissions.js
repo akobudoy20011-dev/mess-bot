@@ -53,16 +53,20 @@ function isGroupAdmin(userId, threadId) {
   return isOwner(userId) || isTrustedAdmin(userId) || isGroupTrustedAdmin(userId, threadId);
 }
 
-function isOwner(userId) {
+function matchesConfiguredId(userId, configuredIds) {
   const id = String(userId || "");
-  if (ADMIN_IDS.has(id)) return true;
+  if (configuredIds.has(id)) return true;
   // Discord RPG identities are namespaced to keep them separate from
-  // Messenger IDs. Accept a configured raw Discord snowflake as owner too.
-  return id.startsWith("discord:") && ADMIN_IDS.has(id.slice("discord:".length));
+  // Messenger IDs. Accept configured raw Discord snowflakes too.
+  return id.startsWith("discord:") && configuredIds.has(id.slice("discord:".length));
+}
+
+function isOwner(userId) {
+  return matchesConfiguredId(userId, ADMIN_IDS);
 }
 
 function isTrustedAdmin(userId) {
-  return TRUSTED_ADMIN_IDS.has(String(userId || ""));
+  return matchesConfiguredId(userId, TRUSTED_ADMIN_IDS);
 }
 
 function isAdmin(userId) {
