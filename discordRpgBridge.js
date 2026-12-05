@@ -89,9 +89,9 @@ function createDiscordRpgBridge({
 
       // Preserve the private Last Star quest and its exact configured identity
       // gate. Non-authorized players receive no information that it exists.
-      if (/^!rpg(?:\\s|$)/i.test(rpgText) &&
+      if (/^!rpg(?:\s|$)/i.test(rpgText) &&
           (isSpecialPlayer(senderID) || isEclipseAdmin(senderID))) {
-        const rpgArgs = rpgText.trim().split(/\\s+/).slice(1);
+        const rpgArgs = rpgText.trim().split(/\s+/).slice(1);
         const loveQuestHandled = await handleLoveQuestCommand(
           api, threadID, senderID, rpgArgs,
         );
@@ -103,7 +103,7 @@ function createDiscordRpgBridge({
       }
 
       const handled = await handleRpgCommand(api, eventForRpg, rpgText, rpgText);
-      if (/^!rpg\\s+explore(?:\\s|$)/i.test(rpgText) && isSpecialPlayer(senderID)) {
+      if (/^!rpg\s+explore(?:\s|$)/i.test(rpgText) && isSpecialPlayer(senderID)) {
         privateResponse = Boolean(await discoverLoveQuest(api, threadID, senderID));
       }
       if (!handled && messages.length === 0) {
