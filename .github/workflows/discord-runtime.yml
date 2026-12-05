@@ -21,7 +21,6 @@ on:
       - "test/love-quest-discord-identity.test.js"
       - "rpg/love-quest.js"
       - "platformRuntimeControl.js"
-      - "bootstrap.js"
       - "index.js"
       - "test/discord-runtime-adapter.test.js"
       - "test/platform-runtime-control.test.js"
