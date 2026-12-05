@@ -778,11 +778,13 @@ class EclipseBot(commands.Bot):
     def __init__(self) -> None:
         intents = discord.Intents.default()
         intents.message_content = True
+        intents.members = os.getenv("DISCORD_MEMBER_INTENT_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
         super().__init__(command_prefix=commands.when_mentioned, intents=intents)
         self._heartbeat_task: asyncio.Task | None = None
         self._parent_reader_task: asyncio.Task | None = None
         self.store = None
         self.chamber: DiscordChamberManager | None = None
+        self.raidguard_settings: dict[str, dict] = {}
 
     async def setup_hook(self) -> None:
         self._parent_reader_task = asyncio.create_task(read_parent_responses())
@@ -816,10 +818,23 @@ class EclipseBot(commands.Bot):
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                 )
             """)
+            await connection.execute("""
+                CREATE TABLE IF NOT EXISTS eclipse_discord_raidguard_settings (
+                    guild_id TEXT PRIMARY KEY,
+                    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                    alert_channel_id TEXT,
+                    updated_by TEXT,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+            """)
+            raid_rows = await connection.fetch(
+                "SELECT guild_id, enabled, alert_channel_id FROM eclipse_discord_raidguard_settings"
+            )
             rows = await connection.fetch(
                 "SELECT guild_id, automod_enabled FROM eclipse_discord_moderation_settings"
             )
         AUTOMOD_ENABLED.update({str(row["guild_id"]): bool(row["automod_enabled"]) for row in rows})
+        self.raidguard_settings.update({str(row["guild_id"]): {"enabled": bool(row["enabled"]), "alert_channel_id": str(row["alert_channel_id"] or "")} for row in raid_rows})
         guild_id = os.getenv("DISCORD_GUILD_ID", "").strip()
         if guild_id:
             guild = discord.Object(id=int(guild_id))
@@ -829,6 +844,47 @@ class EclipseBot(commands.Bot):
         else:
             synced = await self.tree.sync()
             emit("commands_synced", scope="global", count=len(synced))
+
+    async def on_member_join(self, member: discord.Member) -> None:
+        guild_id = str(member.guild.id)
+        settings = self.raidguard_settings.get(guild_id) or {}
+        if not settings.get("enabled"):
+            return
+        now = time.monotonic()
+        window = JOIN_WINDOWS[guild_id]
+        while window and now - window[0] > 30:
+            window.popleft()
+        window.append(now)
+        if len(window) < 10:
+            return
+        try:
+            await member.timeout(
+                timedelta(minutes=10),
+                reason="ECLIPSE RaidGuard: 10 or more joins within 30 seconds",
+            )
+            emit("raidguard_action", guild_id=guild_id, user_id=str(member.id), joins=len(window), action="timeout")
+        except discord.Forbidden:
+            emit("raidguard_action_failed", guild_id=guild_id, user_id=str(member.id), reason="missing_moderate_members_permission")
+            return
+        except Exception as error:
+            emit("raidguard_action_failed", guild_id=guild_id, user_id=str(member.id), error_type=type(error).__name__)
+            return
+        channel_id = str(settings.get("alert_channel_id") or "")
+        if channel_id.isdigit():
+            channel = self.get_channel(int(channel_id))
+            if channel is None:
+                try:
+                    channel = await self.fetch_channel(int(channel_id))
+                except Exception:
+                    channel = None
+            if channel is not None:
+                try:
+                    await channel.send(
+                        f"RaidGuard detected a join burst and timed out {member.mention} for 10 minutes.",
+                        allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False),
+                    )
+                except Exception:
+                    pass
 
     async def on_message(self, message: discord.Message) -> None:
         if message.author.bot or message.guild is None:
@@ -1261,6 +1317,57 @@ async def automod_command(
     enabled = AUTOMOD_ENABLED.get(guild_id, False)
     await interaction.response.send_message(
         "ECLIPSE AutoMod is **ON**." if enabled else "ECLIPSE AutoMod is **OFF**.",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(name="raidguard", description="Configure opt-in Discord join-raid protection")
+@app_commands.default_permissions(manage_guild=True)
+@app_commands.choices(action=[
+    app_commands.Choice(name="Status", value="status"),
+    app_commands.Choice(name="Enable", value="on"),
+    app_commands.Choice(name="Disable", value="off"),
+])
+async def raidguard_command(
+    interaction: discord.Interaction,
+    action: app_commands.Choice[str],
+) -> None:
+    if interaction.guild is None:
+        await interaction.response.send_message("RaidGuard is only available inside a server.", ephemeral=True)
+        return
+    permissions = interaction.user.guild_permissions
+    if not (permissions.manage_guild or permissions.administrator):
+        await interaction.response.send_message("Manage Server permission is required.", ephemeral=True)
+        return
+    guild_id = str(interaction.guild.id)
+    if action.value == "on" and not bot.intents.members:
+        await interaction.response.send_message(
+            "RaidGuard needs the Server Members Intent. Enable it in the Discord Developer Portal, "
+            "then set DISCORD_MEMBER_INTENT_ENABLED=true in Render and restart the Discord runtime.",
+            ephemeral=True,
+        )
+        return
+    if action.value != "status":
+        enabled = action.value == "on"
+        channel_id = str(interaction.channel_id) if enabled else None
+        async with bot.store.pool.acquire() as connection:
+            await connection.execute(
+                """INSERT INTO eclipse_discord_raidguard_settings
+                   (guild_id, enabled, alert_channel_id, updated_by, updated_at)
+                   VALUES ($1, $2, $3, $4, NOW())
+                   ON CONFLICT (guild_id) DO UPDATE SET
+                     enabled = EXCLUDED.enabled,
+                     alert_channel_id = EXCLUDED.alert_channel_id,
+                     updated_by = EXCLUDED.updated_by,
+                     updated_at = NOW()""",
+                guild_id, enabled, channel_id, str(interaction.user.id),
+            )
+        bot.raidguard_settings[guild_id] = {"enabled": enabled, "alert_channel_id": str(channel_id or "")}
+    enabled = bool((bot.raidguard_settings.get(guild_id) or {}).get("enabled"))
+    await interaction.response.send_message(
+        ("RaidGuard is **ON**. A burst of 10 joins within 30 seconds triggers a 10-minute timeout "
+         "for new arrivals until the burst subsides. Alerts are sent to this channel."
+         if enabled else "RaidGuard is **OFF**."),
         ephemeral=True,
     )
 
