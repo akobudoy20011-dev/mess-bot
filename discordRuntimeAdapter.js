@@ -44,7 +44,7 @@ function createDiscordRuntimeAdapter(options = {}) {
         PYTHONUNBUFFERED: "1",
         ECLIPSE_DISCORD_MANAGED: "1",
       },
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });
 
@@ -92,6 +92,17 @@ function createDiscordRuntimeAdapter(options = {}) {
       if (event.type === "ready") readyResolve();
       if (event.type === "fatal") {
         logger.error?.("[DISCORD child] " + redact(event.message || event.error_type, token));
+      }
+      if (typeof options.onEvent === "function") {
+        const sendToChild = payload => {
+          if (!child.stdin || child.stdin.destroyed || typeof child.stdin.write !== "function") {
+            throw new Error("Discord runtime stdin is unavailable for IPC response.");
+          }
+          child.stdin.write(JSON.stringify(payload) + "\\n");
+        };
+        Promise.resolve(options.onEvent(event, sendToChild)).catch(error => {
+          logger.error?.("[DISCORD child] IPC handler failed:", redact(error?.message || error, token));
+        });
       }
     }
 
