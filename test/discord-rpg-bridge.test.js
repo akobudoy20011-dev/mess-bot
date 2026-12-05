@@ -69,7 +69,7 @@ test("Discord bridge executes the real Messenger RPG help and class-list routes"
     handleRpgCommand,
     logger: { error() {} },
   });
-  for (const command of ["help", "class"]) {
+  for (const command of ["help", "class", "!help", "!rpg help"]) {
     let response;
     await bridge({
       type: "rpg_command", request_id: "real-" + command,
