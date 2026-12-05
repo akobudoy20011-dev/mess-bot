@@ -6,6 +6,7 @@ const RUNTIME_STATES = Object.freeze({
   STOPPED: "STOPPED",
   STARTING: "STARTING",
   RUNNING: "RUNNING",
+  DISCONNECTED: "DISCONNECTED",
   STOPPING: "STOPPING",
   FAILED: "FAILED",
 });
@@ -216,7 +217,16 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
         healthy = false;
       }
     }
-    return { ...snapshot(runtime), healthy };
+    const disconnected = runtime.state === RUNTIME_STATES.RUNNING && !healthy;
+    const healthReason = disconnected && runtime.handle && typeof runtime.handle.healthReason === "function"
+      ? runtime.handle.healthReason()
+      : null;
+    return {
+      ...snapshot(runtime),
+      state: disconnected ? RUNTIME_STATES.DISCONNECTED : runtime.state,
+      healthy,
+      lastError: disconnected ? (healthReason || "Discord gateway is not connected.") : runtime.lastError,
+    };
   }
 
   async function getAllStatus() {
