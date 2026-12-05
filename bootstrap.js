@@ -67,7 +67,7 @@ async function boot() {
     try {
       const { handleRpgCommand } = require("./rpg");
       const { handleAiMessage } = require("./ai");
-      const { getTriggerReply } = require("./triggers");
+      const { getTriggerReply, getBanatConversationReply, scoreBanatAddressContext } = require("./triggers");
       const { pickJaidenAutoTargetLine } = require("./jaiden-auto-target-personality");
       const normalSpamLines = require("./normalSpamBanats");
       const dogmodeLines = require("./dogmodeBanats");
@@ -83,6 +83,8 @@ async function boot() {
         handleRpgCommand,
         handleAiMessage,
         getTriggerReply,
+        getBanatConversationReply,
+        scoreBanatAddressContext,
         pickJaidenAutoTargetLine,
         normalSpamLines,
         dogmodeLines,
