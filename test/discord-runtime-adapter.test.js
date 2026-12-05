@@ -62,6 +62,7 @@ test("Discord adapter waits for ready, reports health, and stops only its child"
   await handle.stop();
   assert.deepEqual(child.killedWith, ["SIGTERM"]);
   assert.equal(await handle.health(), false);
+  assert.equal(adapter.getMetrics().gateway_connected, false);
   if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
   else process.env.DISCORD_BOT_TOKEN = previous;
 });
