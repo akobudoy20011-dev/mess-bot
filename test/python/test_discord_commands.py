@@ -174,6 +174,26 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
         actual = {command.name for command in bot.tree.get_commands()}
         self.assertTrue(expected.issubset(actual))
 
+    def test_all_messenger_game_aliases_have_discord_entrypoints(self):
+        actual = {command.name for command in bot.tree.get_commands()}
+        self.assertTrue({
+            "flip", "slot", "bj", "8-ball", "roulette", "lastchamber",
+            "vibes", "socialgames", "compatibility",
+        }.issubset(actual))
+
+        for name in ("roulette", "lastchamber"):
+            command = bot.tree.get_command(name)
+            parameters = {option.name: option for option in command.parameters}
+            self.assertEqual(
+                {choice.value for choice in parameters["action"].choices},
+                {
+                    "create", "join", "jackpot", "leave", "start", "status",
+                    "cashout", "continue", "cancel", "history", "rules",
+                },
+            )
+            self.assertIn("wager", parameters)
+            self.assertIn("mode", parameters)
+
     def test_direct_game_aliases_keep_their_required_inputs(self):
         expected_parameters = {
             "rps": {"choice"},
