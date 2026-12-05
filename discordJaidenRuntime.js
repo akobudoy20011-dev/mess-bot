@@ -236,6 +236,7 @@ function createDiscordJaidenRuntime({ db, pickLine, send, logger = console } = {
     const current = await getTarget(threadId);
     await db.query("DELETE FROM eclipse_discord_jaiden_roster WHERE thread_id=$1 AND user_id=$2", [threadId, namespaced]);
     if (String(current?.target_user_id || "") === namespaced) {
+      countdown.cancel(threadId);
       clearCooldown(threadId);
       await db.clearBanatThreadTarget(threadId);
       if (await enabled(threadId)) return rotate(threadId, namespaced);
@@ -307,8 +308,9 @@ function createDiscordJaidenRuntime({ db, pickLine, send, logger = console } = {
       }
       if (action === "stop") {
         const cancelled = countdown.cancel(threadId);
+        if (cancelled) await db.deleteJaidenTargetCountdownState(threadId);
         clearCooldown(threadId);
-        await reply({ ok: true, message: cancelled ? "Countdown cancelled; target and roster preserved." : "No active countdown." });
+        await reply({ ok: true, message: cancelled ? "Countdown cancelled; target and roster preserved. A fresh target message will start a new inactivity cycle." : "No active countdown." });
         return true;
       }
       if (action === "line") {
