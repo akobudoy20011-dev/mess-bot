@@ -59,7 +59,16 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
   }
 
   async function startInternal(runtime) {
-    if (runtime.state === RUNTIME_STATES.RUNNING) return snapshot(runtime);
+    if (runtime.state === RUNTIME_STATES.RUNNING) {
+      let healthy = true;
+      if (runtime.handle && typeof runtime.handle.health === "function") {
+        try { healthy = (await runtime.handle.health()) !== false; }
+        catch { healthy = false; }
+      }
+      if (healthy) return snapshot(runtime);
+      logger.warn?.(`[ECLIPSE] ${runtime.platform} runtime lost health; replacing the disconnected child.`);
+      await stopInternal(runtime);
+    }
     const adapter = getAdapter(runtime.platform);
     // A failed stop retains its handle so a later enable can clean up the old
     // instance before creating another one. Never overwrite a live handle.
@@ -132,7 +141,11 @@ function createPlatformRuntimeSupervisor({ store, adapters, logger = console } =
   async function requestEnable(platform, updatedBy = null) {
     const key = normalizePlatform(platform);
     const runtime = runtimes.get(key);
-    if (runtime.desiredEnabled && [RUNTIME_STATES.STARTING, RUNTIME_STATES.RUNNING].includes(runtime.state)) {
+    if (runtime.desiredEnabled && runtime.state === RUNTIME_STATES.STARTING) {
+      return snapshot(runtime);
+    }
+    if (runtime.desiredEnabled && runtime.state === RUNTIME_STATES.RUNNING &&
+        (await getStatus(key)).healthy) {
       return snapshot(runtime);
     }
     const startTask = enqueue(key, async () => {
