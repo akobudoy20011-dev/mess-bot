@@ -184,3 +184,25 @@ test("Discord adapter does not report healthy while the gateway is disconnected 
   if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
   else process.env.DISCORD_BOT_TOKEN = previous;
 });
+
+
+test("Discord adapter preserves a global API rate-limit failure instead of hiding it behind exit code", async () => {
+  const previous = process.env.DISCORD_BOT_TOKEN;
+  process.env.DISCORD_BOT_TOKEN = "test-token-not-real";
+  const child = new FakeChild();
+  const adapter = createDiscordRuntimeAdapter({
+    spawn() {
+      setImmediate(() => {
+        child.sendEvent({ type: "fatal", message: "HTTP 429: blocked from accessing our API due to global rate limits" });
+        child.emit("exit", 1, null);
+      });
+      return child;
+    },
+    startupTimeoutMs: 100,
+    stopTimeoutMs: 100,
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  await assert.rejects(adapter.start(), /429|global rate limits/i);
+  if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
+  else process.env.DISCORD_BOT_TOKEN = previous;
+});
