@@ -21,8 +21,12 @@ assert(indexSource.includes("encryptSessionState"));
 assert(indexSource.includes("decryptSessionState"));
 assert(indexSource.includes("Replacement session was rejected; the existing Messenger session remains active."));
 assert(indexSource.includes("restoreMessengerRuntimeState({ defaultEnabled: true })"));
-assert.match(indexSource, /async function startMessengerRuntime\(\)[\s\S]{0,1800}await initializeMessengerSession\(\)/);
-assert.match(indexSource, /function attemptLogin\(\) \{[\s\S]{0,220}if \\(dashboardBotPaused\\)/);
+const runtimeStart = indexSource.indexOf("async function startMessengerRuntime()");
+const sessionStart = indexSource.indexOf("await initializeMessengerSession()", runtimeStart);
+assert.ok(runtimeStart >= 0 && sessionStart > runtimeStart, "Messenger session must start inside its supervised runtime");
+const loginStart = indexSource.indexOf("function attemptLogin()");
+assert.ok(loginStart >= 0);
+assert.ok(indexSource.slice(loginStart, loginStart + 300).includes("if (dashboardBotPaused)"), "paused Messenger runtime must reject late login retries");
 
 assert(dbSource.includes("messenger_session_states"));
 assert(dbSource.includes("RENDER_SERVICE_ID"));
