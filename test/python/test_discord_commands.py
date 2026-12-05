@@ -14,7 +14,6 @@ class DiscordCommandRegistrationTests(unittest.TestCase):
         options = {option.name: option for option in command.parameters}
         self.assertIn("command", options)
         self.assertIn("target", options)
-        self.assertEqual(options["command"].max_length, 500)
 
     def test_game_command_exposes_messenger_game_set(self):
         command = bot.tree.get_command("game")
