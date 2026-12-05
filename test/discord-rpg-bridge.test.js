@@ -38,7 +38,7 @@ test("Discord RPG bridge reuses the Messenger router with isolated Discord IDs",
     target_user_id: "22", command: "ambush",
   }, payload => { response = payload; });
 
-  assert.equal(call.event.threadID, "discord:guild:77");
+  assert.equal(call.event.threadID, "discord:guild:77:channel:88");
   assert.equal(call.event.senderID, "discord:11");
   assert.equal(call.event.messageReply.senderID, "discord:22");
   assert.deepEqual(Object.keys(call.event.mentions), ["discord:22"]);
