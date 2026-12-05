@@ -39,6 +39,7 @@ on:
       - ".github/workflows/discord-runtime.yml"
   push:
     branches:
+      - "main"
       - "feat/unified-platform-runtime-foundation"
     paths:
       - "discord_runtime/**"

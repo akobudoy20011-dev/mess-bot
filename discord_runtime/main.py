@@ -2044,6 +2044,151 @@ async def chamber_command(
 
 
 
+
+# Messenger exposes Social Chaos as individual commands (for example !rizz and
+# !compat). Keep the grouped /social command, while also registering native
+# Discord slash-command equivalents so each Messenger mode is directly usable.
+def _make_social_alias(mode: str):
+    pair_mode = mode in {"compat", "ship", "battle"}
+
+    if pair_mode:
+        async def callback(
+            interaction: discord.Interaction,
+            first: app_commands.Range[str, 1, 80],
+            second: app_commands.Range[str, 1, 80],
+        ) -> None:
+            try:
+                content = render_social_game(mode, str(first).strip(), str(second).strip())
+            except ValueError as error:
+                await interaction.response.send_message(str(error), ephemeral=True)
+                return
+            await interaction.response.send_message(content)
+    else:
+        async def callback(
+            interaction: discord.Interaction,
+            target: app_commands.Range[str, 1, 80] | None = None,
+        ) -> None:
+            first = str(target or interaction.user.display_name).strip()
+            try:
+                content = render_social_game(mode, first)
+            except ValueError as error:
+                await interaction.response.send_message(str(error), ephemeral=True)
+                return
+            await interaction.response.send_message(content)
+
+    return callback
+
+
+for _social_mode in (
+    "rizz", "simp", "clown", "aura", "npc", "delulu", "menace",
+    "grass", "bro", "roast", "compat", "ship", "battle",
+):
+    bot.tree.add_command(app_commands.Command(
+        name=_social_mode,
+        description=f"Run the ECLIPSE { _social_mode.title() } Social Chaos game",
+        callback=_make_social_alias(_social_mode),
+    ))
+
+# Preserve the Messenger compatibility alias as a first-class Discord command.
+bot.tree.add_command(app_commands.Command(
+    name="compatibility",
+    description="Run the ECLIPSE compatibility check for two names",
+    callback=_make_social_alias("compat"),
+))
+
+
+
+# The grouped /game command remains available. These direct slash commands mirror
+# Messenger's canonical game commands and aliases for faster, discoverable play.
+def _make_game_alias(mode: str):
+    mode_choice = app_commands.Choice(name=mode.upper(), value=mode)
+
+    if mode == "rps":
+        async def callback(interaction: discord.Interaction, choice: str) -> None:
+            selected = app_commands.Choice(name=choice.title(), value=choice)
+            await game_command(interaction, mode_choice, choice=selected)
+        callback = app_commands.choices(choice=[
+            app_commands.Choice(name="Rock", value="rock"),
+            app_commands.Choice(name="Paper", value="paper"),
+            app_commands.Choice(name="Scissors", value="scissors"),
+        ])(callback)
+    elif mode == "roll":
+        async def callback(
+            interaction: discord.Interaction,
+            wager: app_commands.Range[int, 1, MAX_BET],
+            sides: app_commands.Range[int, 2, 1000] = 100,
+            tier: str = "normal",
+        ) -> None:
+            await game_command(
+                interaction, mode_choice, wager=wager, sides=sides,
+                tier=app_commands.Choice(name=tier.title(), value=tier),
+            )
+        callback = app_commands.choices(tier=[
+            app_commands.Choice(name="Safe · 1.5x", value="safe"),
+            app_commands.Choice(name="Balanced · 2x", value="normal"),
+            app_commands.Choice(name="Risky · 4x", value="risky"),
+        ])(callback)
+    elif mode == "coinflip":
+        async def callback(
+            interaction: discord.Interaction,
+            wager: app_commands.Range[int, 1, MAX_BET],
+            choice: str,
+        ) -> None:
+            selected = app_commands.Choice(name=choice.title(), value=choice)
+            await game_command(interaction, mode_choice, wager=wager, choice=selected)
+        callback = app_commands.choices(choice=[
+            app_commands.Choice(name="Heads", value="heads"),
+            app_commands.Choice(name="Tails", value="tails"),
+        ])(callback)
+    elif mode == "guess":
+        async def callback(
+            interaction: discord.Interaction,
+            minimum: app_commands.Range[int, 1, 1_000_000] = 1,
+            maximum: app_commands.Range[int, 2, 1_000_000] = 100,
+            wager: app_commands.Range[int, 1, MAX_BET] | None = None,
+        ) -> None:
+            await game_command(
+                interaction, mode_choice, minimum=minimum, maximum=maximum, wager=wager,
+            )
+    elif mode in {"blackjack", "slots"}:
+        async def callback(
+            interaction: discord.Interaction,
+            wager: app_commands.Range[int, 1, MAX_BET],
+        ) -> None:
+            await game_command(interaction, mode_choice, wager=wager)
+    elif mode == "8ball":
+        async def callback(
+            interaction: discord.Interaction,
+            question: app_commands.Range[str, 1, 180],
+        ) -> None:
+            await game_command(interaction, mode_choice, question=question)
+    else:
+        async def callback(interaction: discord.Interaction) -> None:
+            await game_command(interaction, mode_choice)
+
+    return callback
+
+
+for _game_mode in (
+    "rps", "roll", "coinflip", "guess", "trivia", "blackjack",
+    "slots", "math", "riddle", "8ball",
+):
+    _game_alias_callback = _make_game_alias(_game_mode)
+    bot.tree.add_command(app_commands.Command(
+        name=_game_mode,
+        description=f"Play ECLIPSE {_game_mode.upper()}",
+        callback=_game_alias_callback,
+    ))
+
+for _game_alias, _game_mode in (("flip", "coinflip"), ("slot", "slots"),
+                                ("bj", "blackjack"), ("8-ball", "8ball")):
+    bot.tree.add_command(app_commands.Command(
+        name=_game_alias,
+        description=f"Play ECLIPSE {_game_mode.upper()}",
+        callback=_make_game_alias(_game_mode),
+    ))
+
+
 async def run() -> None:
     token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
     if not token:
