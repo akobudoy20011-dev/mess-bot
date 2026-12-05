@@ -72,7 +72,13 @@ test("Messenger and Discord runtime toggles remain independent in both direction
   assert.equal(states.get("messenger"), false);
 
   const started = await setPlatformRuntimeEnabled("discord", true);
-  assert.equal(started.state, "RUNNING");
+  assert.equal(started.accepted, true);
+  assert.equal(started.state, "STOPPED", "the HTTP-facing call must return without waiting for gateway readiness");
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const current = await getPlatformRuntimeStatus();
+    if (current.discord.state === "RUNNING" || current.discord.state === "FAILED") break;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
   assert.equal(states.get("discord"), true);
 
   const after = await getPlatformRuntimeStatus();
