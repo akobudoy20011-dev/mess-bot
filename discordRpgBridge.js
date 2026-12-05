@@ -1,8 +1,24 @@
 "use strict";
 
-function createDiscordRpgBridge({ handleRpgCommand, db, logger = console } = {}) {
+function createDiscordRpgBridge({
+  handleRpgCommand,
+  handleRpgCharacterMessage,
+  handleLoveQuestCommand,
+  isSpecialPlayer,
+  isEclipseAdmin,
+  discoverLoveQuest,
+  db,
+  logger = console,
+} = {}) {
   if (typeof handleRpgCommand !== "function") {
     throw new TypeError("The Messenger RPG command router is required.");
+  }
+  if (typeof handleRpgCharacterMessage !== "function" ||
+      typeof handleLoveQuestCommand !== "function" ||
+      typeof isSpecialPlayer !== "function" ||
+      typeof isEclipseAdmin !== "function" ||
+      typeof discoverLoveQuest !== "function") {
+    throw new TypeError("The complete Messenger RPG character and private-quest handlers are required.");
   }
   if (!db || typeof db.setUserDisplayName !== "function") {
     throw new TypeError("The RPG database adapter is required.");
@@ -49,24 +65,48 @@ function createDiscordRpgBridge({ handleRpgCommand, db, logger = console } = {})
 
       const messages = [];
       const api = {
-        sendMessage(message, _threadId, _replyToMessageId, _isSingleUser) {
+        sendMessage(message, _threadId, callbackOrReplyToMessageId, _isSingleUser) {
           messages.push(typeof message === "string"
             ? message
             : String(message?.body || message?.text || JSON.stringify(message)));
+          if (typeof callbackOrReplyToMessageId === "function") {
+            callbackOrReplyToMessageId(null);
+          }
           return Promise.resolve({ sent: true });
         },
       };
 
-      const handled = await handleRpgCommand(
-        api,
-        eventForRpg,
-        rpgText,
-        rpgText,
+      // Messenger checks character roleplay before the RPG command router.
+      const characterHandled = await handleRpgCharacterMessage(
+        api, eventForRpg, rpgText, rpgText,
       );
+      if (characterHandled) {
+        await respond({ ok: true, handled: true, messages });
+        return true;
+      }
+
+      // Preserve the private Last Star quest and its exact configured identity
+      // gate. Non-authorized players receive no information that it exists.
+      if (/^!rpg(?:\\s|$)/i.test(rpgText) &&
+          (isSpecialPlayer(senderID) || isEclipseAdmin(senderID))) {
+        const rpgArgs = rpgText.trim().split(/\\s+/).slice(1);
+        const loveQuestHandled = await handleLoveQuestCommand(
+          api, threadID, senderID, rpgArgs,
+        );
+        if (loveQuestHandled) {
+          await respond({ ok: true, handled: true, messages });
+          return true;
+        }
+      }
+
+      const handled = await handleRpgCommand(api, eventForRpg, rpgText, rpgText);
+      if (/^!rpg\\s+explore(?:\\s|$)/i.test(rpgText) && isSpecialPlayer(senderID)) {
+        await discoverLoveQuest(api, threadID, senderID);
+      }
       if (!handled && messages.length === 0) {
         messages.push("That RPG command is not recognized. Use /rpg command:help.");
       }
-      await respond({ ok: true, handled: Boolean(handled), messages });
+      await respond({ ok: true, handled: Boolean(handled) || messages.length > 0, messages });
       return true;
     } catch (error) {
       logger.error?.("[ECLIPSE RPG] Discord command failed:", error?.message || error);
