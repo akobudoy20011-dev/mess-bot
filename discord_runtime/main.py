@@ -866,6 +866,9 @@ class EclipseBot(commands.Bot):
         super().__init__(command_prefix=commands.when_mentioned, intents=intents)
         self._heartbeat_task: asyncio.Task | None = None
         self._parent_reader_task: asyncio.Task | None = None
+        self._started_monotonic = time.monotonic()
+        self._command_count = 0
+        self._command_error_count = 0
         self.store = None
         self.chamber: DiscordChamberManager | None = None
         self.raidguard_settings: dict[str, dict] = {}
@@ -1028,14 +1031,44 @@ class EclipseBot(commands.Bot):
             channel = await self.fetch_channel(int(channel_id))
         await channel.send(content[:1900], allowed_mentions=discord.AllowedMentions.none())
 
+    def _dashboard_metrics(self) -> dict:
+        return {
+            "guild_count": len(self.guilds),
+            "member_count": sum(int(guild.member_count or len(guild.members)) for guild in self.guilds),
+            "latency_ms": round(self.latency * 1000, 1) if self.latency is not None else None,
+            "command_count": self._command_count,
+            "command_error_count": self._command_error_count,
+            "registered_command_count": len(self.tree.get_commands()),
+            "active_game_sessions": len(ACTIVE_SESSIONS),
+            "uptime_seconds": max(0, int(time.monotonic() - self._started_monotonic)),
+        }
+
+    async def on_app_command_completion(self, interaction: discord.Interaction, command) -> None:
+        self._command_count += 1
+        emit(
+            "command_completed",
+            command=str(getattr(command, "qualified_name", "unknown"))[:80],
+            guild_id=str(interaction.guild_id or "")[:32],
+        )
+
+    async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
+        self._command_error_count += 1
+        command = getattr(interaction, "command", None)
+        emit(
+            "command_failed",
+            command=str(getattr(command, "qualified_name", "unknown"))[:80],
+            error_type=type(error).__name__,
+            guild_id=str(interaction.guild_id or "")[:32],
+        )
+
     async def on_ready(self) -> None:
-        emit("ready", user=str(self.user), user_id=str(self.user.id if self.user else ""))
+        emit("ready", user=str(self.user), user_id=str(self.user.id if self.user else ""), metrics=self._dashboard_metrics())
         if self._heartbeat_task is None or self._heartbeat_task.done():
             self._heartbeat_task = asyncio.create_task(self._heartbeat())
 
     async def _heartbeat(self) -> None:
         while not self.is_closed():
-            emit("heartbeat")
+            emit("heartbeat", metrics=self._dashboard_metrics())
             await asyncio.sleep(10)
 
     async def close(self) -> None:
