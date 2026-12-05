@@ -125,7 +125,7 @@ function createDiscordJaidenRuntime({ db, pickLine, send, logger = console } = {
       logger.error?.("[DISCORD JAIDEN] Queue worker failed:", error?.message || error);
     } finally {
       if (workers.get(threadId) === worker) workers.delete(threadId);
-      if (!stopped && !worker.cancelled) {
+      if (!stopped) {
         db.query("SELECT 1 FROM eclipse_discord_jaiden_queue WHERE thread_id=$1 AND status='pending' LIMIT 1", [threadId])
           .then(r => { if (r.rows?.length) void runWorker(threadId); })
           .catch(error => logger.warn?.("[DISCORD JAIDEN] Queue restart check failed:", error?.message || error));
