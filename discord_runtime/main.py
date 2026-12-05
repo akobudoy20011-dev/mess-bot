@@ -869,6 +869,8 @@ class EclipseBot(commands.Bot):
         self._started_monotonic = time.monotonic()
         self._command_count = 0
         self._command_error_count = 0
+        self._guild_command_counts: dict[str, int] = defaultdict(int)
+        self._guild_command_error_counts: dict[str, int] = defaultdict(int)
         self.store = None
         self.chamber: DiscordChamberManager | None = None
         self.raidguard_settings: dict[str, dict] = {}
@@ -1050,6 +1052,8 @@ class EclipseBot(commands.Bot):
                     "id": str(guild.id),
                     "name": str(guild.name)[:100],
                     "member_count": int(guild.member_count or len(guild.members)),
+                    "commands_completed": self._guild_command_counts.get(str(guild.id), 0),
+                    "commands_failed": self._guild_command_error_counts.get(str(guild.id), 0),
                 }
                 for guild in self.guilds
             ],
@@ -1057,6 +1061,8 @@ class EclipseBot(commands.Bot):
 
     async def on_app_command_completion(self, interaction: discord.Interaction, command) -> None:
         self._command_count += 1
+        if interaction.guild_id is not None:
+            self._guild_command_counts[str(interaction.guild_id)] += 1
         emit(
             "command_completed",
             command=str(getattr(command, "qualified_name", "unknown"))[:80],
@@ -1065,6 +1071,8 @@ class EclipseBot(commands.Bot):
 
     async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
         self._command_error_count += 1
+        if interaction.guild_id is not None:
+            self._guild_command_error_counts[str(interaction.guild_id)] += 1
         command = getattr(interaction, "command", None)
         emit(
             "command_failed",
