@@ -39,6 +39,7 @@ PENDING_AI_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_BANAT_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_TRIGGER_RESPONSES: dict[str, asyncio.Future] = {}
 PENDING_JAIDEN_RESPONSES: dict[str, asyncio.Future] = {}
+BANAT_JOBS: dict[tuple[str, str], dict] = {}
 ACTIVE_RPG_COMMANDS: set[tuple[str, str]] = set()
 MESSAGE_WINDOWS: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 AUTOMOD_ENABLED: dict[str, bool] = {}
@@ -149,7 +150,7 @@ async def request_banat_trigger(message: discord.Message) -> dict:
         PENDING_TRIGGER_RESPONSES.pop(request_id, None)
 
 
-async def request_banat_command(interaction: discord.Interaction, mode: str, text: str | None = None) -> dict:
+async def request_banat_command(interaction: discord.Interaction, mode: str, text: str | None = None, count: int | None = None) -> dict:
     request_id = uuid.uuid4().hex
     future = asyncio.get_running_loop().create_future()
     PENDING_BANAT_RESPONSES[request_id] = future
@@ -158,6 +159,7 @@ async def request_banat_command(interaction: discord.Interaction, mode: str, tex
         request_id=request_id,
         mode=mode,
         text=text,
+        count=count,
         guild_id=str(interaction.guild_id) if interaction.guild_id else None,
         channel_id=str(interaction.channel_id),
         user_id=str(interaction.user.id),
@@ -1024,21 +1026,30 @@ async def jaiden_command(
         await interaction.followup.send("Jaiden Target did not respond in time.", ephemeral=True)
 
 
-@bot.tree.command(name="banat", description="Generate an ECLIPSE Normal Spam, Dogmode, or Custom Text reply")
+@bot.tree.command(name="banat", description="Run or stop ECLIPSE Normal Spam, Dogmode, or Custom Text")
 @app_commands.default_permissions(manage_messages=True)
 @app_commands.describe(
-    mode="Choose a Banat reply mode",
+    action="Start, stop, or inspect the channel's Banat queue",
+    mode="Reply mode (required for start)",
     text="Exact custom message (required only for Custom Text)",
+    count="Normal Spam: up to 100 lines; Dogmode: up to 200 lines",
 )
+@app_commands.choices(action=[
+    app_commands.Choice(name="Start", value="start"),
+    app_commands.Choice(name="Stop", value="stop"),
+    app_commands.Choice(name="Status", value="status"),
+])
 @app_commands.choices(mode=[
-    app_commands.Choice(name="Normal Spam", value="normal"),
-    app_commands.Choice(name="Dogmode", value="dogmode"),
-    app_commands.Choice(name="Custom Text", value="custom"),
+    app_commands.Choice(name="Normal Spam · 100 max", value="normal"),
+    app_commands.Choice(name="Dogmode · 200 max", value="dogmode"),
+    app_commands.Choice(name="Custom Text · exact", value="custom"),
 ])
 async def banat_command(
     interaction: discord.Interaction,
-    mode: app_commands.Choice[str],
+    action: app_commands.Choice[str],
+    mode: app_commands.Choice[str] | None = None,
     text: app_commands.Range[str, 1, 1800] | None = None,
+    count: app_commands.Range[int, 1, 200] | None = None,
 ) -> None:
     if interaction.guild is None or not (
         interaction.user.guild_permissions.manage_messages or
@@ -1046,23 +1057,71 @@ async def banat_command(
     ):
         await interaction.response.send_message("Manage Messages permission is required in a server.", ephemeral=True)
         return
+    key = (str(interaction.guild.id), str(interaction.channel_id))
+    selected_action = action.value
+    current = BANAT_JOBS.get(key)
+    if selected_action == "status":
+        if current and not current["task"].done():
+            await interaction.response.send_message(
+                f"Banat is running: {current['sent']}/{current['total']} messages sent.",
+                ephemeral=True,
+            )
+        else:
+            await interaction.response.send_message("No Banat queue is running in this channel.", ephemeral=True)
+        return
+    if selected_action == "stop":
+        if not current or current["task"].done():
+            await interaction.response.send_message("No Banat queue is running in this channel.", ephemeral=True)
+            return
+        current["task"].cancel()
+        await interaction.response.send_message("Banat queue stopped.", ephemeral=True)
+        return
+    if current and not current["task"].done():
+        await interaction.response.send_message("A Banat queue is already running here. Stop it before starting another.", ephemeral=True)
+        return
+    if mode is None:
+        await interaction.response.send_message("Choose Normal Spam, Dogmode, or Custom Text.", ephemeral=True)
+        return
     if mode.value == "custom" and text is None:
         await interaction.response.send_message("Provide the exact Custom Text to send.", ephemeral=True)
         return
+    requested_count = 1 if mode.value == "custom" else (
+        min(int(count or (100 if mode.value == "normal" else 200)), 100 if mode.value == "normal" else 200)
+    )
     await interaction.response.defer(thinking=True, ephemeral=True)
     try:
-        result = await request_banat_command(interaction, mode.value, text)
+        result = await request_banat_command(interaction, mode.value, text, requested_count)
         if not result.get("ok"):
             await interaction.followup.send(str(result.get("error") or "Banat mode failed."), ephemeral=True)
             return
-        message = str(result.get("message") or "")
-        if not message:
-            await interaction.followup.send("The selected Banat mode returned an empty message.", ephemeral=True)
+        messages = [str(item)[:1900] for item in result.get("messages", []) if str(item)]
+        if not messages:
+            await interaction.followup.send("The selected Banat mode returned no messages.", ephemeral=True)
             return
+        channel = interaction.channel
+        async def run_queue() -> None:
+            job = BANAT_JOBS.get(key)
+            if job is None:
+                return
+            try:
+                for content in messages:
+                    await channel.send(content, allowed_mentions=discord.AllowedMentions.none())
+                    job["sent"] += 1
+                    if job["sent"] < job["total"]:
+                        await asyncio.sleep(2.5)
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                emit("banat_queue_failed", guild_id=key[0], channel_id=key[1], error_type=type(error).__name__)
+            finally:
+                if BANAT_JOBS.get(key) is job:
+                    BANAT_JOBS.pop(key, None)
+        job = {"task": None, "sent": 0, "total": len(messages)}
+        BANAT_JOBS[key] = job
+        job["task"] = asyncio.create_task(run_queue())
         await interaction.followup.send(
-            message,
-            ephemeral=False,
-            allowed_mentions=discord.AllowedMentions.none(),
+            f"Banat queue started: {len(messages)} message(s), 2.5-second interval. Use /banat action:stop to cancel.",
+            ephemeral=True,
         )
     except asyncio.TimeoutError:
         await interaction.followup.send("The Banat host did not respond in time.", ephemeral=True)
