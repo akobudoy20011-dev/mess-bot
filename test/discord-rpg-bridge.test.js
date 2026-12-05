@@ -103,6 +103,34 @@ test("Discord Jaiden bridge routes target management to the lifecycle runtime", 
   assert.equal(command.type, "stop");
 });
 
+test("Discord active AI sessions answer ordinary authorized channel messages", async () => {
+  let call;
+  const bridge = createDiscordRpgBridge({
+    ...defaultHandlers,
+    db: { async setUserDisplayName() {} },
+    getTriggerReply: async () => null,
+    handleAiMessage: async (api, event, text) => {
+      call = { threadID: event.threadID, senderID: event.senderID, text };
+      await api.sendMessage("Active AI conversation reply.", event.threadID, () => {});
+      return true;
+    },
+    logger: { warn() {}, error() {} },
+  });
+  let response;
+  await bridge({
+    type: "banat_incoming_message", request_id: "ai-message-1",
+    guild_id: "77", channel_id: "88", user_id: "11",
+    display_name: "Test Player", message: "hello again",
+  }, payload => { response = payload; });
+  assert.deepEqual(call, {
+    threadID: "discord:guild:77:channel:88",
+    senderID: "discord:11",
+    text: "hello again",
+  });
+  assert.equal(response.message, "Active AI conversation reply.");
+});
+
+
 test("Discord selected Jaiden target uses the Messenger Jaiden pool and persisted reply queue", async () => {
   let triggerOptions;
   let queued;
