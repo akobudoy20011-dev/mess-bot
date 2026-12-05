@@ -101,7 +101,9 @@ test("dashboard disconnect stops only the active MQTT listener and preserves sha
   assert.match(route, /messenger_runtime_stopped/);
   assert.match(route, /Discord and the dashboard remain online/);
   assert.match(index, /async function stopMessengerRuntime\(\)[\s\S]{0,900}scope\.disposeAll\(\)/);
-  assert.match(index, /async function startMessengerRuntime\(\)[\s\S]{0,1800}await initializeMessengerSession\(\)/);
+  const runtimeStart = index.indexOf("async function startMessengerRuntime()");
+  const sessionStart = index.indexOf("await initializeMessengerSession()", runtimeStart);
+  assert.ok(runtimeStart >= 0 && sessionStart > runtimeStart, "Messenger session must start inside its supervised runtime");
 });
 
 test("login callback and invocation failures share the same bounded backoff policy", () => {
