@@ -4,6 +4,7 @@ function createDiscordRpgBridge({
   handleRpgCommand,
   handleAiMessage,
   getTriggerReply,
+  pickJaidenAutoTargetLine,
   normalSpamLines = [],
   dogmodeLines = [],
   handleRpgCharacterMessage,
@@ -48,6 +49,34 @@ function createDiscordRpgBridge({
         ephemeral,
       });
       return true;
+    }
+    if (event.type === "jaiden_command") {
+      const requestId = String(event.request_id || "");
+      try {
+        if (typeof pickJaidenAutoTargetLine !== "function") {
+          throw new Error("Jaiden Target line engine is unavailable.");
+        }
+        const guildId = String(event.guild_id || "");
+        const channelId = String(event.channel_id || "");
+        const targetName = String(event.target_name || "").trim().slice(0, 80);
+        const context = String(event.context || "general").trim().toLowerCase();
+        if (!guildId || !channelId || !targetName) throw new Error("A server, channel, and target are required.");
+        const message = pickJaidenAutoTargetLine({
+          threadId: `discord:guild:${guildId}:channel:${channelId}`,
+          targetName,
+          context,
+          useCustomPools: true,
+        });
+        sendToChild({ type: "jaiden_response", request_id: requestId, ok: true, message });
+        return true;
+      } catch (error) {
+        logger.warn?.("[ECLIPSE JAIDEN] Discord command failed:", error?.message || error);
+        sendToChild({
+          type: "jaiden_response", request_id: requestId, ok: false,
+          error: String(error?.message || "Jaiden Target failed.").slice(0, 300),
+        });
+        return true;
+      }
     }
     if (event.type === "banat_incoming_message") {
       const requestId = String(event.request_id || "");
