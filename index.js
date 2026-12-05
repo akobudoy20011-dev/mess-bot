@@ -1970,6 +1970,14 @@ async function trafficProcessQueue() {
   }
 }
 
+function startTrafficGovernor() {
+  // A stopped Messenger runtime may be started again by the platform supervisor.
+  // Re-open the send gate before allowing the queue worker to process new jobs.
+  trafficShuttingDown = false;
+  trafficStartWorker();
+  console.log("[TRAFFIC] Traffic Governor started.");
+}
+
 function stopTrafficGovernor() {
   trafficShuttingDown = true;
 
