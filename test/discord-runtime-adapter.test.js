@@ -50,7 +50,7 @@ test("Discord adapter waits for ready, reports health, and stops only its child"
   const child = new FakeChild();
   const adapter = createDiscordRuntimeAdapter({
     spawn() {
-      setImmediate(() => child.sendEvent({ type: "ready" }));
+      setImmediate(() => child.sendEvent({ type: "ready", metrics: { gateway_connected: true, connection_state: "CONNECTED" } }));
       return child;
     },
     startupTimeoutMs: 100,
@@ -62,6 +62,7 @@ test("Discord adapter waits for ready, reports health, and stops only its child"
   await handle.stop();
   assert.deepEqual(child.killedWith, ["SIGTERM"]);
   assert.equal(await handle.health(), false);
+  assert.equal(adapter.getMetrics().gateway_connected, false);
   if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
   else process.env.DISCORD_BOT_TOKEN = previous;
 });
@@ -127,6 +128,7 @@ test("Discord adapter exposes validated heartbeat telemetry", async () => {
           command_count: 19, command_error_count: 2,
           registered_command_count: 12, active_game_sessions: 1,
           uptime_seconds: 360,
+          gateway_connected: true, connection_state: "CONNECTED",
           commands: [{ name: "game", description: "Play a game" }],
           guilds: [{ id: "123", name: "ECLIPSE", member_count: 240, commands_completed: 14, commands_failed: 1 }],
         },
@@ -149,6 +151,59 @@ test("Discord adapter exposes validated heartbeat telemetry", async () => {
   assert.deepEqual(metrics.guilds, [{ id: "123", name: "ECLIPSE", member_count: 240, commands_completed: 14, commands_failed: 1 }]);
   assert.equal(metrics.stale, false);
   await handle.stop();
+  if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
+  else process.env.DISCORD_BOT_TOKEN = previous;
+});
+
+
+test("Discord adapter does not report healthy while the gateway is disconnected but heartbeats continue", async () => {
+  const previous = process.env.DISCORD_BOT_TOKEN;
+  process.env.DISCORD_BOT_TOKEN = "test-token-not-real";
+  const child = new FakeChild();
+  const adapter = createDiscordRuntimeAdapter({
+    spawn() {
+      setImmediate(() => child.sendEvent({
+        type: "ready",
+        metrics: { gateway_connected: true, connection_state: "CONNECTED" },
+      }));
+      return child;
+    },
+    startupTimeoutMs: 100,
+    stopTimeoutMs: 100,
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  const handle = await adapter.start();
+  assert.equal(await handle.health(), true);
+  child.sendEvent({
+    type: "heartbeat",
+    metrics: { gateway_connected: false, connection_state: "DISCONNECTED" },
+  });
+  assert.equal(await handle.health(), false);
+  assert.equal(handle.healthReason(), "Discord gateway is disconnected.");
+  assert.equal(adapter.getMetrics().gateway_connected, false);
+  await handle.stop();
+  if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
+  else process.env.DISCORD_BOT_TOKEN = previous;
+});
+
+
+test("Discord adapter preserves a global API rate-limit failure instead of hiding it behind exit code", async () => {
+  const previous = process.env.DISCORD_BOT_TOKEN;
+  process.env.DISCORD_BOT_TOKEN = "test-token-not-real";
+  const child = new FakeChild();
+  const adapter = createDiscordRuntimeAdapter({
+    spawn() {
+      setImmediate(() => {
+        child.sendEvent({ type: "fatal", message: "HTTP 429: blocked from accessing our API due to global rate limits" });
+        child.emit("exit", 1, null);
+      });
+      return child;
+    },
+    startupTimeoutMs: 100,
+    stopTimeoutMs: 100,
+    logger: { info() {}, warn() {}, error() {} },
+  });
+  await assert.rejects(adapter.start(), /429|global rate limits/i);
   if (previous === undefined) delete process.env.DISCORD_BOT_TOKEN;
   else process.env.DISCORD_BOT_TOKEN = previous;
 });

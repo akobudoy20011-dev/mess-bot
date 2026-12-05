@@ -239,3 +239,67 @@ test("requestEnable returns immediately while the platform handshake is still pe
   }
   assert.equal((await supervisor.getStatus("discord")).state, RUNTIME_STATES.RUNNING);
 });
+
+
+test("running runtime is exposed as DISCONNECTED when its gateway health check fails", async () => {
+  let connected = true;
+  const supervisor = createPlatformRuntimeSupervisor({
+    store: makeStore(),
+    adapters: {
+      discord: {
+        async start() {
+          return {
+            async health() { return connected; },
+            healthReason() { return "Discord gateway is disconnected."; },
+            async stop() {},
+          };
+        },
+        async stop() {},
+      },
+    },
+    logger: { error() {} },
+  });
+  await supervisor.enable("discord");
+  assert.equal((await supervisor.getStatus("discord")).state, RUNTIME_STATES.RUNNING);
+  connected = false;
+  const status = await supervisor.getStatus("discord");
+  assert.equal(status.state, RUNTIME_STATES.DISCONNECTED);
+  assert.equal(status.healthy, false);
+  assert.equal(status.lastError, "Discord gateway is disconnected.");
+});
+
+
+test("explicit enable replaces an unhealthy disconnected child instead of returning a false RUNNING result", async () => {
+  let connected = false;
+  let starts = 0;
+  let stops = 0;
+  const supervisor = createPlatformRuntimeSupervisor({
+    store: makeStore(),
+    adapters: {
+      discord: {
+        async start() {
+          starts++;
+          connected = true;
+          return {
+            async health() { return connected; },
+            async stop() { connected = false; stops++; },
+          };
+        },
+        async stop() {},
+      },
+    },
+    logger: { error() {}, warn() {} },
+  });
+  await supervisor.enable("discord");
+  connected = false;
+  assert.equal((await supervisor.getStatus("discord")).state, RUNTIME_STATES.DISCONNECTED);
+  const accepted = await supervisor.requestEnable("discord", "dashboard");
+  assert.equal(accepted.accepted, true);
+  for (let attempt = 0; attempt < 20; attempt++) {
+    if ((await supervisor.getStatus("discord")).healthy) break;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.equal(starts, 2);
+  assert.equal(stops, 1);
+  assert.equal((await supervisor.getStatus("discord")).healthy, true);
+});

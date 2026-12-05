@@ -10,6 +10,8 @@ let restartPromise = null;
 let restartInFlight = false;
 let restartHistory = [];
 let healthySince = null;
+let unhealthySince = null;
+let rateLimitRetryAt = 0;
 let messengerAdapter = null;
 
 function startDiscordHealthMonitor(logger) {
@@ -22,19 +24,45 @@ function startDiscordHealthMonitor(logger) {
 
     const now = Date.now();
     if (status.state === "RUNNING" && status.healthy) {
-      if (!healthySince) healthySince = now;
+      healthySince = healthySince || now;
+      unhealthySince = null;
+      rateLimitRetryAt = 0;
       if (now - healthySince >= 120_000) restartHistory = [];
       return;
     }
     healthySince = null;
-    if (status.desiredEnabled !== true || !["RUNNING", "FAILED"].includes(status.state)) return;
+    if (status.desiredEnabled !== true) {
+      unhealthySince = null;
+      return;
+    }
+
+    const rateLimited = /\b429\b|global rate limit|blocked from accessing our api/i
+      .test(String(status.lastError || ""));
+    if (rateLimited) {
+      if (!rateLimitRetryAt) {
+        rateLimitRetryAt = now + 15 * 60_000;
+        logger.error?.("[ECLIPSE] Discord API is globally rate-limited; automatic restarts are paused for 15 minutes to avoid extending the block.");
+      }
+      if (now < rateLimitRetryAt) return;
+      rateLimitRetryAt = 0;
+    }
+
+    if (status.state === "DISCONNECTED") {
+      unhealthySince = unhealthySince || now;
+      if (now - unhealthySince < 90_000) return;
+    } else if (status.state === "FAILED") {
+      unhealthySince = null;
+    } else {
+      unhealthySince = null;
+      return;
+    }
 
     restartHistory = restartHistory.filter(timestamp => now - timestamp < 15 * 60_000);
     if (restartHistory.length >= 3) {
-      logger.error?.("[ECLIPSE] Discord remains unhealthy after 3 recovery attempts; manual review is required.");
+      logger.error?.("[ECLIPSE] Discord remains unhealthy after 3 recovery attempts; automatic recovery is paused for manual review.");
       return;
     }
-    const backoff = [1_000, 5_000, 15_000][restartHistory.length];
+    const backoff = [15_000, 60_000, 5 * 60_000][restartHistory.length];
     restartHistory.push(now);
     restartTimer = setTimeout(() => {
       restartTimer = null;

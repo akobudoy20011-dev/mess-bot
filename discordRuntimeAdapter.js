@@ -32,6 +32,8 @@ function createDiscordRuntimeAdapter(options = {}) {
       registered_command_count: number("registered_command_count"),
       active_game_sessions: number("active_game_sessions"),
       uptime_seconds: number("uptime_seconds"),
+      gateway_connected: typeof value.gateway_connected === "boolean" ? value.gateway_connected : null,
+      connection_state: typeof value.connection_state === "string" ? value.connection_state.slice(0, 32) : "UNKNOWN",
       commands: Array.isArray(value.commands) ? value.commands.slice(0, 100).filter(item =>
         item && typeof item.name === "string"
       ).map(item => ({
@@ -51,7 +53,7 @@ function createDiscordRuntimeAdapter(options = {}) {
   }
 
   function getMetrics() {
-    if (!latestMetrics) return { available: false, stale: true, observed_at: null };
+    if (!latestMetrics) return { available: false, stale: true, observed_at: null, gateway_connected: false, connection_state: "UNKNOWN" };
     return {
       ...latestMetrics,
       available: true,
@@ -81,6 +83,8 @@ function createDiscordRuntimeAdapter(options = {}) {
     const token = String(process.env.DISCORD_BOT_TOKEN || "").trim();
     if (!token) throw new Error("DISCORD_BOT_TOKEN is not configured; Discord was not started.");
 
+    latestMetrics = null;
+    metricsObservedAt = null;
     const child = spawnProcess(pythonExecutable, [scriptPath], {
       cwd: rootDir,
       env: {
@@ -97,6 +101,7 @@ function createDiscordRuntimeAdapter(options = {}) {
     let readyResolve;
     let readyReject;
     let spawnError = null;
+    let childFailureMessage = null;
     let exitInfo = null;
     let stopped = false;
     const readyPromise = new Promise((resolve, reject) => {
@@ -106,8 +111,12 @@ function createDiscordRuntimeAdapter(options = {}) {
     const exitPromise = new Promise(resolve => {
       child.once("exit", (code, signal) => {
         exitInfo = { code, signal };
+        if (latestMetrics) {
+          latestMetrics = { ...latestMetrics, gateway_connected: false, connection_state: "DISCONNECTED" };
+          metricsObservedAt = new Date().toISOString();
+        }
         if (!stopped) {
-          readyReject(new Error("Discord child exited before or during readiness (code " + code + ")."));
+          readyReject(new Error(childFailureMessage || "Discord child exited before or during readiness (code " + code + ")."));
         }
         resolve(exitInfo);
       });
@@ -130,17 +139,24 @@ function createDiscordRuntimeAdapter(options = {}) {
         logger.warn?.("[DISCORD child] Ignored malformed IPC event.");
         return;
       }
-      if (event.type === "ready" || event.type === "heartbeat") {
-        lastHeartbeatAt = Date.now();
+      if (event.type === "ready" || event.type === "heartbeat" || event.type === "gateway_disconnected" || event.type === "gateway_resumed") {
+        if (event.type === "ready" || event.type === "heartbeat") lastHeartbeatAt = Date.now();
         const normalized = normalizeMetrics(event.metrics);
         if (normalized) {
           latestMetrics = normalized;
+          metricsObservedAt = new Date().toISOString();
+        } else if (latestMetrics && event.type === "gateway_disconnected") {
+          latestMetrics = { ...latestMetrics, gateway_connected: false, connection_state: "DISCONNECTED" };
+          metricsObservedAt = new Date().toISOString();
+        } else if (latestMetrics && event.type === "gateway_resumed") {
+          latestMetrics = { ...latestMetrics, gateway_connected: true, connection_state: "CONNECTED" };
           metricsObservedAt = new Date().toISOString();
         }
       }
       if (event.type === "ready") readyResolve();
       if (event.type === "fatal") {
-        logger.error?.("[DISCORD child] " + redact(event.message || event.error_type, token));
+        childFailureMessage = redact(event.message || event.error_type, token).slice(0, 500);
+        logger.error?.("[DISCORD child] " + childFailureMessage);
       }
       if (typeof options.onEvent === "function") {
         const sendToChild = payload => {
@@ -165,7 +181,11 @@ function createDiscordRuntimeAdapter(options = {}) {
       }
     });
     child.stderr?.on("data", chunk => {
-      logger.warn?.("[DISCORD child] " + redact(String(chunk).trim(), token).slice(0, 1000));
+      const message = redact(String(chunk).trim(), token).slice(0, 1000);
+      if (/\b429\b|global rate limit|blocked from accessing our api/i.test(message)) {
+        childFailureMessage = message.slice(0, 500);
+      }
+      if (message) logger.warn?.("[DISCORD child] " + message);
     });
 
     let startupTimer;
@@ -179,7 +199,18 @@ function createDiscordRuntimeAdapter(options = {}) {
       const handle = {
         async health() {
           return !stopped && !spawnError && exitInfo === null &&
-            lastHeartbeatAt > 0 && Date.now() - lastHeartbeatAt <= heartbeatTimeoutMs;
+            lastHeartbeatAt > 0 && Date.now() - lastHeartbeatAt <= heartbeatTimeoutMs &&
+            latestMetrics?.gateway_connected === true;
+        },
+        healthReason() {
+          if (stopped) return "Discord runtime is stopped.";
+          if (spawnError) return "Discord runtime could not be launched.";
+          if (exitInfo) return childFailureMessage || ("Discord child exited (code " + exitInfo.code + ").");
+          if (lastHeartbeatAt === 0 || Date.now() - lastHeartbeatAt > heartbeatTimeoutMs) {
+            return "Discord gateway heartbeat is stale.";
+          }
+          if (latestMetrics?.gateway_connected !== true) return "Discord gateway is disconnected.";
+          return null;
         },
         async stop() {
           if (stopped) return;
