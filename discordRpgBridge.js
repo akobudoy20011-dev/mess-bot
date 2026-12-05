@@ -3,6 +3,7 @@
 function createDiscordRpgBridge({
   handleRpgCommand,
   handleRpgCharacterMessage,
+  matchesRpgCharacterCommand,
   handleLoveQuestCommand,
   isSpecialPlayer,
   isEclipseAdmin,
@@ -25,7 +26,26 @@ function createDiscordRpgBridge({
   }
 
   return async function onDiscordEvent(event, sendToChild) {
-    if (!event || event.type !== "rpg_command") return false;
+    if (!event) return false;
+    if (event.type === "rpg_visibility") {
+      const requestId = String(event.request_id || "");
+      const userId = String(event.user_id || "");
+      const command = String(event.command || "").trim();
+      const rpgText = command.startsWith("!") ? command : "!rpg " + command;
+      const senderID = "discord:" + userId;
+      const ephemeral = Boolean(
+        matchesRpgCharacterCommand(rpgText) ||
+        isSpecialPlayer(senderID) ||
+        isEclipseAdmin(senderID)
+      );
+      sendToChild({
+        type: "rpg_visibility_response",
+        request_id: requestId,
+        ephemeral,
+      });
+      return true;
+    }
+    if (event.type !== "rpg_command") return false;
     const requestId = String(event.request_id || "");
     let privateResponse = false;
     const respond = payload => sendToChild({
