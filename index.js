@@ -10125,13 +10125,12 @@ async function handleMessage(
         }
       }
 
-      const finalIndex =
-        await getMassNicknameRun(threadID);
-
-      const next =
-        Number(
-          finalIndex?.next_index || 0
-        );
+      // Read the original target-list checkpoint before replacing a completed
+      // run with the smaller deferred-member list. Reading it afterwards made
+      // "remaining" report the full original roster whenever members were
+      // deferred, because the replacement list starts at index zero.
+      const finalIndex = await getMassNicknameRun(threadID);
+      const next = Number(finalIndex?.next_index || 0);
 
       if (
         !rateBlocked &&
@@ -10219,23 +10218,6 @@ async function handleMessage(
         threadID
       );
 
-      console.log(
-        "[NICK GUARD] Mass nickname protection set in " +
-          threadID +
-          " -> " +
-          JSON.stringify(
-            requestedNickname
-          ) +
-          " | changed=" +
-          changed +
-          " alreadyCorrect=" +
-          alreadyCorrect +
-          " failed=" +
-          failed +
-          " resumedFrom=" +
-          nextIndex
-      );
-
       const outcomeStatus = rateBlocked
         ? "paused"
         : transportPaused
@@ -10247,6 +10229,21 @@ async function handleMessage(
               : failed > 0
                 ? (changed + alreadyCorrect > 0 ? "partial" : "failed")
                 : "completed";
+      const remaining = rateBlocked || transportPaused || cancelled
+        ? Math.max(0, targets.length - next)
+        : deferredTargets.length;
+
+      console.log(
+        "[NICK GUARD] Mass nickname protection " + outcomeStatus + " in " +
+          threadID + " -> " + JSON.stringify(requestedNickname) +
+          " | total=" + targets.length +
+          " changed=" + changed +
+          " alreadyCorrect=" + alreadyCorrect +
+          " failed=" + failed +
+          " deferred=" + deferredTargets.length +
+          " remaining=" + remaining +
+          " resumedFrom=" + nextIndex
+      );
       return {
         setnn: {
           status: outcomeStatus,
@@ -10254,7 +10251,7 @@ async function handleMessage(
           already_correct: alreadyCorrect,
           failed,
           deferred: deferredTargets.length,
-          remaining: Math.max(0, targets.length - next),
+          remaining,
           nickname: requestedNickname,
         },
       };
