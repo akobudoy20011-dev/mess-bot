@@ -438,7 +438,7 @@ async function runNameCycleTick({ db, getApi, audit = () => {} }) {
       const index = ((Number(row.name_cycle_index) || 0) % names.length + names.length) % names.length;
       const title = names[index].trim().slice(0, 80);
       try {
-        await withTimeout(callApi(api, "setTitle", [title, threadId]), API_TIMEOUT_MS);
+        await withTimeout(callApi(transportApi, "setTitle", [title, threadId]), API_TIMEOUT_MS);
         await db.query(
           "UPDATE group_photo_guard SET name_cycle_index = $2, expected_title = $3, updated_at = $4 WHERE thread_id = $1 AND name_lock_enabled = TRUE AND name_lock_mode = 'cycle'",
           [threadId, (index + 1) % names.length, title, Date.now()]
