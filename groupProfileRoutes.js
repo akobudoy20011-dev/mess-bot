@@ -7,7 +7,7 @@ const path = require("path");
 const crypto = require("crypto");
 const express = require("express");
 const { getThreadList: getGatedThreadList } = require("./messengerThreadList");
-const { canSetGroupTitle, canChangeGroupImage, setGroupTitle, changeGroupImage: changeGroupImageCompat, setMessageReactionMqtt } = require("./messengerApiCompat");
+const { rawApi, canSetGroupTitle, canChangeGroupImage, setGroupTitle, changeGroupImage: changeGroupImageCompat, setMessageReactionMqtt } = require("./messengerApiCompat");
 
 const COOLDOWN_MS = 10 * 60 * 1000;
 const MAX_IMAGE_BYTES = 1024 * 1024;
@@ -420,7 +420,8 @@ function startGuardScheduler(dependencies) {
 async function runNameCycleTick({ db, getApi, audit = () => {} }) {
   if (nameCycleRunning) return;
   const api = getApi();
-  if (!canSetGroupTitle(api) || (api?.ctx && !api.ctx.mqttClient)) return;
+  const transportApi = rawApi(api);
+  if (!canSetGroupTitle(transportApi) || (transportApi?.ctx && !transportApi.ctx.mqttClient)) return;
   nameCycleRunning = true;
   try {
     const result = await db.query(
