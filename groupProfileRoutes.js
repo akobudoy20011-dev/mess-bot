@@ -521,6 +521,40 @@ async function handleGroupProfileEvent(api, event) {
   const threadId = String(event?.threadID || "").trim();
   if (event?.type !== "event" || !threadId || !["log:thread-name", "log:thread-image"].includes(eventType)) return false;
   if (!activeGuardDependencies || !api) return false;
+
+  // A thread-name event already proves that the title changed. Restore the
+  // saved name directly instead of requiring getThreadInfo/getThreadList to
+  // succeed first; both read paths can be unavailable during Messenger API
+  // degradation even while the MQTT mutation channel is still healthy.
+  if (eventType === "log:thread-name") {
+    const actorId = String(event?.author || event?.authorID || event?.senderID || "").trim();
+    const botId = String(typeof api.getCurrentUserID === "function" ? api.getCurrentUserID() : "").trim();
+    if (actorId && botId && actorId !== botId) {
+      try {
+        const result = await activeGuardDependencies.db.query(
+          "SELECT expected_title FROM group_photo_guard WHERE thread_id = $1 " +
+          "AND ((name_lock_enabled = TRUE AND name_lock_mode = 'normal') OR (enabled = TRUE AND expected_title IS NOT NULL)) LIMIT 1",
+          [threadId],
+        );
+        const expectedTitle = String(result.rows?.[0]?.expected_title || "").trim();
+        if (expectedTitle && canSetGroupTitle(api)) {
+          await withTimeout(setGroupTitle(api, expectedTitle, threadId), API_TIMEOUT_MS);
+          await activeGuardDependencies.db.query(
+            "UPDATE group_photo_guard SET last_restore_at = $2, updated_at = $2 WHERE thread_id = $1",
+            [threadId, Date.now()],
+          );
+          audit("[PROFILE-GUARD] Restored saved group name from thread-name event in " + threadId);
+          return true;
+        }
+      } catch (error) {
+        audit("[PROFILE-GUARD] Event-driven name restore failed for " + threadId + ": " +
+          String(error?.message || error).replace(/[\\r\\n]+/g, " ").slice(0, 140));
+      }
+    } else if (actorId && botId && actorId === botId) {
+      return true;
+    }
+  }
+
   await runGuardCheck({ ...activeGuardDependencies, getApi: () => api, immediateThreadId: threadId });
   return true;
 }
