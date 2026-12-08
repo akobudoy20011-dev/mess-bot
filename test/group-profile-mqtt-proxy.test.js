@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { runNameCycleTick } = require("../groupProfileRoutes");
+const { runNameCycleTick, registerGroupProfileRoutes, handleGroupProfileEvent } = require("../groupProfileRoutes");
 
 function makeDb(threadId, names) {
   const updates = [];
@@ -57,4 +57,57 @@ test("name cycling proceeds through the proxy when the raw MQTT client is connec
 
   assert.deepEqual(calls, [{ title: "Protected 1", threadId: "wrapped-with-mqtt" }]);
   assert.equal(db.updates.length, 1);
+});
+
+
+test("normal name lock restores directly from a human thread-name event without profile reads", async () => {
+  const threadId = "event-driven-name-lock";
+  const updates = [];
+  const db = {
+    async query(sql, params) {
+      if (sql.includes("SELECT expected_title FROM group_photo_guard")) {
+        assert.deepEqual(params, [threadId]);
+        return { rows: [{ expected_title: "Protected GC title" }] };
+      }
+      if (sql.includes("UPDATE group_photo_guard SET last_restore_at")) {
+        updates.push(params);
+        return { rows: [] };
+      }
+      if (sql.includes("CREATE TABLE IF NOT EXISTS group_targeted_laugh_reactions")) {
+        return { rows: [] };
+      }
+      throw new Error("Unexpected query: " + sql);
+    },
+  };
+  const calls = [];
+  const api = {
+    ctx: { mqttClient: { connected: true } },
+    getCurrentUserID: () => "111111111",
+    setTitle: async (title, id) => calls.push({ title, id }),
+    getThreadInfo: () => { throw new Error("name lock should not depend on profile lookup"); },
+    getThreadList: () => { throw new Error("name lock should not depend on thread-list lookup"); },
+  };
+  const app = {
+    get() {},
+    patch() {},
+    put() {},
+  };
+
+  registerGroupProfileRoutes(app, {
+    auth: (_req, _res, next) => next?.(),
+    getApi: () => api,
+    isKnownGroup: id => id === threadId,
+    db,
+  });
+
+  const handled = await handleGroupProfileEvent(api, {
+    type: "event",
+    logMessageType: "log:thread-name",
+    threadID: threadId,
+    author: "222222222",
+  });
+
+  assert.equal(handled, true);
+  assert.deepEqual(calls, [{ title: "Protected GC title", id: threadId }]);
+  assert.equal(updates.length, 1);
 });
