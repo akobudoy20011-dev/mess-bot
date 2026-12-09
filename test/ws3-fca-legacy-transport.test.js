@@ -84,6 +84,7 @@ test("legacy image download is HTTPS-only and metered through the configured pro
 
 test("legacy patch refuses changed upstream transport anchors", () => {
   assert.throws(() => patchUtilsSource(utilsFixture.replace("request.post(url, op, callback);", "request.put(url, op, callback);")), /Expected exactly 4 shared request calls/);
-  assert.throws(() => patchMqttSource(mqttFixture.replace("var agent = new HttpsProxyAgent(ctx.globalOptions.proxy);", "var agent = new HttpsProxyAgent(proxy);")), /MQTT proxy agent construction changed/);\n  assert.throws(() => patchMqttSource(mqttFixture.replace("const rTimeout = setTimeout", "const timeout = setTimeout")), /MQTT readiness timeout changed/);
+  assert.throws(() => patchMqttSource(mqttFixture.replace("var agent = new HttpsProxyAgent(ctx.globalOptions.proxy);", "var agent = new HttpsProxyAgent(proxy);")), /MQTT proxy agent construction changed/);
+  assert.throws(() => patchMqttSource(mqttFixture.replace("const rTimeout = setTimeout", "const timeout = setTimeout")), /MQTT readiness timeout changed/);
   assert.throws(() => patchChangeAvatarSource(avatarFixture.replace('Fetch.get(link, { responseType: "stream" })', "Fetch.get(link)")), /Direct image download changed/);
 });
