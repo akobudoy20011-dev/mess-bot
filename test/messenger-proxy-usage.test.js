@@ -181,3 +181,33 @@ test("legacy request accounting fails closed for objects without socket events",
   const meter = require("../messengerProxyUsage");
   assert.throws(() => meter.trackRequest({}), /socket event/);
 });
+
+test("legacy request accounting tracks sockets across redirects or retries", async () => {
+  const meterPath = require.resolve("../messengerProxyUsage");
+  delete require.cache[meterPath];
+  const meter = require(meterPath);
+  const db = {
+    async query(sql) {
+      if (/SELECT uploaded_bytes/.test(sql)) return { rows: [] };
+      return { rows: [] };
+    }
+  };
+  await meter.initialize(db);
+  const request = new EventEmitter();
+  meter.trackRequest(request);
+  const sockets = [1, 2].map(() => {
+    const socket = new EventEmitter();
+    socket.bytesRead = 0;
+    socket.bytesWritten = 0;
+    socket.destroyed = false;
+    socket.destroy = function destroy() { this.destroyed = true; this.emit("close"); };
+    return socket;
+  });
+  request.emit("socket", sockets[0]);
+  request.emit("socket", sockets[1]);
+  sockets[0].bytesWritten = 1_000;
+  sockets[1].bytesRead = 2_000;
+  meter.sampleSockets();
+  assert.ok(meter.getStatus().used_bytes >= 3_150);
+  sockets.forEach(socket => socket.destroy());
+});

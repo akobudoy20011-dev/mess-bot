@@ -264,10 +264,10 @@ function instrumentAgent(agent) {
 }
 
 function trackRequest(request) {
-  if (!request || typeof request.once !== "function") {
+  if (!request || typeof request.on !== "function") {
     throw new Error("Legacy Messenger request did not expose a socket event; refusing unmetered transport.");
   }
-  request.once("socket", socket => trackSocket(socket));
+  request.on("socket", socket => trackSocket(socket));
   return request;
 }
 
