@@ -124,6 +124,23 @@ try {
         file: path.relative(packageRoot, file),
         source: fs.readFileSync(file, "utf8").slice(0, 14000)
       }));
+    const sendSource = apiSourceEvidence.find(item => path.basename(item.file) === "sendMessage.js")?.source || "";
+    let apiContract = null;
+    if (version === "2.0.1") {
+      if (!/return function sendMessage\\(msg, threadID, callback, replyToMessage, isGroup\\)/.test(sendSource) || !/return returnPromise;/.test(sendSource)) {
+        throw new Error("Published ws3-fca@2.0.1 sendMessage signature no longer matches the tested legacy adapter contract.");
+      }
+      const requiredLegacyApis = ["setMessageReaction.js", "setMessageReactionMqtt.js", "changeNickname.js", "setTitle.js", "changeGroupImage.js", "gcmember.js", "gcrule.js"];
+      const foundFiles = new Set(apiSourceEvidence.map(item => path.basename(item.file)));
+      const missing = requiredLegacyApis.filter(name => !foundFiles.has(name));
+      if (missing.length) throw new Error("Published ws3-fca@2.0.1 is missing expected APIs: " + missing.join(", "));
+      apiContract = { sendSignature: "callback, replyToMessage, isGroup; Promise when callback omitted", requiredApis: requiredLegacyApis };
+    } else {
+      if (!/return async \\(msg, threadID, replyToMessage, isSingleUser = false\\) =>/.test(sendSource)) {
+        throw new Error("Published ws3-fca@3.5.2 sendMessage signature changed; review the engine adapter.");
+      }
+      apiContract = { sendSignature: "replyToMessage, isSingleUser; Promise", requiredApis: ["setMessageReaction.js", "setMessageReactionMqtt.js", "nickname.js", "gcname.js", "gcmember.js", "gcrule.js"] };
+    }
     const targetedSource = {};
     if (version === "2.0.1") {
       for (const relative of ["index.js", "utils.js", "src/listenMqtt.js", "src/changeAvatar.js"]) {
@@ -164,7 +181,8 @@ try {
       rawRequestEvidence: rawRequestEvidence.slice(0, 50),
       targetedSource,
       legacyAgentDiagnostics,
-      apiSourceEvidence
+      apiSourceEvidence,
+      apiContract
     });
   }
 
