@@ -6,6 +6,7 @@ const { createJaidenCooldownRuntime } = require("./jaiden-cooldown-runtime");
 const { invokeMessengerSend, resolveMessengerIsGroup } = require("./messengerSendRouting");
 const { loadDashboardGroupSettings } = require("./dashboardGroupSettings");
 const { setMessageReactionMqtt, changeGroupMember } = require("./messengerApiCompat");
+const { stopMqttListener } = require("./messengerMqttLifecycle");
 const { classifyListenerError, getListenerRecoveryDelayMs, getLoginRetryDelayMs } = require("./messengerRecoveryPolicy");
 const { verifyMessengerProxy, getMessengerProxyUrl, setMessengerProxyEnabled, isMessengerProxyEnabled } = require("./messengerProxy");
 const messengerProxyUsage = require("./messengerProxyUsage");
@@ -619,12 +620,11 @@ function watchdogCleanRestartForDeadListener(reason) {
   );
 
   try {
-    if (
-      activeMessengerApi &&
-      typeof activeMessengerApi.stopListenMqtt === "function"
-    ) {
-      activeMessengerApi.stopListenMqtt();
-    }
+    stopMqttListener({
+      api: activeMessengerApi,
+      rawApi: activeMessengerApi?.__eclipseTrafficRawApi || activeMessengerApi,
+      stopHandle: activeMqttStopHandle
+    });
   } catch (error) {
     console.error(
       "[WATCHDOG] Failed to stop stale Messenger listener cleanly:",
@@ -7609,11 +7609,7 @@ function scheduleMqttListenerReattach(reason) {
     try {
       const stopHandle = activeMqttStopHandle;
       activeMqttStopHandle = null;
-      if (typeof stopHandle === "function") {
-        stopHandle();
-      } else if (typeof api.stopListenMqtt === "function") {
-        api.stopListenMqtt();
-      }
+      stopMqttListener({ api, rawApi, stopHandle });
 
       if (rawApi && listenerStartedApis.has(rawApi)) {
         listenerStartedApis.delete(rawApi);
@@ -7710,21 +7706,8 @@ function detachActiveMessengerListener() {
   let detached = false;
   let stopError = null;
   try {
-    if (typeof stopHandle === "function") {
-      stopHandle();
-      detached = true;
-    } else if (api && typeof api.stopListenMqtt === "function") {
-      api.stopListenMqtt();
-      detached = true;
-    } else if (rawApi && typeof rawApi.stopListenMqtt === "function") {
-      rawApi.stopListenMqtt();
-      detached = true;
-    } else if (!api) {
-      // No active API means there is no listener to detach.
-      detached = true;
-    } else {
-      throw new Error("The active Messenger API did not expose an MQTT stop handle.");
-    }
+    const result = stopMqttListener({ api, rawApi, stopHandle });
+    detached = result.detached;
   } catch (error) {
     stopError = error;
   }
@@ -8435,16 +8418,7 @@ function attemptLogin() {
       if (previousApi && previousApi !== api) {
         activeListenerGeneration = 0;
         try {
-          if (typeof activeMqttStopHandle === "function") {
-            activeMqttStopHandle();
-          } else if (typeof previousApi.stopListenMqtt === "function") {
-            previousApi.stopListenMqtt();
-          } else if (
-            previousRawApi &&
-            typeof previousRawApi.stopListenMqtt === "function"
-          ) {
-            previousRawApi.stopListenMqtt();
-          }
+          stopMqttListener({ api: previousApi, rawApi: previousRawApi, stopHandle: activeMqttStopHandle });
           activeMqttStopHandle = null;
           activeMqttListenerCallback = null;
         } catch (stopError) {
@@ -8732,11 +8706,7 @@ function attemptLogin() {
               dashboardLastDisconnectedAt = new Date().toISOString();
 
               try {
-                if (typeof activeMqttStopHandle === "function") {
-                  activeMqttStopHandle();
-                } else if (typeof api.stopListenMqtt === "function") {
-                  api.stopListenMqtt();
-                }
+                stopMqttListener({ api, rawApi: rawApiForListener, stopHandle: activeMqttStopHandle });
                 activeMqttStopHandle = null;
                 activeMqttListenerCallback = null;
                 if (rawApiForListener) listenerStartedApis.delete(rawApiForListener);
