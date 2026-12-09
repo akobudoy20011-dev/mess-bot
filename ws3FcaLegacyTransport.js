@@ -69,7 +69,7 @@ function patchMqttSource(source) {
 
     const errorAnchor = "  mqttClient.on('error', function(err) {";
     if (!next.includes(errorAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT error handler anchor changed.");
-    next = next.replace(errorAnchor, "  ctx.stopListenMqtt = stopListening;\n  api.stopListenMqtt = stopListening; // " + LISTENER_STOP_MARKER + "\n" + errorAnchor + "\n    if (stopped) return;");
+    next = next.replace(errorAnchor, "  ctx.stopListenMqtt = stopListening;\n" + LISTENER_STOP_MARKER + "\n" + errorAnchor + "\n    if (stopped) return;");
 
     const connectAnchor = "  mqttClient.on('connect', () => {";
     if (!next.includes(connectAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT connect handler anchor changed.");
@@ -82,13 +82,23 @@ function patchMqttSource(source) {
     const timeoutPattern = /const rTimeout = setTimeout\(\(\) => \{\s*mqttClient\.end\(\);\s*listenMqtt\(defaultFuncs, api, ctx, globalCallback\);\s*\}, 3000\);\s*ctx\.tmsWait = \(\) => \{\s*clearTimeout\(rTimeout\);/;
     if (!timeoutPattern.test(next)) throw new Error("[ws3-fca 2.0.1] MQTT readiness timeout changed.");
     next = next.replace(timeoutPattern,
-      'readyTimeout = setTimeout(() => {\n      readyTimeout = null;\n      if (stopped || ctx.mqttClient !== mqttClient) return;\n      stopListening();\n      listenMqtt(defaultFuncs, api, ctx, globalCallback);\n    }, 3000);\n    const tmsWait = () => {\n      if (readyTimeout) { clearTimeout(readyTimeout); readyTimeout = null; }'
+      'readyTimeout = setTimeout(() => {\n      readyTimeout = null;\n      if (stopped || ctx.__eclipseMqttStopRequested || ctx.mqttClient !== mqttClient) return;\n      stopListening();\n      listenMqtt(defaultFuncs, api, ctx, globalCallback);\n    }, 3000);\n    const tmsWait = () => {\n      if (readyTimeout) { clearTimeout(readyTimeout); readyTimeout = null; }'
     );
     const tmsEndAnchor = "      delete ctx.tmsWait;\n    };";
     if (!next.includes(tmsEndAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT ready callback ending changed.");
     next = next.replace(tmsEndAnchor,
       "      delete ctx.tmsWait;\n    };\n    tmsWait.__eclipseMqttClient = mqttClient;\n    ctx.tmsWait = tmsWait;"
     );
+
+    const getSeqAnchor = '        if (utils.getType(resData) != "Array")';
+    if ((next.match(/if \(utils\.getType\(resData\) != "Array"\)/g) || []).length !== 1) {
+      throw new Error("[ws3-fca 2.0.1] MQTT sequence-ID callback changed.");
+    }
+    next = next.replace(getSeqAnchor, "        if (ctx.__eclipseMqttStopRequested) return;\n" + getSeqAnchor);
+
+    const apiStartAnchor = "  return async (callback) => {";
+    if (!next.includes(apiStartAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT listener API wrapper changed.");
+    next = next.replace(apiStartAnchor, apiStartAnchor + "\n    ctx.__eclipseMqttStopRequested = false;");
 
     const endAnchor = "  mqttClient.on('disconnect', () => {});\n}";
     if (!next.includes(endAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT listener end anchor changed.");
@@ -162,6 +172,7 @@ function patchLegacyPackage(packageRoot, options = {}) {
   const files = [
     { path: path.join(resolvedRoot, "utils.js"), patch: patchUtilsSource },
     { path: path.join(resolvedRoot, "src", "listenMqtt.js"), patch: patchMqttSource },
+    { path: path.join(resolvedRoot, "src", "stopListenMqtt.js"), patch: patchStopListenMqttSource },
     { path: path.join(resolvedRoot, "src", "stopListenMqtt.js"), patch: patchStopListenMqttSource },
     { path: path.join(resolvedRoot, "src", "changeAvatar.js"), patch: patchChangeAvatarSource },
   ];
