@@ -18,32 +18,32 @@ if (typeof ctx.globalOptions.proxy != "undefined") {
   var agent = new HttpsProxyAgent(ctx.globalOptions.proxy);
   options.wsOptions.agent = agent;
 }
-var mqttClient = ctx.mqttClient;
-function stopListening() {
-  if (mqttClient) {
-    mqttClient.end(false, function(...data) {
-      ctx.mqttClient = null;
-      mqttClient = null;
-    });
+  var mqttClient = ctx.mqttClient;
+  function stopListening() {
+    if (mqttClient) {
+      mqttClient.end(false, function(...data) {
+        ctx.mqttClient = null;
+        mqttClient = null;
+      });
+    }
   }
-}
-mqttClient.on('error', function(err) {
-  stopListening();
-});
-mqttClient.on('connect', () => {
-  topics.forEach(topicsub => mqttClient.subscribe(topicsub));
-  const rTimeout = setTimeout(() => {
-    mqttClient.end();
-    listenMqtt(defaultFuncs, api, ctx, globalCallback);
-  }, 3000);
-  ctx.tmsWait = () => {
-    clearTimeout(rTimeout);
-    delete ctx.tmsWait;
-  };
-});
-mqttClient.on('message', (topic, message, _packet) => {});
-mqttClient.on('close', () => {});
-mqttClient.on('disconnect', () => {});
+  mqttClient.on('error', function(err) {
+    stopListening();
+  });
+  mqttClient.on('connect', () => {
+    topics.forEach(topicsub => mqttClient.subscribe(topicsub));
+    const rTimeout = setTimeout(() => {
+      mqttClient.end();
+      listenMqtt(defaultFuncs, api, ctx, globalCallback);
+    }, 3000);
+    ctx.tmsWait = () => {
+      clearTimeout(rTimeout);
+      delete ctx.tmsWait;
+    };
+  });
+  mqttClient.on('message', (topic, message, _packet) => {});
+  mqttClient.on('close', () => {});
+  mqttClient.on('disconnect', () => {});
 }
 `;
 const avatarFixture = `"use strict";
