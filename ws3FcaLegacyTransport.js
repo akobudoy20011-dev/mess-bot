@@ -72,15 +72,15 @@ function patchMqttSource(source) {
 
     const errorAnchor = "  mqttClient.on('error', function(err) {";
     if (!next.includes(errorAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT error handler anchor changed.");
-    next = next.replace(errorAnchor, "  ctx.stopListenMqtt = stopListening; // " + LISTENER_STOP_MARKER + "\n" + errorAnchor + "\n    if (stopped) return;");
+    next = next.replace(errorAnchor, "  ctx.stopListenMqtt = stopListening; // " + LISTENER_STOP_MARKER + "\n" + errorAnchor + "\n    if (stopped || ctx.__eclipseMqttStopRequested || listenerGeneration !== (ctx.__eclipseMqttGeneration || 0)) return;");
 
     const connectAnchor = "  mqttClient.on('connect', () => {";
     if (!next.includes(connectAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT connect handler anchor changed.");
-    next = next.replace(connectAnchor, connectAnchor + "\n    if (stopped) return;");
+    next = next.replace(connectAnchor, connectAnchor + "\n    if (stopped || ctx.__eclipseMqttStopRequested || listenerGeneration !== (ctx.__eclipseMqttGeneration || 0)) return;");
 
     const messageAnchor = "  mqttClient.on('message', (topic, message, _packet) => {";
     if (!next.includes(messageAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT message handler anchor changed.");
-    next = next.replace(messageAnchor, messageAnchor + "\n    if (stopped) return;");
+    next = next.replace(messageAnchor, messageAnchor + "\n    if (stopped || ctx.__eclipseMqttStopRequested || listenerGeneration !== (ctx.__eclipseMqttGeneration || 0)) return;");
 
     const timeoutPattern = /const rTimeout = setTimeout\(\(\) => \{\s*mqttClient\.end\(\);\s*listenMqtt\(defaultFuncs, api, ctx, globalCallback\);\s*\}, 3000\);\s*ctx\.tmsWait = \(\) => \{\s*clearTimeout\(rTimeout\);/;
     if (!timeoutPattern.test(next)) throw new Error("[ws3-fca 2.0.1] MQTT readiness timeout changed.");
