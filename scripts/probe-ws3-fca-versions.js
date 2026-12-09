@@ -39,7 +39,7 @@ try {
     const sourceFiles = walk(packageRoot);
     const matches = { axios: 0, proxyAgent: 0, mqtt: 0, websocket: 0, directFallback: 0 };
     const transportEvidence = [];
-    const httpEvidence = [];
+    const httpEvidence = [];\n    const httpFileSamples = [];
     for (const file of sourceFiles) {
       const source = fs.readFileSync(file, "utf8");
       const relative = path.relative(packageRoot, file);
@@ -57,7 +57,7 @@ try {
       if (/websocket-stream|WebSocket/i.test(source)) matches.websocket++;
       if (/proxy.{0,80}(?:fallback|direct)|(?:fallback|direct).{0,80}proxy/i.test(source)) matches.directFallback++;
     }
-    report.push({ version, dependencies: pkg.dependencies || {}, packageMain: pkg.main || "index.js", entry, loginExport: typeof exported === "function" ? "module function" : "named login", sourceFiles: sourceFiles.length, staticTransportIndicators: matches, transportEvidence: transportEvidence.slice(0, 80), httpEvidence: httpEvidence.slice(0, 30) });
+    report.push({ version, dependencies: pkg.dependencies || {}, packageMain: pkg.main || "index.js", entry, loginExport: typeof exported === "function" ? "module function" : "named login", sourceFiles: sourceFiles.length, staticTransportIndicators: matches, transportEvidence: transportEvidence.slice(0, 80), httpEvidence: httpEvidence.slice(0, 60), httpFileSamples });
   }
   console.log(JSON.stringify({ purpose: "Read-only static package reconnaissance; not a proxy-safety or live-delivery certification.", report }, null, 2));
 } finally { fs.rmSync(root, { recursive: true, force: true }); }
