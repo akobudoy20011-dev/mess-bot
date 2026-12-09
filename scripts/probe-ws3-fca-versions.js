@@ -96,7 +96,7 @@ try {
       ], 30);
       if (proxyHits.length) {
         matches.sharedProxyConfigFiles++;
-        matches.setProxyCalls += proxyHits.filter(x => /setProxy\\s*\\(/i.test(x.context)).length;
+        matches.setProxyCalls += proxyHits.filter(x => /setProxy\s*\(/i.test(x.context)).length;
         if (proxyEvidence.length < 60) proxyEvidence.push({ file: relative, snippets: proxyHits });
       }
 
