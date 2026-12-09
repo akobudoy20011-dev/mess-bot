@@ -269,3 +269,38 @@ test("legacy adapter maps old group membership and admin APIs to current helpers
     ["admin", "g1", ["u3"], false],
   ]);
 });
+
+
+test("legacy 2.0.1 API adapter maps current send signature to legacy isGroup semantics", async () => {
+  const { createWs3FcaLegacyApiAdapter } = require("../ws3FcaLegacyApiAdapter");
+  const calls = [];
+  const raw = {
+    sendMessage: (...args) => {
+      calls.push(args);
+      return Promise.resolve({ messageID: "legacy-send" });
+    },
+    getThreadInfo() { return this === raw ? "bound" : "unbound"; },
+  };
+  const api = createWs3FcaLegacyApiAdapter(raw);
+  const group = await api.sendMessage("hello group", "group-1", "reply-1", false);
+  const direct = await api.sendMessage("hello user", "user-1", undefined, true);
+  assert.equal(api.__eclipseFcaEngineVersion, "2.0.1");
+  assert.deepEqual(group, { messageID: "legacy-send" });
+  assert.deepEqual(direct, { messageID: "legacy-send" });
+  assert.deepEqual(calls, [
+    ["hello group", "group-1", undefined, "reply-1", true],
+    ["hello user", "user-1", undefined, undefined, false],
+  ]);
+  assert.equal(api.getThreadInfo(), "bound");
+});
+
+test("legacy HTTP title and nickname APIs do not require an MQTT listener", async () => {
+  const { createWs3FcaLegacyApiAdapter } = require("../ws3FcaLegacyApiAdapter");
+  const api = createWs3FcaLegacyApiAdapter({
+    sendMessage: () => Promise.resolve(true),
+    setTitle: async (title, threadID) => ({ title, threadID }),
+    changeNickname: async (nickname, threadID, participantID) => ({ nickname, threadID, participantID }),
+  });
+  await setGroupTitle(api, "Legacy title", "group-2");
+  await changeNickname(api, "Legacy nick", "group-2", "user-2");
+});
