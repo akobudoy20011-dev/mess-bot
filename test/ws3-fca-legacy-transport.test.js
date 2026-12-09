@@ -17,6 +17,9 @@ var HttpsProxyAgent = require("https-proxy-agent");
 function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
         if (utils.getType(resData) != "Array") return;
 }
+  getSeqID = function getSeqID() {
+    const generation = ctx.__eclipseMqttGeneration || 0;
+  }
   return async (callback) => {
   ctx.__eclipseMqttStopRequested = false;
 };
@@ -77,6 +80,8 @@ test("legacy MQTT proxy agent is instrumented and patch is idempotent", () => {
   assert.match(patched, /stopListening\(\);\s*listenMqtt/);
   assert.match(patched, /readyTimeout = setTimeout/);
   assert.match(patched, /ctx\.__eclipseMqttStopRequested = false/);
+  assert.match(patched, /listenerGeneration = ctx\.__eclipseMqttGeneration/);
+  assert.match(patched, /generation !== \(ctx\.__eclipseMqttGeneration/);
   assert.match(patched, /ctx\.__eclipseMqttStopRequested\) return/);
   assert.equal(patchMqttSource(patched), patched);
 });
@@ -108,6 +113,7 @@ test("legacy stop API prevents late sequence-ID responses from reviving MQTT", (
   ].join("\n");
   const patched = patchStopListenMqttSource(fixture);
   assert.match(patched, /ctx\.__eclipseMqttStopRequested = true/);
+  assert.match(patched, /ctx\.__eclipseMqttGeneration = \(ctx\.__eclipseMqttGeneration \|\| 0\) \+ 1/);
   assert.match(patched, /ctx\.stopListenMqtt\(\)/);
   assert.match(patched, /if \(!client\) return true/);
   assert.equal(patchStopListenMqttSource(patched), patched);
