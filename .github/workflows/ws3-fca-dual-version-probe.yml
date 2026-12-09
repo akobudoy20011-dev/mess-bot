@@ -4,6 +4,11 @@ on:
     branches: [test/ws3-fca-dual-version-runtime-probe]
     paths:
       - "scripts/probe-ws3-fca-versions.js"
+      - "ws3FcaLegacyTransport.js"
+      - "messengerProxyUsage.js"
+      - "scripts/patch-ws3-fca-2.0.1.js"
+      - "test/ws3-fca-legacy-transport.test.js"
+      - "test/messenger-proxy-usage.test.js"
       - ".github/workflows/ws3-fca-dual-version-probe.yml"
   pull_request:
     branches: [main]
