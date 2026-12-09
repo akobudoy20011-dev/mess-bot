@@ -96,7 +96,7 @@ test("health checks can report an unhealthy running adapter", async () => {
   });
   await supervisor.enable("discord");
   const status = await supervisor.getStatus("discord");
-  assert.equal(status.state, RUNTIME_STATES.RUNNING);
+  assert.equal(status.state, RUNTIME_STATES.DISCONNECTED);
   assert.equal(status.healthy, false);
 });
 

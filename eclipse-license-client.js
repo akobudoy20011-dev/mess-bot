@@ -121,25 +121,40 @@ function createLicenseClient(options = {}) {
     } catch (error) {
       throw new Error("Could not reach the ECLIPSE license authority: " + String(error && error.message || error).slice(0, 180));
     }
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok || result.status !== "approved") {
-      lease = null;
-      clearCachedLease();
-      const reason = result.status === "pending"
+    const result = await response.json().catch(() => null);
+    const authorityStatus = String(result && result.status || "").toLowerCase();
+
+    // Only an explicit license decision may invalidate a cached approval.
+    // A 5xx/429, malformed response, or unexpected status is an authority
+    // availability/integrity failure, not proof that the owner revoked access.
+    const explicitDenial = ["pending", "revoked", "denied", "rejected"].includes(authorityStatus)
+      || (!response.ok && [401, 403].includes(Number(response.status)));
+
+    if (!response.ok || authorityStatus !== "approved") {
+      const reason = authorityStatus === "pending"
         ? "Installation is pending owner approval."
-        : result.status === "revoked"
+        : authorityStatus === "revoked"
           ? "This installation license has been revoked."
-          : String(result.error || "Installation is not approved.");
+          : String(result && result.error || (
+            response.status ? "License authority returned HTTP " + response.status + "." : "License authority returned an invalid response."
+          ));
       const error = new Error(reason + " Installation ID: " + id);
-      error.explicitDenial = true;
+      if (explicitDenial) {
+        lease = null;
+        clearCachedLease();
+        error.explicitDenial = true;
+      } else {
+        error.authorityUnavailable = true;
+      }
       throw error;
     }
     const verified = verifyLease(result.token);
     if (!verified) {
-      lease = null;
-      clearCachedLease();
+      // A bad response signature must never replace a valid cached lease.
+      // The cached lease remains independently verifiable until its bounded
+      // offline-grace deadline; without one, authorization fails closed.
       const error = new Error("The license authority returned an invalid or expired signature.");
-      error.explicitDenial = true;
+      error.authorityUnavailable = true;
       throw error;
     }
     lease = result.token;
@@ -165,15 +180,16 @@ function createLicenseClient(options = {}) {
       const message = String(error && error.message || error);
       const cached = readCachedLease();
       const cachedPayload = cached && verifyLease(cached, true);
-      const isTransportFailure = /Could not reach the ECLIPSE license authority/i.test(message);
-      if (isTransportFailure && cachedPayload && offlineGraceMs > 0) {
+      const isAuthorityUnavailable = Boolean(error && error.authorityUnavailable)
+        || /Could not reach the ECLIPSE license authority/i.test(message);
+      if (isAuthorityUnavailable && cachedPayload && offlineGraceMs > 0) {
         lease = cached;
         authorized = true;
-        lastError = "Authority unreachable; cached approval is valid until " + new Date(cachedPayload.exp * 1000 + offlineGraceMs).toISOString();
+        lastError = "License authority unavailable; cached approval is valid until " + new Date(cachedPayload.exp * 1000 + offlineGraceMs).toISOString();
         lastCheckAt = new Date(now()).toISOString();
         return true;
       }
-      if (!isTransportFailure) clearCachedLease();
+      if (!isAuthorityUnavailable || !cachedPayload) clearCachedLease();
       authorized = false;
       lastError = message.slice(0, 300);
       lastCheckAt = new Date(now()).toISOString();
