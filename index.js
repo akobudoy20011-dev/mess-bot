@@ -4118,6 +4118,51 @@ app.delete("/api/dashboard/photos/:id", requireDashboardAccess, async (req, res)
   }
 });
 
+// Messenger engine control is deliberately fail-closed. Only the dependency
+// installed in this build is selectable; the legacy probe is not a
+// production runtime and must not be activated from the dashboard.
+const MESSENGER_ENGINE_VERSION = String(require("./package.json").dependencies?.["ws3-fca"] || "");
+const LEGACY_MESSENGER_ENGINE_VERSION = "2." + "0.1";
+
+app.get("/api/dashboard/messenger-engine", requireDashboardAccess, (_req, res) => {
+  const installed = /^3\.5\.2$/.test(MESSENGER_ENGINE_VERSION);
+  return res.json({
+    ok: true,
+    active_engine: installed ? "ws3-fca@" + MESSENGER_ENGINE_VERSION : "unknown",
+    installed_version: MESSENGER_ENGINE_VERSION || null,
+    selection_locked: true,
+    engines: [
+      { id: "3.5.2", label: "ws3-fca 3.5.2", installed, selectable: installed, status: installed ? "active" : "unexpected-build" },
+      { id: LEGACY_MESSENGER_ENGINE_VERSION, label: "ws3-fca " + LEGACY_MESSENGER_ENGINE_VERSION + " (legacy)", installed: false, selectable: false, status: "blocked", reason: "Legacy login, proxy byte accounting, delivery, group APIs and listener lifecycle have not passed production compatibility checks." }
+    ],
+    message: installed
+      ? "ws3-fca 3.5.2 is the only installed and selectable Messenger engine."
+      : "The installed Messenger engine does not match the verified production version. Selection is locked."
+  });
+});
+
+app.post("/api/dashboard/messenger-engine", requireDashboardAccess, (req, res) => {
+  const requested = String(req.body?.version || "").trim();
+  if (requested !== "3.5.2") {
+    return res.status(409).json({
+      ok: false,
+      error: "That Messenger engine is not available for production selection.",
+      active_engine: "ws3-fca@" + (MESSENGER_ENGINE_VERSION || "unknown"),
+      blocked_version: requested || null,
+      reason: "The legacy engine remains blocked until login, proxy containment/accounting, message delivery, feature compatibility and reconnect lifecycle tests pass."
+    });
+  }
+  if (MESSENGER_ENGINE_VERSION !== "3.5.2") {
+    return res.status(409).json({ ok: false, error: "ws3-fca 3.5.2 is not the installed dependency in this build." });
+  }
+  return res.json({
+    ok: true,
+    active_engine: "ws3-fca@3.5.2",
+    changed: false,
+    message: "ws3-fca 3.5.2 is already installed and active. No restart or hot swap was performed."
+  });
+});
+
 app.get(
   "/api/dashboard/messenger-proxy/usage",
   requireDashboardAccess,
