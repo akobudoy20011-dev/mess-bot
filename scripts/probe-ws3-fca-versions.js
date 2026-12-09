@@ -44,7 +44,7 @@ try {
     for (const file of sourceFiles) {
       const source = fs.readFileSync(file, "utf8");
       const relative = path.relative(packageRoot, file);
-      if (/\baxios\b/.test(source)) {
+      if (/\baxios\b|\bfetch\s*\(|https?\.request|\brequest\s*\(/i.test(source)) {\n        if (httpFileSamples.length < 20) httpFileSamples.push({ file: relative, source: source.slice(0, 5000) });
         matches.axios++;
         const hits = snippets(source, ["axios\\s*\\.\\s*(?:create|get|post|put|patch|request)", "axios\\s*\\(", "proxy\\s*:", "https?\\.request", "\\bfetch\\s*\\("], 18);
         if (hits.length) httpEvidence.push({ file: relative, snippets: hits });
