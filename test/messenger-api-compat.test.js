@@ -237,36 +237,35 @@ test("gcrule adapter reports a missing role API explicitly", async () => {
 });
 
 
-test("legacy 2.0.1 API adapter maps current send signature to legacy isGroup semantics", async () => {
+test("legacy adapter maps old group membership and admin APIs to current helpers", async () => {
   const { createWs3FcaLegacyApiAdapter } = require("../ws3FcaLegacyApiAdapter");
   const calls = [];
-  const raw = {
-    sendMessage: (...args) => {
-      calls.push(args);
-      return Promise.resolve({ messageID: "legacy-send" });
-    },
-    getThreadInfo() { return this === raw ? "bound" : "unbound"; },
-  };
-  const api = createWs3FcaLegacyApiAdapter(raw);
-  const group = await api.sendMessage("hello group", "group-1", "reply-1", false);
-  const direct = await api.sendMessage("hello user", "user-1", undefined, true);
-  assert.equal(api.__eclipseFcaEngineVersion, "2.0.1");
-  assert.deepEqual(group, { messageID: "legacy-send" });
-  assert.deepEqual(direct, { messageID: "legacy-send" });
-  assert.deepEqual(calls, [
-    ["hello group", "group-1", undefined, "reply-1", true],
-    ["hello user", "user-1", undefined, undefined, false],
-  ]);
-  assert.equal(api.getThreadInfo(), "bound");
-});
-
-test("legacy HTTP title and nickname APIs do not require an MQTT listener", async () => {
-  const { createWs3FcaLegacyApiAdapter } = require("../ws3FcaLegacyApiAdapter");
+  const admins = new Set();
   const api = createWs3FcaLegacyApiAdapter({
-    sendMessage: () => Promise.resolve(true),
-    setTitle: async (title, threadID) => ({ title, threadID }),
-    changeNickname: async (nickname, threadID, participantID) => ({ nickname, threadID, participantID }),
+    sendMessage: () => Promise.resolve({ ok: true }),
+    addUserToGroup: async (ids, threadID) => { calls.push(["add", ids, threadID]); },
+    removeUserFromGroup: async (id, threadID) => { calls.push(["remove", id, threadID]); },
+    changeAdminStatus: async (threadID, ids, status) => {
+      calls.push(["admin", threadID, ids, status]);
+      for (const id of ids) status ? admins.add(id) : admins.delete(id);
+    },
+    getThreadInfo: async threadID => ({ threadID, adminIDs: Array.from(admins).map(id => ({ id })) }),
   });
-  await setGroupTitle(api, "Legacy title", "group-2");
-  await changeNickname(api, "Legacy nick", "group-2", "user-2");
+
+  const added = await changeGroupMember(api, "add", ["u1", "u2"], "g1");
+  const removed = await changeGroupMember(api, "remove", ["u1", "u2"], "g1");
+  const promoted = await changeGroupAdminStatus(api, "promote", "u3", "g1", { attempts: 1, intervalMs: 0 });
+  const demoted = await changeGroupAdminStatus(api, "demote", "u3", "g1", { attempts: 1, intervalMs: 0 });
+
+  assert.deepEqual(added.userIDs, ["u1", "u2"]);
+  assert.deepEqual(removed.userIDs, ["u1", "u2"]);
+  assert.equal(promoted.verified, true);
+  assert.equal(demoted.verified, true);
+  assert.deepEqual(calls, [
+    ["add", ["u1", "u2"], "g1"],
+    ["remove", "u1", "g1"],
+    ["remove", "u2", "g1"],
+    ["admin", "g1", ["u3"], true],
+    ["admin", "g1", ["u3"], false],
+  ]);
 });

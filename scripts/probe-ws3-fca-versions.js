@@ -130,11 +130,19 @@ try {
       if (!/return function sendMessage\(msg, threadID, callback, replyToMessage, isGroup\)/.test(sendSource) || !/return returnPromise;/.test(sendSource)) {
         throw new Error("Published ws3-fca@2.0.1 sendMessage signature no longer matches the tested legacy adapter contract.");
       }
-      const requiredLegacyApis = ["setMessageReaction.js", "setMessageReactionMqtt.js", "changeNickname.js", "setTitle.js", "changeGroupImage.js"];
+      const requiredLegacyApis = ["setMessageReaction.js", "setMessageReactionMqtt.js", "changeNickname.js", "setTitle.js", "changeGroupImage.js", "addUserToGroup.js", "removeUserFromGroup.js", "changeAdminStatus.js"];
       const foundFiles = new Set(apiSourceEvidence.map(item => path.basename(item.file)));
       const missing = requiredLegacyApis.filter(name => !foundFiles.has(name));
       if (missing.length) throw new Error("Published ws3-fca@2.0.1 is missing expected APIs: " + missing.join(", "));
-      apiContract = { sendSignature: "callback, replyToMessage, isGroup; Promise when callback omitted", requiredApis: requiredLegacyApis };
+      const groupAdd = apiSourceEvidence.find(item => path.basename(item.file) === "addUserToGroup.js")?.source || "";
+      const groupRemove = apiSourceEvidence.find(item => path.basename(item.file) === "removeUserFromGroup.js")?.source || "";
+      const groupAdmin = apiSourceEvidence.find(item => path.basename(item.file) === "changeAdminStatus.js")?.source || "";
+      if (!/addUserToGroup\\(userID, threadID, callback\\)/.test(groupAdd) ||
+          !/removeUserFromGroup\\(userID, threadID, callback\\)/.test(groupRemove) ||
+          !/changeAdminStatus\\(threadID, adminIDs, adminStatus, callback\\)/.test(groupAdmin)) {
+        throw new Error("Published ws3-fca@2.0.1 group-management signatures changed; review the legacy adapter.");
+      }
+      apiContract = { sendSignature: "callback, replyToMessage, isGroup; Promise when callback omitted", groupMembership: "addUserToGroup(array, threadID); removeUserFromGroup(userID, threadID)", groupAdmin: "changeAdminStatus(threadID, adminIDs, boolean)", requiredApis: requiredLegacyApis };
     } else {
       if (!/return async \(msg, threadID, replyToMessage, isSingleUser = false\) =>/.test(sendSource)) {
         throw new Error("Published ws3-fca@3.5.2 sendMessage signature changed; review the engine adapter.");

@@ -20,6 +20,37 @@ function createWs3FcaLegacyApiAdapter(api) {
   return new Proxy(api, {
     get(target, property) {
       if (property === "__eclipseFcaEngineVersion") return "2.0.1";
+      if (property === "gcmember" && typeof target.gcmember !== "function") {
+        if (typeof target.addUserToGroup !== "function" || typeof target.removeUserFromGroup !== "function") {
+          return undefined;
+        }
+        return async function gcmember(action, userIDs, threadID) {
+          const normalizedAction = String(action || "").toLowerCase();
+          if (!["add", "remove"].includes(normalizedAction)) throw new TypeError("Legacy group membership action must be add or remove.");
+          const ids = Array.isArray(userIDs) ? userIDs.map(String) : [String(userIDs || "")];
+          if (!ids.length || ids.some(id => !id)) throw new TypeError("Legacy group membership requires at least one user ID.");
+          const groupID = String(threadID || "");
+          if (!groupID) throw new TypeError("Legacy group membership requires a thread ID.");
+          if (normalizedAction === "add") {
+            await Reflect.apply(target.addUserToGroup, target, [ids, groupID]);
+          } else {
+            for (const id of ids) await Reflect.apply(target.removeUserFromGroup, target, [id, groupID]);
+          }
+          return { type: "gc_member_update", action: normalizedAction, userIDs: ids, threadID: groupID };
+        };
+      }
+      if (property === "gcrule" && typeof target.gcrule !== "function") {
+        if (typeof target.changeAdminStatus !== "function") return undefined;
+        return async function gcrule(action, userID, threadID) {
+          const normalizedAction = String(action || "").toLowerCase();
+          if (!["admin", "unadmin"].includes(normalizedAction)) throw new TypeError("Legacy group-admin action must be admin or unadmin.");
+          const targetID = String(userID || "");
+          const groupID = String(threadID || "");
+          if (!targetID || !groupID) throw new TypeError("Legacy group-admin changes require user and thread IDs.");
+          await Reflect.apply(target.changeAdminStatus, target, [groupID, [targetID], normalizedAction === "admin"]);
+          return { type: "gc_rule_update", action: normalizedAction, userID: targetID, threadID: groupID };
+        };
+      }
       if (property === "sendMessage") {
         return function sendMessage(message, threadID, replyToMessageID, isSingleUser = false) {
           if (typeof isSingleUser !== "boolean") {
