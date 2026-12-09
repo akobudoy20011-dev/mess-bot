@@ -15,9 +15,9 @@ const mqttFixture = `"use strict";
 var utils = require("../utils");
 var HttpsProxyAgent = require("https-proxy-agent");
 function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
-  if (utils.getType(resData) != "Array") return;
+        if (utils.getType(resData) != "Array") return;
 }
-return async (callback) => {
+  return async (callback) => {
   ctx.__eclipseMqttStopRequested = false;
 };
 if (typeof ctx.globalOptions.proxy != "undefined") {
