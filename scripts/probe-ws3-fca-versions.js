@@ -49,6 +49,11 @@ try {
     }
 
     const packageRoot = path.join(prefix, "node_modules", "ws3-fca");
+    let legacyPatchResult = null;
+    if (version === "2.0.1") {
+      const { patchLegacyPackage } = require("../ws3FcaLegacyTransport");
+      legacyPatchResult = patchLegacyPackage(packageRoot, { appRoot: process.cwd() });
+    }
     const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8"));
     if (pkg.version !== version) throw new Error("Expected " + version + ", installed " + pkg.version);
 
@@ -134,6 +139,7 @@ try {
 
     report.push({
       version,
+      legacyPatchResult,
       dependencies: pkg.dependencies || {},
       packageMain: pkg.main || "index.js",
       entry,
