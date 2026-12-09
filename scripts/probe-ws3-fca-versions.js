@@ -39,7 +39,8 @@ try {
     const sourceFiles = walk(packageRoot);
     const matches = { axios: 0, proxyAgent: 0, mqtt: 0, websocket: 0, directFallback: 0 };
     const transportEvidence = [];
-    const httpEvidence = [];\n    const httpFileSamples = [];
+    const httpEvidence = [];
+    const httpFileSamples = [];
     for (const file of sourceFiles) {
       const source = fs.readFileSync(file, "utf8");
       const relative = path.relative(packageRoot, file);
