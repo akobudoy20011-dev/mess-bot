@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { PATCH_MARKER, patchUtilsSource, patchMqttSource, patchChangeAvatarSource } = require("../ws3FcaLegacyTransport");
+const { PATCH_MARKER, patchUtilsSource, patchMqttSource, patchStopListenMqttSource, patchChangeAvatarSource } = require("../ws3FcaLegacyTransport");
 
 const utilsFixture = `"use strict";
 let request = require("request").defaults({ jar: true });
@@ -14,6 +14,12 @@ function postFormData(url, op, callback) { request.post(url, op, callback); }
 const mqttFixture = `"use strict";
 var utils = require("../utils");
 var HttpsProxyAgent = require("https-proxy-agent");
+function listenMqtt(defaultFuncs, api, ctx, globalCallback) {
+  if (utils.getType(resData) != "Array") return;
+}
+return async (callback) => {
+  ctx.__eclipseMqttStopRequested = false;
+};
 if (typeof ctx.globalOptions.proxy != "undefined") {
   var agent = new HttpsProxyAgent(ctx.globalOptions.proxy);
   options.wsOptions.agent = agent;
@@ -66,10 +72,12 @@ test("legacy shared request transport instruments every emitted socket and is id
 test("legacy MQTT proxy agent is instrumented and patch is idempotent", () => {
   const patched = patchMqttSource(mqttFixture);
   assert.match(patched, /instrumentAgent\(new HttpsProxyAgent/);
-  assert.match(patched, /api\.stopListenMqtt = stopListening/);
+  assert.match(patched, /ctx\.stopListenMqtt = stopListening/);
   assert.match(patched, /ctx\.stopListenMqtt !== stopListening/);
   assert.match(patched, /stopListening\(\);\s*listenMqtt/);
   assert.match(patched, /readyTimeout = setTimeout/);
+  assert.match(patched, /ctx\.__eclipseMqttStopRequested = false/);
+  assert.match(patched, /ctx\.__eclipseMqttStopRequested\) return/);
   assert.equal(patchMqttSource(patched), patched);
 });
 
@@ -86,4 +94,22 @@ test("legacy patch refuses changed upstream transport anchors", () => {
   assert.throws(() => patchMqttSource(mqttFixture.replace("var agent = new HttpsProxyAgent(ctx.globalOptions.proxy);", "var agent = new HttpsProxyAgent(proxy);")), /MQTT proxy agent construction changed/);
   assert.throws(() => patchMqttSource(mqttFixture.replace("const rTimeout = setTimeout", "const timeout = setTimeout")), /MQTT readiness timeout changed/);
   assert.throws(() => patchChangeAvatarSource(avatarFixture.replace('Fetch.get(link, { responseType: "stream" })', "Fetch.get(link)")), /Direct image download changed/);
+});
+
+
+test("legacy stop API prevents late sequence-ID responses from reviving MQTT", () => {
+  const fixture = [
+    '"use strict";',
+    'module.exports = function (defaultFuncs, api, ctx) {',
+    '  return function stopListenMqtt() {',
+    '    if (!ctx.mqttClient) throw new Error("Not connected to MQTT");',
+    '  };',
+    '};',
+  ].join("\n");
+  const patched = patchStopListenMqttSource(fixture);
+  assert.match(patched, /ctx\.__eclipseMqttStopRequested = true/);
+  assert.match(patched, /ctx\.stopListenMqtt\(\)/);
+  assert.match(patched, /if \(!client\) return true/);
+  assert.equal(patchStopListenMqttSource(patched), patched);
+  assert.throws(() => patchStopListenMqttSource('"use strict"; module.exports = () => {};'), /stopListenMqtt API source changed/);
 });
