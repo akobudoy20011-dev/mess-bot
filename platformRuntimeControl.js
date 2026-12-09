@@ -2,7 +2,9 @@
 
 const { createPlatformRuntimeSupervisor } = require("./platformRuntimeSupervisor");
 const { createDiscordRuntimeAdapter } = require("./discordRuntimeAdapter");
+const { createManualRateLimitGuard } = require("./discordRateLimitGuard");
 
+const discordRateLimitGuard = createManualRateLimitGuard();
 let control = null;
 let healthMonitorTimer = null;
 let restartTimer = null;
@@ -11,7 +13,6 @@ let restartInFlight = false;
 let restartHistory = [];
 let healthySince = null;
 let unhealthySince = null;
-let rateLimitRetryAt = 0;
 let messengerAdapter = null;
 
 function startDiscordHealthMonitor(logger) {
@@ -26,7 +27,6 @@ function startDiscordHealthMonitor(logger) {
     if (status.state === "RUNNING" && status.healthy) {
       healthySince = healthySince || now;
       unhealthySince = null;
-      rateLimitRetryAt = 0;
       if (now - healthySince >= 120_000) restartHistory = [];
       return;
     }
@@ -39,12 +39,11 @@ function startDiscordHealthMonitor(logger) {
     const rateLimited = /\b429\b|global rate limit|blocked from accessing our api/i
       .test(String(status.lastError || ""));
     if (rateLimited) {
-      if (!rateLimitRetryAt) {
-        rateLimitRetryAt = now + 15 * 60_000;
-        logger.error?.("[ECLIPSE] Discord API is globally rate-limited; automatic restarts are paused for 15 minutes to avoid extending the block.");
+      if (!discordRateLimitGuard.isBlocked()) {
+        discordRateLimitGuard.block();
+        logger.error?.("[ECLIPSE] Discord API is globally rate-limited; automatic restarts are disabled until an owner manually retries Discord after the rate limit clears.");
       }
-      if (now < rateLimitRetryAt) return;
-      rateLimitRetryAt = 0;
+      return;
     }
 
     if (status.state === "DISCONNECTED") {
@@ -209,7 +208,12 @@ async function setPlatformRuntimeEnabled(platform, enabled, updatedBy = "dashboa
   if (typeof enabled !== "boolean") throw new TypeError("enabled must be a boolean.");
   if (!control) throw new Error("Platform runtime control is not initialized.");
   if (!enabled) return control.supervisor.disable(key, updatedBy);
-  if (key === "discord") return control.supervisor.requestEnable(key, updatedBy);
+  if (key === "discord") {
+    // An explicit dashboard/owner enable is the only action that clears the
+    // global-429 circuit breaker. Health recovery never clears it.
+    discordRateLimitGuard.resetForManualRetry();
+    return control.supervisor.requestEnable(key, updatedBy);
+  }
   return control.supervisor.enable(key, updatedBy);
 }
 
