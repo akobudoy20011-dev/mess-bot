@@ -73,6 +73,9 @@ function patchLegacyPackage(packageRoot, options = {}) {
   const resolvedRoot = path.resolve(packageRoot);
   const appRoot = path.resolve(options.appRoot || process.cwd());
   const packageJsonPath = path.join(resolvedRoot, "package.json");
+  if (!fs.existsSync(path.join(appRoot, "messengerProxyUsage.js"))) {
+    throw new Error("[ws3-fca 2.0.1] Shared Messenger bandwidth meter is missing from the application root.");
+  }
   if (!fs.existsSync(packageJsonPath)) throw new Error("[ws3-fca 2.0.1] Package manifest was not found.");
   const pkg = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
   if (pkg.version !== "2.0.1") {

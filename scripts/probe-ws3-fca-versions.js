@@ -53,6 +53,9 @@ try {
     if (version === "2.0.1") {
       const { patchLegacyPackage } = require("../ws3FcaLegacyTransport");
       legacyPatchResult = patchLegacyPackage(packageRoot, { appRoot: process.cwd() });
+      const repeatPatchResult = patchLegacyPackage(packageRoot, { appRoot: process.cwd() });
+      if (!repeatPatchResult.alreadyPatched) throw new Error("Legacy transport patch is not idempotent.");
+      legacyPatchResult.idempotent = repeatPatchResult.alreadyPatched;
     }
     const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8"));
     if (pkg.version !== version) throw new Error("Expected " + version + ", installed " + pkg.version);
