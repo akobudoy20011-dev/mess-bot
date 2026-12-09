@@ -15,7 +15,7 @@ function patchUtilsSource(source) {
   if (source.includes(PATCH_MARKER)) return source;
   const requestCalls = source.match(/\brequest\.(?:get|post)\s*\(/g) || [];
   if (requestCalls.length !== 4) {
-    throw new Error("[ws3-fca 2.0.1] Expected exactly 3 shared request calls; found " + requestCalls.length + ".");
+    throw new Error("[ws3-fca 2.0.1] Expected exactly 4 shared request calls; found " + requestCalls.length + ".");
   }
   let next = injectAfterUseStrict(
     source,
