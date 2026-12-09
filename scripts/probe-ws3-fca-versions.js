@@ -114,6 +114,12 @@ try {
       if (/proxy.{0,80}(?:fallback|direct)|(?:fallback|direct).{0,80}proxy/i.test(source)) matches.directFallbackPatterns++;
     }
 
+    const apiSourceEvidence = sourceFiles
+      .filter(file => /sendMessage|setMessageReaction|changeNickname|setTitle|gcname|nickname|gcmember|gcrule|changeGroupImage|getThreadInfo/i.test(path.basename(file)))
+      .map(file => ({
+        file: path.relative(packageRoot, file),
+        source: fs.readFileSync(file, "utf8").slice(0, 14000)
+      }));
     const targetedSource = {};
     if (version === "2.0.1") {
       for (const relative of ["index.js", "utils.js", "src/listenMqtt.js", "src/changeAvatar.js"]) {
@@ -153,7 +159,8 @@ try {
       httpEvidence: httpEvidence.slice(0, 50),
       rawRequestEvidence: rawRequestEvidence.slice(0, 50),
       targetedSource,
-      legacyAgentDiagnostics
+      legacyAgentDiagnostics,
+      apiSourceEvidence
     });
   }
 
