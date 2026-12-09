@@ -58,7 +58,7 @@ function patchMqttSource(source) {
     next = next.replace(clientAnchor, clientAnchor + "\n  let stopped = false;\n  let readyTimeout = null;");
 
     const stopAnchor = "  function stopListening() {\n    if (mqttClient) {";
-    const stopReplacement = "  function stopListening() {\n    if (stopped) return false;\n    stopped = true;\n    if (readyTimeout) { clearTimeout(readyTimeout); readyTimeout = null; }\n    if (ctx.tmsWait && ctx.tmsWait.__eclipseMqttClient === mqttClient) delete ctx.tmsWait;\n    if (ctx.mqttClient === mqttClient) ctx.mqttClient = null;\n    if (mqttClient) {";
+    const stopReplacement = "  function stopListening() {\n    if (typeof ctx.stopListenMqtt === \"function\" && ctx.stopListenMqtt !== stopListening) return ctx.stopListenMqtt();\n    if (stopped) return false;\n    stopped = true;\n    if (readyTimeout) { clearTimeout(readyTimeout); readyTimeout = null; }\n    if (ctx.tmsWait && ctx.tmsWait.__eclipseMqttClient === mqttClient) delete ctx.tmsWait;\n    if (ctx.stopListenMqtt === stopListening) delete ctx.stopListenMqtt;\n    if (api.stopListenMqtt === stopListening) delete api.stopListenMqtt;\n    if (ctx.mqttClient === mqttClient) ctx.mqttClient = null;\n    if (mqttClient) {";
     if (!next.includes(stopAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT stopListening body changed.");
     next = next.replace(stopAnchor, stopReplacement);
 
@@ -68,7 +68,7 @@ function patchMqttSource(source) {
 
     const errorAnchor = "  mqttClient.on('error', function(err) {";
     if (!next.includes(errorAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT error handler anchor changed.");
-    next = next.replace(errorAnchor, "  api.stopListenMqtt = stopListening; // " + LISTENER_STOP_MARKER + "\n" + errorAnchor + "\n    if (stopped) return;");
+    next = next.replace(errorAnchor, "  ctx.stopListenMqtt = stopListening;\n  api.stopListenMqtt = stopListening; // " + LISTENER_STOP_MARKER + "\n" + errorAnchor + "\n    if (stopped) return;");
 
     const connectAnchor = "  mqttClient.on('connect', () => {";
     if (!next.includes(connectAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT connect handler anchor changed.");
@@ -81,7 +81,7 @@ function patchMqttSource(source) {
     const timeoutPattern = /const rTimeout = setTimeout\(\(\) => \{\s*mqttClient\.end\(\);\s*listenMqtt\(defaultFuncs, api, ctx, globalCallback\);\s*\}, 3000\);\s*ctx\.tmsWait = \(\) => \{\s*clearTimeout\(rTimeout\);/;
     if (!timeoutPattern.test(next)) throw new Error("[ws3-fca 2.0.1] MQTT readiness timeout changed.");
     next = next.replace(timeoutPattern,
-      'readyTimeout = setTimeout(() => {\n      readyTimeout = null;\n      if (stopped || ctx.mqttClient !== mqttClient) return;\n      mqttClient.end();\n      listenMqtt(defaultFuncs, api, ctx, globalCallback);\n    }, 3000);\n    const tmsWait = () => {\n      if (readyTimeout) { clearTimeout(readyTimeout); readyTimeout = null; }'
+      'readyTimeout = setTimeout(() => {\n      readyTimeout = null;\n      if (stopped || ctx.mqttClient !== mqttClient) return;\n      stopListening();\n      listenMqtt(defaultFuncs, api, ctx, globalCallback);\n    }, 3000);\n    const tmsWait = () => {\n      if (readyTimeout) { clearTimeout(readyTimeout); readyTimeout = null; }'
     );
     const tmsEndAnchor = "      delete ctx.tmsWait;\n    };";
     if (!next.includes(tmsEndAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT ready callback ending changed.");
