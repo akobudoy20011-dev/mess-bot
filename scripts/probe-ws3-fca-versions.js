@@ -119,7 +119,7 @@ try {
     }
 
     const apiSourceEvidence = sourceFiles
-      .filter(file => /sendMessage|setMessageReaction|changeNickname|setTitle|gcname|nickname|gcmember|gcrule|addUserToGroup|removeUserFromGroup|changeAdminStatus|changeGroupImage|getThreadInfo/i.test(path.basename(file)))
+      .filter(file => /sendMessage|setMessageReaction|changeNickname|setTitle|gcname|nickname|gcmember|gcrule|addUserToGroup|removeUserFromGroup|changeAdminStatus|changeGroupImage|stopListenMqtt|getThreadInfo/i.test(path.basename(file)))
       .map(file => ({
         file: path.relative(packageRoot, file),
         source: fs.readFileSync(file, "utf8").slice(0, 14000)
@@ -151,7 +151,7 @@ try {
     }
     const targetedSource = {};
     if (version === "2.0.1") {
-      for (const relative of ["index.js", "utils.js", "src/listenMqtt.js", "src/changeAvatar.js"]) {
+      for (const relative of ["index.js", "utils.js", "src/listenMqtt.js", "src/changeAvatar.js", "src/stopListenMqtt.js"]) {
         const target = path.join(packageRoot, relative);
         if (fs.existsSync(target)) targetedSource[relative] = fs.readFileSync(target, "utf8").slice(0, 30000);
       }
