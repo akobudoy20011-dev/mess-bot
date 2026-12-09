@@ -1,0 +1,21 @@
+name: ws3-fca dual-version package probe
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/probe-ws3-fca-versions.js"
+      - ".github/workflows/ws3-fca-dual-version-probe.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Inspect both published package versions in isolated temporary installs
+        run: node scripts/probe-ws3-fca-versions.js
