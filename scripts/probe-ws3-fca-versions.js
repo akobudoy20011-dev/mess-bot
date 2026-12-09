@@ -127,7 +127,7 @@ try {
     const sendSource = apiSourceEvidence.find(item => path.basename(item.file) === "sendMessage.js")?.source || "";
     let apiContract = null;
     if (version === "2.0.1") {
-      if (!/return function sendMessage\\(msg, threadID, callback, replyToMessage, isGroup\\)/.test(sendSource) || !/return returnPromise;/.test(sendSource)) {
+      if (!/return function sendMessage\(msg, threadID, callback, replyToMessage, isGroup\)/.test(sendSource) || !/return returnPromise;/.test(sendSource)) {
         throw new Error("Published ws3-fca@2.0.1 sendMessage signature no longer matches the tested legacy adapter contract.");
       }
       const requiredLegacyApis = ["setMessageReaction.js", "setMessageReactionMqtt.js", "changeNickname.js", "setTitle.js", "changeGroupImage.js", "gcmember.js", "gcrule.js"];
@@ -136,7 +136,7 @@ try {
       if (missing.length) throw new Error("Published ws3-fca@2.0.1 is missing expected APIs: " + missing.join(", "));
       apiContract = { sendSignature: "callback, replyToMessage, isGroup; Promise when callback omitted", requiredApis: requiredLegacyApis };
     } else {
-      if (!/return async \\(msg, threadID, replyToMessage, isSingleUser = false\\) =>/.test(sendSource)) {
+      if (!/return async \(msg, threadID, replyToMessage, isSingleUser = false\) =>/.test(sendSource)) {
         throw new Error("Published ws3-fca@3.5.2 sendMessage signature changed; review the engine adapter.");
       }
       apiContract = { sendSignature: "replyToMessage, isSingleUser; Promise", requiredApis: ["setMessageReaction.js", "setMessageReactionMqtt.js", "nickname.js", "gcname.js", "gcmember.js", "gcrule.js"] };
