@@ -106,6 +106,14 @@ try {
       if (/proxy.{0,80}(?:fallback|direct)|(?:fallback|direct).{0,80}proxy/i.test(source)) matches.directFallbackPatterns++;
     }
 
+    const targetedSource = {};
+    if (version === "2.0.1") {
+      for (const relative of ["index.js", "utils.js", "src/listenMqtt.js"]) {
+        const target = path.join(packageRoot, relative);
+        if (fs.existsSync(target)) targetedSource[relative] = fs.readFileSync(target, "utf8").slice(0, 30000);
+      }
+    }
+
     report.push({
       version,
       dependencies: pkg.dependencies || {},
@@ -116,7 +124,8 @@ try {
       staticTransportIndicators: matches,
       proxyEvidence: proxyEvidence.slice(0, 60),
       httpEvidence: httpEvidence.slice(0, 50),
-      rawRequestEvidence: rawRequestEvidence.slice(0, 50)
+      rawRequestEvidence: rawRequestEvidence.slice(0, 50),
+      targetedSource
     });
   }
 
