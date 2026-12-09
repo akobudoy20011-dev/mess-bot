@@ -123,6 +123,7 @@ function canChangeGroupImage(api) {
 
 async function waitForMqttClient(api, timeoutMs = 15000) {
   const raw = rawApi(api);
+  if (raw?.__eclipseFcaEngineVersion === "2.0.1") return; // Legacy title/nickname methods use HTTP, not MQTT.
   const ctx = raw?.ctx;
   if (!ctx) return;
   const client = ctx.mqttClient;
