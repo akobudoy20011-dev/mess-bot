@@ -123,7 +123,7 @@ function patchStopListenMqttSource(source) {
     "  };",
     "};",
     ""
-  ].join("\\n");
+  ].join("\n");
 }
 
 function patchChangeAvatarSource(source) {
