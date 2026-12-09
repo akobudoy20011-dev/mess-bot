@@ -31,7 +31,7 @@ try {
     for (const file of sourceFiles) {
       const text = fs.readFileSync(file, "utf8");
       if (/\baxios\b/.test(text)) matches.axios++;
-      if (/https?-proxy-agent|ProxyAgent|proxy-agent/i.test(text)) { matches.proxyAgent++; for (const [i, line] of text.split(/\\r?\\n/).entries()) if (/https?-proxy-agent|ProxyAgent|proxy-agent/i.test(line)) transportEvidence.push({ file: path.relative(packageRoot, file), line: i + 1, text: line.trim().slice(0, 240) }); }
+      if (/https?-proxy-agent|ProxyAgent|proxy-agent/i.test(text)) { matches.proxyAgent++; const re = /https?-proxy-agent|ProxyAgent|proxy-agent/ig; let hit; let count = 0; while ((hit = re.exec(text)) && count++ < 12) transportEvidence.push({ file: path.relative(packageRoot, file), offset: hit.index, context: text.slice(Math.max(0, hit.index - 220), Math.min(text.length, hit.index + 420)).replace(/\\s+/g, " ").slice(0, 640) }); }
       if (/\bmqtt\b/i.test(text)) matches.mqtt++;
       if (/websocket-stream|WebSocket/i.test(text)) matches.websocket++;
       if (/proxy.{0,80}(?:fallback|direct)|(?:fallback|direct).{0,80}proxy/i.test(text)) matches.directFallback++;
