@@ -58,6 +58,25 @@ try {
         if (checked.status !== 0) throw new Error("Patched ws3-fca@2.0.1 syntax check failed for " + relative + ": " + (checked.stderr || checked.stdout));
       }
       const repeatPatchResult = patchLegacyPackage(packageRoot, { appRoot: process.cwd() });
+      const stopFactory = require(path.join(packageRoot, "src", "stopListenMqtt.js"));
+      const stopCalls = [];
+      const stopContext = {
+        mqttClient: {
+          unsubscribe: topic => stopCalls.push(["unsubscribe", topic]),
+          publish: (...args) => stopCalls.push(["publish", ...args]),
+          end: (force, callback) => { stopCalls.push(["end", force]); if (callback) callback(); }
+        }
+      };
+      const stopResult = stopFactory({}, {}, stopContext)();
+      if (stopResult !== true || stopContext.__eclipseMqttStopRequested !== true || stopContext.mqttClient !== null || stopCalls.length !== 5) {
+        throw new Error("Patched legacy stop API did not stop the active MQTT client.");
+      }
+      const pendingContext = {};
+      const pendingStopResult = stopFactory({}, {}, pendingContext)();
+      if (pendingStopResult !== true || pendingContext.__eclipseMqttStopRequested !== true) {
+        throw new Error("Patched legacy stop API did not cancel pending MQTT startup.");
+      }
+      legacyPatchResult.stopApiRuntimeProbe = { activeClientStopped: true, pendingStartupCancelled: true };
       if (!repeatPatchResult.alreadyPatched) throw new Error("Legacy transport patch is not idempotent.");
       legacyPatchResult.idempotent = repeatPatchResult.alreadyPatched;
     }
