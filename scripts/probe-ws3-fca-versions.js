@@ -83,7 +83,7 @@ try {
         "\\b(?:axios|Fetch)\\s*\\.\\s*(?:get|post|put|patch|request)\\s*\\("
       ], 30);
       if (rawAxios.length) {
-        matches.rawAxiosCalls += rawAxios.filter(x => /\\.(?:get|post|put|patch|request)\\s*\\(/i.test(x.context)).length;
+        matches.rawAxiosCalls += rawAxios.filter(x => /\.(?:get|post|put|patch|request)\s*\(/i.test(x.context)).length;
         if (rawRequestEvidence.length < 50) rawRequestEvidence.push({ file: relative, snippets: rawAxios });
       }
 
@@ -101,7 +101,7 @@ try {
       }
 
       if (/https?-proxy-agent|ProxyAgent|proxy-agent/i.test(source)) matches.proxyAgentFiles++;
-      if (/\\bmqtt\\b/i.test(source)) matches.mqttFiles++;
+      if (/\bmqtt\b/i.test(source)) matches.mqttFiles++;
       if (/websocket-stream|WebSocket/i.test(source)) matches.websocketFiles++;
       if (/proxy.{0,80}(?:fallback|direct)|(?:fallback|direct).{0,80}proxy/i.test(source)) matches.directFallbackPatterns++;
     }
