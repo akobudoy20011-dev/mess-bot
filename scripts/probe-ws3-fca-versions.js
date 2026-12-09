@@ -119,7 +119,7 @@ try {
     }
 
     const apiSourceEvidence = sourceFiles
-      .filter(file => /sendMessage|setMessageReaction|changeNickname|setTitle|gcname|nickname|gcmember|gcrule|changeGroupImage|getThreadInfo/i.test(path.basename(file)))
+      .filter(file => /sendMessage|setMessageReaction|changeNickname|setTitle|gcname|nickname|gcmember|gcrule|addUserToGroup|removeUserFromGroup|changeAdminStatus|changeGroupImage|getThreadInfo/i.test(path.basename(file)))
       .map(file => ({
         file: path.relative(packageRoot, file),
         source: fs.readFileSync(file, "utf8").slice(0, 14000)
