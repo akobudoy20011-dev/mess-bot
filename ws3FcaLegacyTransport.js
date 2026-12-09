@@ -111,7 +111,7 @@ function patchLegacyPackage(packageRoot, options = {}) {
     if (file.endsWith(path.join("src", "changeAvatar.js"))) {
       const routedImageFetch = /Fetch\.get\(target\.toString\(\), \{ responseType: "stream", httpsAgent: imageAgent, proxy: false \}\)/.test(source);
       if (hits.length !== 1 || !routedImageFetch) {
-        directAxios.push(path.relative(resolvedRoot, file) + " (unverified image transport; calls=" + hits.length + "; routed=" + routedImageFetch + "; sample=" + source.slice(source.indexOf("Fetch.get") - 80, source.indexOf("Fetch.get") + 240).replace(/\\s+/g, " ") + ")");
+        directAxios.push(path.relative(resolvedRoot, file) + " (unverified image transport)");
       }
     } else if (hits.length) {
       directAxios.push(path.relative(resolvedRoot, file));
