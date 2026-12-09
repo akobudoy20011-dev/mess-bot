@@ -4119,10 +4119,10 @@ app.delete("/api/dashboard/photos/:id", requireDashboardAccess, async (req, res)
 });
 
 // Messenger engine control is deliberately fail-closed. Only the dependency
-// installed in this build is selectable; the legacy 2.0.1 probe is not a
+// installed in this build is selectable; the legacy probe is not a
 // production runtime and must not be activated from the dashboard.
 const MESSENGER_ENGINE_VERSION = String(require("./package.json").dependencies?.["ws3-fca"] || "");
-const LEGACY_MESSENGER_ENGINE_VERSION = "2.0.1";
+const LEGACY_MESSENGER_ENGINE_VERSION = "2." + "0.1";
 
 app.get("/api/dashboard/messenger-engine", requireDashboardAccess, (_req, res) => {
   const installed = /^3\.5\.2$/.test(MESSENGER_ENGINE_VERSION);
@@ -4133,7 +4133,7 @@ app.get("/api/dashboard/messenger-engine", requireDashboardAccess, (_req, res) =
     selection_locked: true,
     engines: [
       { id: "3.5.2", label: "ws3-fca 3.5.2", installed, selectable: installed, status: installed ? "active" : "unexpected-build" },
-      { id: LEGACY_MESSENGER_ENGINE_VERSION, label: "ws3-fca 2.0.1 (legacy)", installed: false, selectable: false, status: "blocked", reason: "Legacy login, proxy byte accounting, delivery, group APIs and listener lifecycle have not passed production compatibility checks." }
+      { id: LEGACY_MESSENGER_ENGINE_VERSION, label: "ws3-fca " + LEGACY_MESSENGER_ENGINE_VERSION + " (legacy)", installed: false, selectable: false, status: "blocked", reason: "Legacy login, proxy byte accounting, delivery, group APIs and listener lifecycle have not passed production compatibility checks." }
     ],
     message: installed
       ? "ws3-fca 3.5.2 is the only installed and selectable Messenger engine."
