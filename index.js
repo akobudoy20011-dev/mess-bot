@@ -129,7 +129,11 @@ const { createDashboardAccessRoutes } = require("./dashboardAccessRoutes");
 const { createSpotifyListeningRooms } = require("./spotifyListeningRooms");
 const { registerZenithStoryRoutes } = require("./zenithStory");
 const { registerZenithStoryAdvancedRoutes } = require("./zenithStoryAdvanced");
-const { login } = require("ws3-fca");
+const { getEngineStatus, loadEngine, buildLoginInput } = require("./messengerEngineRegistry");
+const { createWs3FcaLegacyApiAdapter } = require("./ws3FcaLegacyApiAdapter");
+let selectedMessengerEngineId = "3.5.2";
+let selectedMessengerLogin = loadEngine("3.5.2").login;
+let activeMessengerEngineId = null;
 const { resolveAddressFromHeaders } = require("./reverseGeocode");
 
 const db = require("./db");
@@ -3883,6 +3887,50 @@ function requireDashboardAccess(req, res, next) {
 }
 
 app.use(dashboardCors);
+
+// Dual ws3-fca selector: selection is persisted and only applied on next startup.
+app.get("/api/dashboard/messenger-engine", requireDashboardAccess, async (_req, res) => {
+  try {
+    await db.query(`CREATE TABLE IF NOT EXISTS eclipse_dashboard_preferences (
+      preference_key TEXT PRIMARY KEY, preference_value JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+    const { rows } = await db.query("SELECT preference_value FROM eclipse_dashboard_preferences WHERE preference_key = $1 LIMIT 1", ["messenger_engine_selected"]);
+    const selected = String(rows[0]?.preference_value || selectedMessengerEngineId);
+    return res.json({
+      ok:true, package_name:"ws3-fca", installed_version:selectedMessengerEngineId,
+      selected_engine:"ws3-fca@" + selected,
+      active_engine:activeMessengerEngineId ? "ws3-fca@" + activeMessengerEngineId : "unknown",
+      runtime_connection:activeMessengerApi ? "connected" : "disconnected",
+      restart_required:selected !== selectedMessengerEngineId,
+      engines:getEngineStatus(),
+      message:selected !== selectedMessengerEngineId ? "Saved selection activates after Messenger restarts." : "Selected engine is loaded."
+    });
+  } catch (error) {
+    console.error("[FCA] Engine status failed:", error?.message || error);
+    return res.status(500).json({ok:false,error:"Could not load Messenger engine status."});
+  }
+});
+app.post("/api/dashboard/messenger-engine", requireDashboardAccess, async (req, res) => {
+  const version = String(req.body?.version || "").trim();
+  const engine = getEngineStatus().find(item => item.id === version && item.installed);
+  if (!engine) return res.status(409).json({ok:false,error:"That FCA version is not installed in this bot build.",engines:getEngineStatus()});
+  try {
+    await db.query(`CREATE TABLE IF NOT EXISTS eclipse_dashboard_preferences (
+      preference_key TEXT PRIMARY KEY, preference_value JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+    await db.query(
+      "INSERT INTO eclipse_dashboard_preferences (preference_key, preference_value, updated_at) VALUES ($1, $2::jsonb, NOW()) ON CONFLICT (preference_key) DO UPDATE SET preference_value = EXCLUDED.preference_value, updated_at = NOW()",
+      ["messenger_engine_selected", JSON.stringify(version)]
+    );
+    const restartRequired = version !== selectedMessengerEngineId;
+    return res.json({ok:true,selected_engine:"ws3-fca@" + version,active_engine:activeMessengerEngineId ? "ws3-fca@" + activeMessengerEngineId : "unknown",restart_required:restartRequired,message:restartRequired ? "Saved. Restart Messenger to activate ws3-fca@" + version + "." : "This engine is already loaded."});
+  } catch (error) {
+    console.error("[FCA] Engine selection save failed:", error?.message || error);
+    return res.status(500).json({ok:false,error:"Could not save Messenger engine selection."});
+  }
+});
 
 // Unified platform runtime controls. Discord has a supervised child process;
 // Messenger remains on its legacy lifecycle until its complete resource scope
@@ -8199,8 +8247,8 @@ function attemptLogin() {
   };
 
   try {
-    const loginResult = login(
-      { appState: loginInput },
+    const loginResult = selectedMessengerLogin(
+      buildLoginInput(selectedMessengerEngineId, loginInput),
       {
         online: true,
         updatePresence: true,
@@ -8457,6 +8505,8 @@ function attemptLogin() {
       }
 
       activeListenerGeneration = thisGeneration;
+      if (selectedMessengerEngineId === "2.0.1") api = createWs3FcaLegacyApiAdapter(api);
+      try { Object.defineProperty(api, "__eclipseFcaEngineVersion", { value: selectedMessengerEngineId, configurable: true }); } catch {}
 
       // This generation now owns message processing. Any older
       // listener callback will fail the generation check below.
@@ -9005,6 +9055,18 @@ async function initializeMessengerSession() {
   // login path so startup and every dashboard login route behave identically.
   if (!pendingFacebookAppState) {
     await loadPersistedFacebookSessionState();
+  }
+  try {
+    const { rows } = await db.query("SELECT preference_value FROM eclipse_dashboard_preferences WHERE preference_key = $1 LIMIT 1", ["messenger_engine_selected"]);
+    const engine = loadEngine(String(rows[0]?.preference_value || "3.5.2"));
+    selectedMessengerEngineId = engine.id;
+    selectedMessengerLogin = engine.login;
+    console.log("[FCA] Loaded selected Messenger engine " + selectedMessengerEngineId + ".");
+  } catch (error) {
+    selectedMessengerEngineId = "3.5.2";
+    selectedMessengerLogin = loadEngine("3.5.2").login;
+    dashboardLoginError = "Saved FCA engine unavailable; defaulting to ws3-fca@3.5.2. " + String(error?.message || error).slice(0,160);
+    console.error("[FCA] " + dashboardLoginError);
   }
   attemptLogin();
 }
