@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const PATCH_MARKER = "ECLIPSE_WS3_FCA_201_PROXY_ACCOUNTING_V1";
-const LISTENER_STOP_MARKER = "ECLIPSE_WS3_FCA_201_LISTENER_STOP_V1";
+const LISTENER_STOP_MARKER = "ECLIPSE_WS3_FCA_201_LISTENER_STOP_V2";
+const STOP_API_MARKER = "ECLIPSE_WS3_FCA_201_STOP_API_V1";
 
 function injectAfterUseStrict(source, addition, label) {
   const marker = '"use strict";';
@@ -97,6 +98,34 @@ function patchMqttSource(source) {
   return next;
 }
 
+function patchStopListenMqttSource(source) {
+  if (source.includes(STOP_API_MARKER)) return source;
+  if (!source.includes("module.exports = function") || !source.includes("return function stopListenMqtt()")) {
+    throw new Error("[ws3-fca 2.0.1] stopListenMqtt API source changed.");
+  }
+  return [
+    '"use strict";',
+    "",
+    "// " + STOP_API_MARKER,
+    "module.exports = function (defaultFuncs, api, ctx) {",
+    "  return function stopListenMqtt() {",
+    "    ctx.__eclipseMqttStopRequested = true;",
+    "    if (typeof ctx.stopListenMqtt === \"function\") return ctx.stopListenMqtt();",
+    "    const client = ctx.mqttClient;",
+    "    if (!client) return true;",
+    "    ctx.mqttClient = null;",
+    "    client.unsubscribe(\"/webrtc\");",
+    "    client.unsubscribe(\"/rtc_multi\");",
+    "    client.unsubscribe(\"/onevc\");",
+    "    client.publish(\"/browser_close\", \"{}\");",
+    "    client.end(false, () => {});",
+    "    return true;",
+    "  };",
+    "};",
+    ""
+  ].join("\\n");
+}
+
 function patchChangeAvatarSource(source) {
   if (source.includes(PATCH_MARKER)) return source;
   if (!source.includes('var utils = require("../utils");')) {
@@ -133,6 +162,7 @@ function patchLegacyPackage(packageRoot, options = {}) {
   const files = [
     { path: path.join(resolvedRoot, "utils.js"), patch: patchUtilsSource },
     { path: path.join(resolvedRoot, "src", "listenMqtt.js"), patch: patchMqttSource },
+    { path: path.join(resolvedRoot, "src", "stopListenMqtt.js"), patch: patchStopListenMqttSource },
     { path: path.join(resolvedRoot, "src", "changeAvatar.js"), patch: patchChangeAvatarSource },
   ];
   const updates = files.map(file => {
@@ -177,6 +207,7 @@ module.exports = {
   PATCH_MARKER,
   patchUtilsSource,
   patchMqttSource,
+  patchStopListenMqttSource,
   patchChangeAvatarSource,
   patchLegacyPackage,
 };
