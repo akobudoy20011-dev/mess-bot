@@ -1,0 +1,82 @@
+name: ws3-fca 2.0.1 isolated legacy probe
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/messenger-fca-engine-selector]
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-legacy-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Install ws3-fca 2.0.1 into an isolated probe directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe_dir="$GITHUB_WORKSPACE/tools/ws3-fca-legacy-probe/.install"
+          mkdir -p "$probe_dir"
+          npm pack --ignore-scripts --pack-destination "$probe_dir" ws3-fca@2.0.1
+          tar -xzf "$probe_dir/ws3-fca-2.0.1.tgz" -C "$probe_dir"
+      - name: Apply fail-closed proxy patch to isolated legacy package
+        env:
+          LEGACY_FCA_PROBE_DIR: ${{ github.workspace }}/tools/ws3-fca-legacy-probe/.install/package
+        run: node tools/ws3-fca-legacy-probe/patch.js
+      - name: Install complete legacy package dependencies in isolated runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe_dir="$GITHUB_WORKSPACE/tools/ws3-fca-legacy-probe/.install"
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$probe_dir/package"
+      - name: Verify patched package login with a stubbed HTTP boundary
+        env:
+          LEGACY_FCA_PACKAGE_DIR: ${{ github.workspace }}/tools/ws3-fca-legacy-probe/.install/package
+        run: node tools/ws3-fca-legacy-probe/package-login-smoke.js
+      - name: Verify legacy login input and explicit proxy mode with stubs
+        env:
+          LEGACY_FCA_PROBE_DIR: ${{ github.workspace }}/tools/ws3-fca-legacy-probe/.install/package
+        run: node tools/ws3-fca-legacy-probe/login-adapter-smoke.js
+      - name: Verify legacy send and group API adapters with stubs
+        env:
+          LEGACY_FCA_PROBE_DIR: ${{ github.workspace }}/tools/ws3-fca-legacy-probe/.install/package
+        run: node tools/ws3-fca-legacy-probe/api-adapter-smoke.js
+      - name: Install isolated HTTP transport smoke-test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe_dir="$GITHUB_WORKSPACE/tools/ws3-fca-legacy-probe/.install"
+          request_spec="$(node -p "require('./tools/ws3-fca-legacy-probe/.install/package/package.json').dependencies.request")"
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$probe_dir/runtime" "request@$request_spec" "https-proxy-agent@5.0.1"
+      - name: Verify HTTP CONNECT proxy and byte-meter integration locally
+        env:
+          LEGACY_FCA_RUNTIME_MODULES: ${{ github.workspace }}/tools/ws3-fca-legacy-probe/.install/runtime/node_modules
+        run: node tools/ws3-fca-legacy-probe/http-proxy-smoke.js
+      - name: Install isolated MQTT WebSocket smoke-test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe_dir="$GITHUB_WORKSPACE/tools/ws3-fca-legacy-probe/.install"
+          websocket_spec="$(node -p "require('./tools/ws3-fca-legacy-probe/.install/package/package.json').dependencies['websocket-stream']")"
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$probe_dir/runtime" "websocket-stream@$websocket_spec"
+          mkdir -p "$probe_dir/runtime/certs"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$probe_dir/runtime/certs/key.pem" -out "$probe_dir/runtime/certs/cert.pem" -subj "/CN=127.0.0.1" -days 1
+      - name: Verify MQTT WebSocket CONNECT proxy and byte-meter integration locally
+        env:
+          LEGACY_FCA_RUNTIME_MODULES: ${{ github.workspace }}/tools/ws3-fca-legacy-probe/.install/runtime/node_modules
+          LEGACY_FCA_TLS_KEY: ${{ github.workspace }}/tools/ws3-fca-legacy-probe/.install/runtime/certs/key.pem
+          LEGACY_FCA_TLS_CERT: ${{ github.workspace }}/tools/ws3-fca-legacy-probe/.install/runtime/certs/cert.pem
+        run: node tools/ws3-fca-legacy-probe/mqtt-proxy-smoke.js
+      - name: Inspect patched package source without executing login or network code
+        env:
+          LEGACY_FCA_PROBE_DIR: ${{ github.workspace }}/tools/ws3-fca-legacy-probe/.install/package
+        run: node tools/ws3-fca-legacy-probe/probe.js
