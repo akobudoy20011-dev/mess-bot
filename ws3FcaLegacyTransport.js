@@ -108,7 +108,12 @@ function patchLegacyPackage(packageRoot, options = {}) {
   for (const file of sourceFiles) {
     const source = updates.find(item => item.path === file)?.after || fs.readFileSync(file, "utf8");
     const hits = source.match(/\b(?:axios|Fetch)\s*\.\s*(?:get|post|put|patch|request)\s*\(/g) || [];
-    if (hits.length && !file.endsWith(path.join("src", "changeAvatar.js"))) {
+    if (file.endsWith(path.join("src", "changeAvatar.js"))) {
+      const routedImageFetch = /Fetch\\.get\\(target\\.toString\\(\\), \\{ responseType: "stream", httpsAgent: imageAgent, proxy: false \\}\\)/.test(source);
+      if (hits.length !== 1 || !routedImageFetch) {
+        directAxios.push(path.relative(resolvedRoot, file) + " (unverified image transport)");
+      }
+    } else if (hits.length) {
       directAxios.push(path.relative(resolvedRoot, file));
     }
   }
