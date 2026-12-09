@@ -137,9 +137,9 @@ try {
       const groupAdd = apiSourceEvidence.find(item => path.basename(item.file) === "addUserToGroup.js")?.source || "";
       const groupRemove = apiSourceEvidence.find(item => path.basename(item.file) === "removeUserFromGroup.js")?.source || "";
       const groupAdmin = apiSourceEvidence.find(item => path.basename(item.file) === "changeAdminStatus.js")?.source || "";
-      if (!/addUserToGroup\\(userID, threadID, callback\\)/.test(groupAdd) ||
-          !/removeUserFromGroup\\(userID, threadID, callback\\)/.test(groupRemove) ||
-          !/changeAdminStatus\\(threadID, adminIDs, adminStatus, callback\\)/.test(groupAdmin)) {
+      if (!/addUserToGroup\(userID, threadID, callback\)/.test(groupAdd) ||
+          !/removeUserFromGroup\(userID, threadID, callback\)/.test(groupRemove) ||
+          !/changeAdminStatus\(threadID, adminIDs, adminStatus, callback\)/.test(groupAdmin)) {
         throw new Error("Published ws3-fca@2.0.1 group-management signatures changed; review the legacy adapter.");
       }
       apiContract = { sendSignature: "callback, replyToMessage, isGroup; Promise when callback omitted", groupMembership: "addUserToGroup(array, threadID); removeUserFromGroup(userID, threadID)", groupAdmin: "changeAdminStatus(threadID, adminIDs, boolean)", requiredApis: requiredLegacyApis };
