@@ -108,9 +108,27 @@ try {
 
     const targetedSource = {};
     if (version === "2.0.1") {
-      for (const relative of ["index.js", "utils.js", "src/listenMqtt.js"]) {
+      for (const relative of ["index.js", "utils.js", "src/listenMqtt.js", "src/changeAvatar.js"]) {
         const target = path.join(packageRoot, relative);
         if (fs.existsSync(target)) targetedSource[relative] = fs.readFileSync(target, "utf8").slice(0, 30000);
+      }
+    }
+
+    let legacyAgentDiagnostics = null;
+    if (version === "2.0.1") {
+      try {
+        const proxyModule = require(require.resolve("https-proxy-agent", { paths: [packageRoot] }));
+        const Agent = proxyModule.HttpsProxyAgent || proxyModule;
+        const agent = new Agent("http://user:pass@127.0.0.1:8080");
+        legacyAgentDiagnostics = {
+          moduleType: typeof proxyModule,
+          namedHttpsProxyAgent: typeof proxyModule.HttpsProxyAgent,
+          constructorName: agent.constructor && agent.constructor.name,
+          callbackType: typeof agent.callback,
+          agentMethods: Object.getOwnPropertyNames(Object.getPrototypeOf(agent))
+        };
+      } catch (error) {
+        legacyAgentDiagnostics = { error: error.message };
       }
     }
 
@@ -125,7 +143,8 @@ try {
       proxyEvidence: proxyEvidence.slice(0, 60),
       httpEvidence: httpEvidence.slice(0, 50),
       rawRequestEvidence: rawRequestEvidence.slice(0, 50),
-      targetedSource
+      targetedSource,
+      legacyAgentDiagnostics
     });
   }
 
