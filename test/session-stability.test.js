@@ -83,3 +83,20 @@ assert.match(connectSessionRoute, /listenerGeneration\+\+/);
 assert.match(connectSessionRoute, /pendingFacebookAppState = incoming/);
 
 console.log("Replacement-cookie recovery source checks passed");
+
+// Proxy accounting must initialize before the optional saved network-mode
+// preference is read, so a missing/broken preference row cannot strand the
+// login gate in a permanent "meter not ready" state.
+const proxyModeStart = indexSource.indexOf("async function loadMessengerProxyMode()");
+const proxyModeEnd = indexSource.indexOf("async function loadDashboardReactionConfig()", proxyModeStart);
+assert.ok(proxyModeStart >= 0 && proxyModeEnd > proxyModeStart);
+const proxyModeSource = indexSource.slice(proxyModeStart, proxyModeEnd);
+assert.ok(proxyModeSource.indexOf("await messengerProxyUsage.initialize(db") >= 0);
+assert.ok(
+  proxyModeSource.indexOf("await messengerProxyUsage.initialize(db") <
+  proxyModeSource.indexOf("SELECT preference_value FROM eclipse_dashboard_preferences")
+);
+assert.match(proxyModeSource, /Bandwidth meter initialization failed; Messenger proxy login remains blocked/);
+
+console.log("Proxy meter startup ordering checks passed");
+
