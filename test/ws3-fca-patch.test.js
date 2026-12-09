@@ -55,7 +55,8 @@ test("ws3-fca postinstall validates the pinned public API and guards the fb_dtsg
 test("package manifest pins the audited ws3-fca release", () => {
   const pkg = require(path.join(root, "package.json"));
   assert.equal(pkg.dependencies["ws3-fca"], "3.5.2");
-  assert.equal(pkg.scripts.postinstall, "node scripts/patch-ws3-fca.js");
+  assert.equal(pkg.dependencies["ws3-fca-legacy"], "npm:ws3-fca@2.0.1");
+  assert.equal(pkg.scripts.postinstall, "node scripts/patch-ws3-fca.js && node scripts/patch-ws3-fca-2.0.1.js");
 });
 
 test("Messenger login is blocked when the persistent proxy bandwidth meter is unavailable or capped", () => {
