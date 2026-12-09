@@ -14,8 +14,9 @@ test("production and lockfile remain pinned to the verified 3.5.2 package", () =
   assert.equal(pkg.dependencies?.["ws3-fca"], "3.5.2");
   assert.equal(lock.packages?.[""]?.dependencies?.["ws3-fca"], "3.5.2");
   assert.equal(lock.packages?.["node_modules/ws3-fca"]?.version, "3.5.2");
-  assert.equal(pkg.dependencies?.["ws3-fca-legacy"], undefined);
-  assert.equal(pkg.devDependencies?.["ws3-fca-legacy"], undefined);
+  assert.equal(pkg.dependencies?.["ws3-fca-legacy"], "npm:ws3-fca@2.0.1");
+  assert.equal(lock.packages?.[""]?.dependencies?.["ws3-fca-legacy"], "npm:ws3-fca@2.0.1");
+  assert.equal(lock.packages?.["node_modules/ws3-fca-legacy"]?.version, "2.0.1");
 });
 
 test("the 3.5.2 login path keeps its verified appState shape and mandatory proxy", () => {
