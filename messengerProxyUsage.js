@@ -263,6 +263,14 @@ function instrumentAgent(agent) {
   return agent;
 }
 
+function trackRequest(request) {
+  if (!request || typeof request.once !== "function") {
+    throw new Error("Legacy Messenger request did not expose a socket event; refusing unmetered transport.");
+  }
+  request.once("socket", socket => trackSocket(socket));
+  return request;
+}
+
 function isAllowed() {
   return ready && !blocked && totalBytes() < HARD_STOP_BYTES;
 }
@@ -271,6 +279,7 @@ module.exports = {
   initialize,
   instrumentAgent,
   trackSocket,
+  trackRequest,
   getStatus,
   sampleSockets,
   refreshMonthlyCycleIfNeeded,

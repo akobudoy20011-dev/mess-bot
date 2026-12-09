@@ -1,0 +1,126 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+
+const PATCH_MARKER = "ECLIPSE_WS3_FCA_201_PROXY_ACCOUNTING_V1";
+
+function injectAfterUseStrict(source, addition, label) {
+  const marker = '"use strict";';
+  if (!source.includes(marker)) throw new Error("[ws3-fca 2.0.1] " + label + " is missing its strict-mode anchor.");
+  return source.replace(marker, marker + "\n\n" + addition);
+}
+
+function patchUtilsSource(source) {
+  if (source.includes(PATCH_MARKER)) return source;
+  const requestCalls = source.match(/\brequest\.(?:get|post)\s*\(/g) || [];
+  if (requestCalls.length !== 3) {
+    throw new Error("[ws3-fca 2.0.1] Expected exactly 3 shared request calls; found " + requestCalls.length + ".");
+  }
+  let next = injectAfterUseStrict(
+    source,
+    'const eclipseProxyUsage = require(require("path").join(process.cwd(), "messengerProxyUsage.js"));\n// ' + PATCH_MARKER,
+    "utils.js"
+  );
+  next = next.replace(/request\.(get|post)\(([^;\n]*?),\s*callback\);/g,
+    (_match, method, args) => "eclipseProxyUsage.trackRequest(request." + method + "(" + args + ", callback));");
+  const remaining = next.match(/\brequest\.(?:get|post)\s*\(/g) || [];
+  if (remaining.length !== 3 || (next.match(/eclipseProxyUsage\.trackRequest\(request\./g) || []).length !== 3) {
+    throw new Error("[ws3-fca 2.0.1] Could not wrap every shared request socket for bandwidth accounting.");
+  }
+  return next;
+}
+
+function patchMqttSource(source) {
+  if (source.includes(PATCH_MARKER)) return source;
+  if (!source.includes('var utils = require("../utils");') ||
+      !source.includes('var HttpsProxyAgent = require("https-proxy-agent");')) {
+    throw new Error("[ws3-fca 2.0.1] MQTT proxy imports did not match the verified package.");
+  }
+  let next = source.replace(
+    'var utils = require("../utils");',
+    'var utils = require("../utils");\nconst eclipseProxyUsage = require(require("path").join(process.cwd(), "messengerProxyUsage.js")); // ' + PATCH_MARKER
+  );
+  const anchor = "var agent = new HttpsProxyAgent(ctx.globalOptions.proxy);";
+  if ((next.match(/var agent = new HttpsProxyAgent\(ctx\.globalOptions\.proxy\);/g) || []).length !== 1) {
+    throw new Error("[ws3-fca 2.0.1] MQTT proxy agent construction changed; refusing an unverified patch.");
+  }
+  next = next.replace(anchor, "var agent = eclipseProxyUsage.instrumentAgent(new HttpsProxyAgent(ctx.globalOptions.proxy));");
+  return next;
+}
+
+function patchChangeAvatarSource(source) {
+  if (source.includes(PATCH_MARKER)) return source;
+  if (!source.includes('var utils = require("../utils");')) {
+    throw new Error("[ws3-fca 2.0.1] changeAvatar.js import anchor was not found.");
+  }
+  let next = source.replace(
+    'var utils = require("../utils");',
+    'var utils = require("../utils");\nconst eclipseProxyUsage = require(require("path").join(process.cwd(), "messengerProxyUsage.js"));\nconst HttpsProxyAgent = require("https-proxy-agent"); // ' + PATCH_MARKER
+  );
+  const anchor = 'Fetch.get(link, { responseType: "stream" })';
+  if ((next.match(/Fetch\.get\(link, \{ responseType: "stream" \}\)/g) || []).length !== 1) {
+    throw new Error("[ws3-fca 2.0.1] Direct image download changed; refusing an unverified proxy patch.");
+  }
+  next = next.replace(
+    anchor,
+    '(() => { const target = new URL(link); if (target.protocol !== "https:") throw new Error("Legacy image downloads require HTTPS through the configured Messenger proxy."); if (!ctx.globalOptions || typeof ctx.globalOptions.proxy !== "string" || !ctx.globalOptions.proxy) throw new Error("Legacy image downloads require the configured Messenger proxy."); const imageAgent = eclipseProxyUsage.instrumentAgent(new HttpsProxyAgent(ctx.globalOptions.proxy)); return Fetch.get(target.toString(), { responseType: "stream", httpsAgent: imageAgent, proxy: false }); })()'
+  );
+  return next;
+}
+
+function patchLegacyPackage(packageRoot, options = {}) {
+  const resolvedRoot = path.resolve(packageRoot);
+  const appRoot = path.resolve(options.appRoot || process.cwd());
+  const packageJsonPath = path.join(resolvedRoot, "package.json");
+  if (!fs.existsSync(packageJsonPath)) throw new Error("[ws3-fca 2.0.1] Package manifest was not found.");
+  const pkg = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
+  if (pkg.version !== "2.0.1") {
+    throw new Error("[ws3-fca 2.0.1] Expected package version 2.0.1; received " + String(pkg.version || "unknown") + ".");
+  }
+
+  const files = [
+    { path: path.join(resolvedRoot, "utils.js"), patch: patchUtilsSource },
+    { path: path.join(resolvedRoot, "src", "listenMqtt.js"), patch: patchMqttSource },
+    { path: path.join(resolvedRoot, "src", "changeAvatar.js"), patch: patchChangeAvatarSource },
+  ];
+  const updates = files.map(file => {
+    if (!fs.existsSync(file.path)) throw new Error("[ws3-fca 2.0.1] Required transport file missing: " + path.relative(resolvedRoot, file.path));
+    const before = fs.readFileSync(file.path, "utf8");
+    return { ...file, before, after: file.patch(before) };
+  });
+
+  // Verify that the only raw Axios GET in this published package is the now
+  // proxy-routed changeAvatar image fetch. Any new direct transport is a hard failure.
+  const sourceFiles = [];
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const target = path.join(dir, entry.name);
+      if (entry.isDirectory() && entry.name !== "node_modules") walk(target);
+      else if (entry.isFile() && /\.(?:js|cjs|mjs)$/.test(entry.name)) sourceFiles.push(target);
+    }
+  };
+  walk(resolvedRoot);
+  const directAxios = [];
+  for (const file of sourceFiles) {
+    const source = updates.find(item => item.path === file)?.after || fs.readFileSync(file, "utf8");
+    const hits = source.match(/\b(?:axios|Fetch)\s*\.\s*(?:get|post|put|patch|request)\s*\(/g) || [];
+    if (hits.length && !file.endsWith(path.join("src", "changeAvatar.js"))) {
+      directAxios.push(path.relative(resolvedRoot, file));
+    }
+  }
+  if (directAxios.length) throw new Error("[ws3-fca 2.0.1] Uncontained direct Axios transport found: " + directAxios.join(", "));
+
+  for (const update of updates) {
+    if (update.after !== update.before) fs.writeFileSync(update.path, update.after, "utf8");
+  }
+  return { version: pkg.version, patchedFiles: updates.filter(item => item.after !== item.before).map(item => path.relative(resolvedRoot, item.path)), alreadyPatched: updates.every(item => item.after === item.before), appRoot };
+}
+
+module.exports = {
+  PATCH_MARKER,
+  patchUtilsSource,
+  patchMqttSource,
+  patchChangeAvatarSource,
+  patchLegacyPackage,
+};

@@ -1,0 +1,56 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { PATCH_MARKER, patchUtilsSource, patchMqttSource, patchChangeAvatarSource } = require("../ws3FcaLegacyTransport");
+
+const utilsFixture = `"use strict";
+let request = require("request").defaults({ jar: true });
+function cleanGet(url, callback) { request.get(url, { timeout: 60000 }, callback); }
+function get(url, op, callback) { request.get(url, op, callback); }
+function post(url, op, callback) { request.post(url, op, callback); }
+`;
+const mqttFixture = `"use strict";
+var utils = require("../utils");
+var HttpsProxyAgent = require("https-proxy-agent");
+if (typeof ctx.globalOptions.proxy != "undefined") {
+  var agent = new HttpsProxyAgent(ctx.globalOptions.proxy);
+  options.wsOptions.agent = agent;
+}
+`;
+const avatarFixture = `"use strict";
+var utils = require("../utils");
+module.exports = function(defaultFuncs, api, ctx) {
+  return function changeAvt(link) {
+    var Fetch = require('axios')
+    Fetch.get(link, { responseType: "stream" }).then(data => data);
+  };
+};
+`;
+
+test("legacy shared request transport instruments every emitted socket and is idempotent", () => {
+  const patched = patchUtilsSource(utilsFixture);
+  assert.equal((patched.match(/eclipseProxyUsage\.trackRequest\(request\./g) || []).length, 3);
+  assert.match(patched, new RegExp(PATCH_MARKER));
+  assert.equal(patchUtilsSource(patched), patched);
+});
+
+test("legacy MQTT proxy agent is instrumented and patch is idempotent", () => {
+  const patched = patchMqttSource(mqttFixture);
+  assert.match(patched, /instrumentAgent\(new HttpsProxyAgent/);
+  assert.equal(patchMqttSource(patched), patched);
+});
+
+test("legacy image download is HTTPS-only and metered through the configured proxy", () => {
+  const patched = patchChangeAvatarSource(avatarFixture);
+  assert.match(patched, /target\.protocol !== "https:"/);
+  assert.match(patched, /httpsAgent: imageAgent, proxy: false/);
+  assert.match(patched, /instrumentAgent\(new HttpsProxyAgent/);
+  assert.equal(patchChangeAvatarSource(patched), patched);
+});
+
+test("legacy patch refuses changed upstream transport anchors", () => {
+  assert.throws(() => patchUtilsSource(utilsFixture.replace("request.post(url, op, callback);", "request.put(url, op, callback);")), /Expected exactly 3 shared request calls/);
+  assert.throws(() => patchMqttSource(mqttFixture.replace("var agent = new HttpsProxyAgent(ctx.globalOptions.proxy);", "var agent = new HttpsProxyAgent(proxy);")), /MQTT proxy agent construction changed/);
+  assert.throws(() => patchChangeAvatarSource(avatarFixture.replace('Fetch.get(link, { responseType: "stream" })', "Fetch.get(link)")), /Direct image download changed/);
+});
