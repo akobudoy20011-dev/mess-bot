@@ -109,7 +109,7 @@ function patchLegacyPackage(packageRoot, options = {}) {
     const source = updates.find(item => item.path === file)?.after || fs.readFileSync(file, "utf8");
     const hits = source.match(/\b(?:axios|Fetch)\s*\.\s*(?:get|post|put|patch|request)\s*\(/g) || [];
     if (file.endsWith(path.join("src", "changeAvatar.js"))) {
-      const routedImageFetch = /Fetch\\.get\\(target\\.toString\\(\\), \\{ responseType: "stream", httpsAgent: imageAgent, proxy: false \\}\\)/.test(source);
+      const routedImageFetch = /Fetch\.get\(target\.toString\(\), \{ responseType: "stream", httpsAgent: imageAgent, proxy: false \}\)/.test(source);
       if (hits.length !== 1 || !routedImageFetch) {
         directAxios.push(path.relative(resolvedRoot, file) + " (unverified image transport)");
       }
