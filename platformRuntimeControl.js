@@ -36,6 +36,10 @@ function startDiscordHealthMonitor(logger) {
       return;
     }
 
+    // Once a global 429 has tripped the circuit breaker, no health-monitor
+    // state change may silently re-enable automatic Discord login attempts.
+    if (discordRateLimitGuard.isBlocked()) return;
+
     const rateLimited = /\b429\b|global rate limit|blocked from accessing our api/i
       .test(String(status.lastError || ""));
     if (rateLimited) {
