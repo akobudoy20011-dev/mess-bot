@@ -9,6 +9,7 @@ let request = require("request").defaults({ jar: true });
 function cleanGet(url, callback) { request.get(url, { timeout: 60000 }, callback); }
 function get(url, op, callback) { request.get(url, op, callback); }
 function post(url, op, callback) { request.post(url, op, callback); }
+function postFormData(url, op, callback) { request.post(url, op, callback); }
 `;
 const mqttFixture = `"use strict";
 var utils = require("../utils");
@@ -30,7 +31,7 @@ module.exports = function(defaultFuncs, api, ctx) {
 
 test("legacy shared request transport instruments every emitted socket and is idempotent", () => {
   const patched = patchUtilsSource(utilsFixture);
-  assert.equal((patched.match(/eclipseProxyUsage\.trackRequest\(request\./g) || []).length, 3);
+  assert.equal((patched.match(/eclipseProxyUsage\.trackRequest\(request\./g) || []).length, 4);
   assert.match(patched, new RegExp(PATCH_MARKER));
   assert.equal(patchUtilsSource(patched), patched);
 });

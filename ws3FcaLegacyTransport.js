@@ -14,7 +14,7 @@ function injectAfterUseStrict(source, addition, label) {
 function patchUtilsSource(source) {
   if (source.includes(PATCH_MARKER)) return source;
   const requestCalls = source.match(/\brequest\.(?:get|post)\s*\(/g) || [];
-  if (requestCalls.length !== 3) {
+  if (requestCalls.length !== 4) {
     throw new Error("[ws3-fca 2.0.1] Expected exactly 3 shared request calls; found " + requestCalls.length + ".");
   }
   let next = injectAfterUseStrict(
@@ -25,7 +25,7 @@ function patchUtilsSource(source) {
   next = next.replace(/request\.(get|post)\(([^;\n]*?),\s*callback\);/g,
     (_match, method, args) => "eclipseProxyUsage.trackRequest(request." + method + "(" + args + ", callback));");
   const remaining = next.match(/\brequest\.(?:get|post)\s*\(/g) || [];
-  if (remaining.length !== 3 || (next.match(/eclipseProxyUsage\.trackRequest\(request\./g) || []).length !== 3) {
+  if (remaining.length !== 4 || (next.match(/eclipseProxyUsage\.trackRequest\(request\./g) || []).length !== 4) {
     throw new Error("[ws3-fca 2.0.1] Could not wrap every shared request socket for bandwidth accounting.");
   }
   return next;
