@@ -176,7 +176,6 @@ function patchLegacyPackage(packageRoot, options = {}) {
     { path: path.join(resolvedRoot, "utils.js"), patch: patchUtilsSource },
     { path: path.join(resolvedRoot, "src", "listenMqtt.js"), patch: patchMqttSource },
     { path: path.join(resolvedRoot, "src", "stopListenMqtt.js"), patch: patchStopListenMqttSource },
-    { path: path.join(resolvedRoot, "src", "stopListenMqtt.js"), patch: patchStopListenMqttSource },
     { path: path.join(resolvedRoot, "src", "changeAvatar.js"), patch: patchChangeAvatarSource },
   ];
   const updates = files.map(file => {
