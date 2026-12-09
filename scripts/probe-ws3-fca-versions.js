@@ -53,6 +53,10 @@ try {
     if (version === "2.0.1") {
       const { patchLegacyPackage } = require("../ws3FcaLegacyTransport");
       legacyPatchResult = patchLegacyPackage(packageRoot, { appRoot: process.cwd() });
+      for (const relative of ["utils.js", "src/listenMqtt.js", "src/changeAvatar.js"]) {
+        const checked = spawnSync(process.execPath, ["--check", path.join(packageRoot, relative)], { encoding: "utf8" });
+        if (checked.status !== 0) throw new Error("Patched ws3-fca@2.0.1 syntax check failed for " + relative + ": " + (checked.stderr || checked.stdout));
+      }
       const repeatPatchResult = patchLegacyPackage(packageRoot, { appRoot: process.cwd() });
       if (!repeatPatchResult.alreadyPatched) throw new Error("Legacy transport patch is not idempotent.");
       legacyPatchResult.idempotent = repeatPatchResult.alreadyPatched;
