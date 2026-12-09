@@ -91,7 +91,7 @@ function patchMqttSource(source) {
 
     const endAnchor = "  mqttClient.on('disconnect', () => {});\n}";
     if (!next.includes(endAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT listener end anchor changed.");
-    next = next.replace(endAnchor, "  mqttClient.on('disconnect', () => {});\n  return stopListening;\n}");
+    next = next.replace(endAnchor, "  mqttClient.on('disconnect', () => {});\n}");
   }
 
   return next;

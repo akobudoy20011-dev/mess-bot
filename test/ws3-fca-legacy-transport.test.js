@@ -69,7 +69,6 @@ test("legacy MQTT proxy agent is instrumented and patch is idempotent", () => {
   assert.match(patched, /api\.stopListenMqtt = stopListening/);
   assert.match(patched, /ctx\.stopListenMqtt !== stopListening/);
   assert.match(patched, /stopListening\(\);\s*listenMqtt/);
-  assert.match(patched, /return stopListening/);
   assert.match(patched, /readyTimeout = setTimeout/);
   assert.equal(patchMqttSource(patched), patched);
 });
