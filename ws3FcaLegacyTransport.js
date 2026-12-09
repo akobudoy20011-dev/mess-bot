@@ -54,7 +54,7 @@ function patchMqttSource(source) {
   if (!next.includes(LISTENER_STOP_MARKER)) {
     const listenEntryAnchor = "function listenMqtt(defaultFuncs, api, ctx, globalCallback) {";
     if (!next.includes(listenEntryAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT listener entry point changed.");
-    next = next.replace(listenEntryAnchor, listenEntryAnchor + "\n  if (ctx.__eclipseMqttStopRequested) return;");
+    next = next.replace(listenEntryAnchor, listenEntryAnchor + "\n  if (ctx.__eclipseMqttStopRequested) return;\n  const listenerGeneration = ctx.__eclipseMqttGeneration || 0;");
     const clientAnchor = "  var mqttClient = ctx.mqttClient;";
     if ((next.match(/  var mqttClient = ctx\.mqttClient;/g) || []).length !== 1) {
       throw new Error("[ws3-fca 2.0.1] MQTT client lifecycle anchor changed.");
@@ -85,7 +85,7 @@ function patchMqttSource(source) {
     const timeoutPattern = /const rTimeout = setTimeout\(\(\) => \{\s*mqttClient\.end\(\);\s*listenMqtt\(defaultFuncs, api, ctx, globalCallback\);\s*\}, 3000\);\s*ctx\.tmsWait = \(\) => \{\s*clearTimeout\(rTimeout\);/;
     if (!timeoutPattern.test(next)) throw new Error("[ws3-fca 2.0.1] MQTT readiness timeout changed.");
     next = next.replace(timeoutPattern,
-      'readyTimeout = setTimeout(() => {\n      readyTimeout = null;\n      if (stopped || ctx.__eclipseMqttStopRequested || ctx.mqttClient !== mqttClient) return;\n      stopListening();\n      listenMqtt(defaultFuncs, api, ctx, globalCallback);\n    }, 3000);\n    const tmsWait = () => {\n      if (readyTimeout) { clearTimeout(readyTimeout); readyTimeout = null; }'
+      'readyTimeout = setTimeout(() => {\n      readyTimeout = null;\n      if (stopped || ctx.__eclipseMqttStopRequested || listenerGeneration !== (ctx.__eclipseMqttGeneration || 0) || ctx.mqttClient !== mqttClient) return;\n      stopListening();\n      listenMqtt(defaultFuncs, api, ctx, globalCallback);\n    }, 3000);\n    const tmsWait = () => {\n      if (readyTimeout) { clearTimeout(readyTimeout); readyTimeout = null; }'
     );
     const tmsEndAnchor = "      delete ctx.tmsWait;\n    };";
     if (!next.includes(tmsEndAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT ready callback ending changed.");
@@ -93,15 +93,19 @@ function patchMqttSource(source) {
       "      delete ctx.tmsWait;\n    };\n    tmsWait.__eclipseMqttClient = mqttClient;\n    ctx.tmsWait = tmsWait;"
     );
 
+    const getSeqFunctionAnchor = "  getSeqID = function getSeqID() {";
+    if (!next.includes(getSeqFunctionAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT sequence-ID function changed.");
+    next = next.replace(getSeqFunctionAnchor, getSeqFunctionAnchor + "\n    const generation = ctx.__eclipseMqttGeneration || 0;");
+
     const getSeqAnchor = '        if (utils.getType(resData) != "Array")';
     if ((next.match(/if \(utils\.getType\(resData\) != "Array"\)/g) || []).length !== 1) {
       throw new Error("[ws3-fca 2.0.1] MQTT sequence-ID callback changed.");
     }
-    next = next.replace(getSeqAnchor, "        if (ctx.__eclipseMqttStopRequested) return;\n" + getSeqAnchor);
+    next = next.replace(getSeqAnchor, "        if (ctx.__eclipseMqttStopRequested || generation !== (ctx.__eclipseMqttGeneration || 0)) return;\n" + getSeqAnchor);
 
     const apiStartAnchor = "  return async (callback) => {";
     if (!next.includes(apiStartAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT listener API wrapper changed.");
-    next = next.replace(apiStartAnchor, apiStartAnchor + "\n    ctx.__eclipseMqttStopRequested = false;");
+    next = next.replace(apiStartAnchor, apiStartAnchor + "\n    ctx.__eclipseMqttGeneration = (ctx.__eclipseMqttGeneration || 0) + 1;\n    ctx.__eclipseMqttStopRequested = false;");
 
     const endAnchor = "  mqttClient.on('disconnect', () => {});\n}";
     if (!next.includes(endAnchor)) throw new Error("[ws3-fca 2.0.1] MQTT listener end anchor changed.");
@@ -123,6 +127,7 @@ function patchStopListenMqttSource(source) {
     "module.exports = function (defaultFuncs, api, ctx) {",
     "  return function stopListenMqtt() {",
     "    ctx.__eclipseMqttStopRequested = true;",
+    "    ctx.__eclipseMqttGeneration = (ctx.__eclipseMqttGeneration || 0) + 1;",
     "    if (typeof ctx.stopListenMqtt === \"function\") return ctx.stopListenMqtt();",
     "    const client = ctx.mqttClient;",
     "    if (!client) return true;",
