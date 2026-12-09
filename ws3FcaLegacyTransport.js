@@ -34,7 +34,7 @@ function patchUtilsSource(source) {
 function patchMqttSource(source) {
   if (source.includes(PATCH_MARKER)) return source;
   if (!source.includes('var utils = require("../utils");') ||
-      !source.includes('var HttpsProxyAgent = require("https-proxy-agent");')) {
+      !/var HttpsProxyAgent = require\([\'"]https-proxy-agent[\'"]\);/.test(source)) {
     throw new Error("[ws3-fca 2.0.1] MQTT proxy imports did not match the verified package.");
   }
   let next = source.replace(
