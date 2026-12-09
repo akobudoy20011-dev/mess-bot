@@ -42,6 +42,24 @@ function normalizeReactionConfig(value = {}) {
 }
 
 async function loadMessengerProxyMode() {
+  // Bring up the persistent bandwidth meter before reading the optional
+  // dashboard preference. A preference-table/query failure must not leave
+  // the meter uninitialized and make every later Messenger login look like
+  // an unexplained "meter not ready" block.
+  setMessengerProxyEnabled(true);
+  process.env.ECLIPSE_MESSENGER_PROXY_MODE = "proxy";
+  try {
+    await messengerProxyUsage.initialize(db, {
+      onLimit: status => pushDashboardEvent("proxy", "Messenger proxy bandwidth safety cap reached. New logins are blocked until the next monthly cycle or owner review.", { failure_kind: "proxy_bandwidth_hard_stop", used_bytes: status.used_bytes }),
+      onWarning: (level, status) => pushDashboardEvent("proxy", level === "critical" ? "Messenger proxy bandwidth usage is critical (1.7 GB of 2 GB). New connections will stop at 1.8 GB." : "Messenger proxy bandwidth reached 1.4 GB of 2 GB.", { failure_kind: "proxy_bandwidth_" + level, used_bytes: status.used_bytes })
+    });
+  } catch (error) {
+    // isAllowed() remains false when initialization fails: never bypass the
+    // cap or permit proxy traffic without durable accounting.
+    console.error("[PROXY USAGE] Bandwidth meter initialization failed; Messenger proxy login remains blocked:", error?.message || error);
+    return true;
+  }
+
   try {
     await db.query(
       `CREATE TABLE IF NOT EXISTS eclipse_dashboard_preferences (
@@ -58,10 +76,6 @@ async function loadMessengerProxyMode() {
     const enabled = rows[0]?.preference_value !== false;
     setMessengerProxyEnabled(enabled);
     process.env.ECLIPSE_MESSENGER_PROXY_MODE = enabled ? "proxy" : "direct";
-    await messengerProxyUsage.initialize(db, {
-      onLimit: status => pushDashboardEvent("proxy", "Messenger proxy bandwidth safety cap reached. New logins are blocked until the next monthly cycle or owner review.", { failure_kind: "proxy_bandwidth_hard_stop", used_bytes: status.used_bytes }),
-      onWarning: (level, status) => pushDashboardEvent("proxy", level === "critical" ? "Messenger proxy bandwidth usage is critical (1.7 GB of 2 GB). New connections will stop at 1.8 GB." : "Messenger proxy bandwidth reached 1.4 GB of 2 GB.", { failure_kind: "proxy_bandwidth_" + level, used_bytes: status.used_bytes })
-    });
     console.log("[PROXY] Active Messenger network mode: " + (enabled ? "PROXY" : "RENDER DIRECT"));
     return enabled;
   } catch (error) {
