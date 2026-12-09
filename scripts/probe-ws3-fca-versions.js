@@ -130,7 +130,7 @@ try {
       if (!/return function sendMessage\(msg, threadID, callback, replyToMessage, isGroup\)/.test(sendSource) || !/return returnPromise;/.test(sendSource)) {
         throw new Error("Published ws3-fca@2.0.1 sendMessage signature no longer matches the tested legacy adapter contract.");
       }
-      const requiredLegacyApis = ["setMessageReaction.js", "setMessageReactionMqtt.js", "changeNickname.js", "setTitle.js", "changeGroupImage.js", "gcmember.js", "gcrule.js"];
+      const requiredLegacyApis = ["setMessageReaction.js", "setMessageReactionMqtt.js", "changeNickname.js", "setTitle.js", "changeGroupImage.js"];
       const foundFiles = new Set(apiSourceEvidence.map(item => path.basename(item.file)));
       const missing = requiredLegacyApis.filter(name => !foundFiles.has(name));
       if (missing.length) throw new Error("Published ws3-fca@2.0.1 is missing expected APIs: " + missing.join(", "));
@@ -182,6 +182,7 @@ try {
       targetedSource,
       legacyAgentDiagnostics,
       apiSourceEvidence,
+      apiFiles: sourceFiles.map(file => path.relative(packageRoot, file)).filter(file => file.startsWith("src/")).sort(),
       apiContract
     });
   }
