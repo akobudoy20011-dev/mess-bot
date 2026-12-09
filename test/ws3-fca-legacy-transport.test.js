@@ -18,6 +18,33 @@ if (typeof ctx.globalOptions.proxy != "undefined") {
   var agent = new HttpsProxyAgent(ctx.globalOptions.proxy);
   options.wsOptions.agent = agent;
 }
+var mqttClient = ctx.mqttClient;
+function stopListening() {
+  if (mqttClient) {
+    mqttClient.end(false, function(...data) {
+      ctx.mqttClient = null;
+      mqttClient = null;
+    });
+  }
+}
+mqttClient.on('error', function(err) {
+  stopListening();
+});
+mqttClient.on('connect', () => {
+  topics.forEach(topicsub => mqttClient.subscribe(topicsub));
+  const rTimeout = setTimeout(() => {
+    mqttClient.end();
+    listenMqtt(defaultFuncs, api, ctx, globalCallback);
+  }, 3000);
+  ctx.tmsWait = () => {
+    clearTimeout(rTimeout);
+    delete ctx.tmsWait;
+  };
+});
+mqttClient.on('message', (topic, message, _packet) => {});
+mqttClient.on('close', () => {});
+mqttClient.on('disconnect', () => {});
+}
 `;
 const avatarFixture = `"use strict";
 var utils = require("../utils");
@@ -52,6 +79,6 @@ test("legacy image download is HTTPS-only and metered through the configured pro
 
 test("legacy patch refuses changed upstream transport anchors", () => {
   assert.throws(() => patchUtilsSource(utilsFixture.replace("request.post(url, op, callback);", "request.put(url, op, callback);")), /Expected exactly 4 shared request calls/);
-  assert.throws(() => patchMqttSource(mqttFixture.replace("var agent = new HttpsProxyAgent(ctx.globalOptions.proxy);", "var agent = new HttpsProxyAgent(proxy);")), /MQTT proxy agent construction changed/);
+  assert.throws(() => patchMqttSource(mqttFixture.replace("var agent = new HttpsProxyAgent(ctx.globalOptions.proxy);", "var agent = new HttpsProxyAgent(proxy);")), /MQTT proxy agent construction changed/);\n  assert.throws(() => patchMqttSource(mqttFixture.replace("const rTimeout = setTimeout", "const timeout = setTimeout")), /MQTT readiness timeout changed/);
   assert.throws(() => patchChangeAvatarSource(avatarFixture.replace('Fetch.get(link, { responseType: "stream" })', "Fetch.get(link)")), /Direct image download changed/);
 });
