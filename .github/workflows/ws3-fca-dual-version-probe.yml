@@ -1,5 +1,10 @@
 name: ws3-fca dual-version package probe
 on:
+  push:
+    branches: [test/ws3-fca-dual-version-runtime-probe]
+    paths:
+      - "scripts/probe-ws3-fca-versions.js"
+      - ".github/workflows/ws3-fca-dual-version-probe.yml"
   pull_request:
     branches: [main]
     paths:
