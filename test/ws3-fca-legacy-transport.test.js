@@ -66,6 +66,11 @@ test("legacy shared request transport instruments every emitted socket and is id
 test("legacy MQTT proxy agent is instrumented and patch is idempotent", () => {
   const patched = patchMqttSource(mqttFixture);
   assert.match(patched, /instrumentAgent\(new HttpsProxyAgent/);
+  assert.match(patched, /api\.stopListenMqtt = stopListening/);
+  assert.match(patched, /ctx\.stopListenMqtt !== stopListening/);
+  assert.match(patched, /stopListening\(\);\s*listenMqtt/);
+  assert.match(patched, /return stopListening/);
+  assert.match(patched, /readyTimeout = setTimeout/);
   assert.equal(patchMqttSource(patched), patched);
 });
 
