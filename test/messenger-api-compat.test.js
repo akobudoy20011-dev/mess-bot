@@ -369,3 +369,41 @@ test("legacy ws3-fca 2.0.1 reaction callbacks work with shared reaction helpers"
     ["mqtt", "😂", "message-2", "group-1"],
   ]);
 });
+
+
+test("legacy callback adapter waits for callbacks even when the API uses rest arguments", async () => {
+  const { invokeLegacy } = require("../ws3FcaLegacyApiAdapter");
+  let callbackCompleted = false;
+  const api = {
+    callbackOnly: (...args) => {
+      const callback = args[args.length - 1];
+      setTimeout(() => {
+        callbackCompleted = true;
+        callback(null, { ok: true });
+      }, 15);
+    },
+  };
+  const result = await invokeLegacy(api, "callbackOnly", [], 250);
+  assert.equal(callbackCompleted, true);
+  assert.deepEqual(result, { ok: true });
+});
+
+test("legacy callback adapter times out instead of falsely succeeding when callback never arrives", async () => {
+  const { invokeLegacy } = require("../ws3FcaLegacyApiAdapter");
+  const api = { callbackOnly: (..._args) => undefined };
+  await assert.rejects(
+    invokeLegacy(api, "callbackOnly", [], 10),
+    /ws3-fca@2.0.1 API timed out: callbackOnly/
+  );
+});
+
+test("legacy callback adapter propagates callback errors", async () => {
+  const { invokeLegacy } = require("../ws3FcaLegacyApiAdapter");
+  const api = {
+    callbackOnly: (...args) => args[args.length - 1](new Error("Messenger rejected operation")),
+  };
+  await assert.rejects(
+    invokeLegacy(api, "callbackOnly", [], 100),
+    /Messenger rejected operation/
+  );
+});
