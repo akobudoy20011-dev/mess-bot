@@ -82,6 +82,13 @@ function createWs3FcaLegacyApiAdapter(api) {
           return { type: "gc_rule_update", action: normalizedAction, userID: targetID, threadID: groupID };
         };
       }
+      if (property === "sendTypingIndicator" && typeof target.sendTypingIndicator === "function") {
+        return (sendTyping, threadID, callback) => {
+          const pending = invokeLegacy(target, "sendTypingIndicator", [Boolean(sendTyping), String(threadID)]);
+          if (typeof callback === "function") pending.then(value => callback(null, value), callback);
+          return pending;
+        };
+      }
       if (property === "setMessageReaction" && typeof target.setMessageReaction === "function") {
         return (reaction, messageID, callback) => {
           const pending = invokeLegacy(target, "setMessageReaction", [reaction, String(messageID)]);
