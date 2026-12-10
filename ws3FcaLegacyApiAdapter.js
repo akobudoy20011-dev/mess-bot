@@ -1,12 +1,43 @@
 "use strict";
 
 /**
- * Normalize ws3-fca@2.0.1 to the 3.5.2 API shape used by ECLIPSE.
- * The legacy sendMessage signature is:
- *   sendMessage(message, threadID, callback, replyToMessageID, isGroup)
- * The current signature is:
- *   sendMessage(message, threadID, replyToMessageID, isSingleUser)
+ * Normalize ws3-fca@2.0.1 to the Promise/callback surface used by ECLIPSE.
+ * The legacy package uses callback-based group/reaction APIs and a different
+ * sendMessage argument order.
  */
+const LEGACY_CALL_TIMEOUT_MS = 15000;
+
+function invokeLegacy(api, method, args, timeoutMs = LEGACY_CALL_TIMEOUT_MS) {
+  if (typeof api?.[method] !== "function") {
+    return Promise.reject(new Error("ws3-fca@2.0.1 API method unavailable: " + method));
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => finish(new Error("ws3-fca@2.0.1 API timed out: " + method)), timeoutMs);
+    timer.unref?.();
+    function finish(error, value) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error);
+      else resolve(value ?? null);
+    }
+    const callback = (error, value) => finish(error, value);
+    try {
+      const result = Reflect.apply(api[method], api, [...args, callback]);
+      if (result && typeof result.then === "function") {
+        result.then(value => finish(null, value), error => finish(error));
+      } else if (api[method].length <= args.length && result !== undefined) {
+        finish(null, result);
+      } else if (api[method].length <= args.length) {
+        finish(null, undefined);
+      }
+    } catch (error) {
+      finish(error);
+    }
+  });
+}
+
 function createWs3FcaLegacyApiAdapter(api) {
   if (!api || (typeof api !== "object" && typeof api !== "function")) {
     throw new TypeError("A ws3-fca@2.0.1 API object is required.");
@@ -32,9 +63,9 @@ function createWs3FcaLegacyApiAdapter(api) {
           const groupID = String(threadID || "");
           if (!groupID) throw new TypeError("Legacy group membership requires a thread ID.");
           if (normalizedAction === "add") {
-            await Reflect.apply(target.addUserToGroup, target, [ids, groupID]);
+            await invokeLegacy(target, "addUserToGroup", [ids, groupID]);
           } else {
-            for (const id of ids) await Reflect.apply(target.removeUserFromGroup, target, [id, groupID]);
+            for (const id of ids) await invokeLegacy(target, "removeUserFromGroup", [id, groupID]);
           }
           return { type: "gc_member_update", action: normalizedAction, userIDs: ids, threadID: groupID };
         };
@@ -47,9 +78,16 @@ function createWs3FcaLegacyApiAdapter(api) {
           const targetID = String(userID || "");
           const groupID = String(threadID || "");
           if (!targetID || !groupID) throw new TypeError("Legacy group-admin changes require user and thread IDs.");
-          await Reflect.apply(target.changeAdminStatus, target, [groupID, [targetID], normalizedAction === "admin"]);
+          await invokeLegacy(target, "changeAdminStatus", [groupID, [targetID], normalizedAction === "admin"]);
           return { type: "gc_rule_update", action: normalizedAction, userID: targetID, threadID: groupID };
         };
+      }
+      if (property === "setMessageReaction" && typeof target.setMessageReaction === "function") {
+        return (reaction, messageID) => invokeLegacy(target, "setMessageReaction", [reaction, String(messageID)]);
+      }
+      if (property === "setMessageReactionMqtt" && typeof target.setMessageReactionMqtt === "function") {
+        return (reaction, messageID, threadID) =>
+          invokeLegacy(target, "setMessageReactionMqtt", [reaction, String(messageID), String(threadID)]);
       }
       if (property === "sendMessage") {
         return function sendMessage(message, threadID, replyToMessageID, isSingleUser = false) {
@@ -72,4 +110,4 @@ function createWs3FcaLegacyApiAdapter(api) {
   });
 }
 
-module.exports = { createWs3FcaLegacyApiAdapter };
+module.exports = { createWs3FcaLegacyApiAdapter, invokeLegacy };
