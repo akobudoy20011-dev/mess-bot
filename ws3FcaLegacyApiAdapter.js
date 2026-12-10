@@ -83,11 +83,18 @@ function createWs3FcaLegacyApiAdapter(api) {
         };
       }
       if (property === "setMessageReaction" && typeof target.setMessageReaction === "function") {
-        return (reaction, messageID) => invokeLegacy(target, "setMessageReaction", [reaction, String(messageID)]);
+        return (reaction, messageID, callback) => {
+          const pending = invokeLegacy(target, "setMessageReaction", [reaction, String(messageID)]);
+          if (typeof callback === "function") pending.then(value => callback(null, value), callback);
+          return pending;
+        };
       }
       if (property === "setMessageReactionMqtt" && typeof target.setMessageReactionMqtt === "function") {
-        return (reaction, messageID, threadID) =>
-          invokeLegacy(target, "setMessageReactionMqtt", [reaction, String(messageID), String(threadID)]);
+        return (reaction, messageID, threadID, callback) => {
+          const pending = invokeLegacy(target, "setMessageReactionMqtt", [reaction, String(messageID), String(threadID)]);
+          if (typeof callback === "function") pending.then(value => callback(null, value), callback);
+          return pending;
+        };
       }
       if (property === "sendMessage") {
         return function sendMessage(message, threadID, replyToMessageID, isSingleUser = false) {
