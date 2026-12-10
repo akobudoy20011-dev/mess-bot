@@ -62,11 +62,11 @@ function createWs3FcaLegacyApiAdapter(api) {
           if (!ids.length || ids.some(id => !id)) throw new TypeError("Legacy group membership requires at least one user ID.");
           const groupID = String(threadID || "");
           if (!groupID) throw new TypeError("Legacy group membership requires a thread ID.");
-          if (normalizedAction === "add") {
-            await invokeLegacy(target, "addUserToGroup", [ids, groupID]);
-          } else {
-            for (const id of ids) await invokeLegacy(target, "removeUserFromGroup", [id, groupID]);
-          }
+          const method = normalizedAction === "add" ? "addUserToGroup" : "removeUserFromGroup";
+          // ws3-fca@2.0.1 exposes one user ID per call for both operations.
+          // Process batches sequentially so a partial failure is surfaced and
+          // no later member operation is silently skipped or reordered.
+          for (const id of ids) await invokeLegacy(target, method, [id, groupID]);
           return { type: "gc_member_update", action: normalizedAction, userIDs: ids, threadID: groupID };
         };
       }
