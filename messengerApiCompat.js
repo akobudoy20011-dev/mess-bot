@@ -87,6 +87,15 @@ function setMessageReactionMqtt(api, reaction, messageID, threadID, options = {}
       [reaction, String(messageID), String(threadID), finish], timeoutMs);
   }
 
+  if (raw?.__eclipseFcaEngineVersion === "2.0.1") {
+    try {
+      const result = await Promise.resolve(method.call(raw, reaction, String(messageID), String(threadID)));
+      return { published: true, acknowledged: true, transport: "mqtt", result };
+    } catch (error) {
+      throw error;
+    }
+  }
+
   try {
     method.call(raw, reaction, String(messageID), String(threadID));
     return Promise.resolve({ published: true, acknowledged: false, transport: "mqtt" });
