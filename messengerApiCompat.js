@@ -72,7 +72,7 @@ function setMessageReaction(api, reaction, messageID, options = {}) {
   ), timeoutMs);
 }
 
-function setMessageReactionMqtt(api, reaction, messageID, threadID, options = {}) {
+async function setMessageReactionMqtt(api, reaction, messageID, threadID, options = {}) {
   const raw = rawApi(api);
   const method = api?.__eclipseTrafficProxy === true ? api.setMessageReactionMqtt : raw?.setMessageReactionMqtt;
   if (typeof method !== "function") {
@@ -85,6 +85,15 @@ function setMessageReactionMqtt(api, reaction, messageID, threadID, options = {}
     const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : DEFAULT_TIMEOUT_MS;
     return createCall(api, "setMessageReactionMqtt", finish =>
       [reaction, String(messageID), String(threadID), finish], timeoutMs);
+  }
+
+  if (raw?.__eclipseFcaEngineVersion === "2.0.1") {
+    try {
+      const result = await Promise.resolve(method.call(raw, reaction, String(messageID), String(threadID)));
+      return { published: true, acknowledged: true, transport: "mqtt", result };
+    } catch (error) {
+      throw error;
+    }
   }
 
   try {

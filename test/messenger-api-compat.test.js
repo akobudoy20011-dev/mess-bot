@@ -243,7 +243,7 @@ test("legacy adapter maps old group membership and admin APIs to current helpers
   const admins = new Set();
   const api = createWs3FcaLegacyApiAdapter({
     sendMessage: () => Promise.resolve({ ok: true }),
-    addUserToGroup: async (ids, threadID) => { calls.push(["add", ids, threadID]); },
+    addUserToGroup: async (id, threadID) => { calls.push(["add", id, threadID]); },
     removeUserFromGroup: async (id, threadID) => { calls.push(["remove", id, threadID]); },
     changeAdminStatus: async (threadID, ids, status) => {
       calls.push(["admin", threadID, ids, status]);
@@ -262,7 +262,8 @@ test("legacy adapter maps old group membership and admin APIs to current helpers
   assert.equal(promoted.verified, true);
   assert.equal(demoted.verified, true);
   assert.deepEqual(calls, [
-    ["add", ["u1", "u2"], "g1"],
+    ["add", "u1", "g1"],
+    ["add", "u2", "g1"],
     ["remove", "u1", "g1"],
     ["remove", "u2", "g1"],
     ["admin", "g1", ["u3"], true],
@@ -303,4 +304,127 @@ test("legacy HTTP title and nickname APIs do not require an MQTT listener", asyn
   });
   await setGroupTitle(api, "Legacy title", "group-2");
   await changeNickname(api, "Legacy nick", "group-2", "user-2");
+});
+
+
+test("legacy ws3-fca 2.0.1 callback APIs settle group add, kick, promote and demote", async () => {
+  const { createWs3FcaLegacyApiAdapter } = require("../ws3FcaLegacyApiAdapter");
+  const calls = [];
+  const admins = new Set(["admin-1"]);
+  const api = createWs3FcaLegacyApiAdapter({
+    sendMessage: () => Promise.resolve({ ok: true }),
+    addUserToGroup: (id, threadID, callback) => {
+      calls.push(["add", id, threadID]);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+    removeUserFromGroup: (id, threadID, callback) => {
+      calls.push(["remove", id, threadID]);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+    changeAdminStatus: (threadID, ids, status, callback) => {
+      calls.push(["admin", threadID, ids, status]);
+      for (const id of ids) status ? admins.add(id) : admins.delete(id);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+    getThreadInfo: async threadID => ({
+      threadID, adminIDs: [...admins].map(id => ({ id })),
+    }),
+  });
+
+  await changeGroupMember(api, "add", ["u1", "u2"], "g1");
+  await changeGroupMember(api, "remove", ["u1", "u2"], "g1");
+  const promoted = await changeGroupAdminStatus(api, "promote", "u3", "g1", { attempts: 1, intervalMs: 0 });
+  const demoted = await changeGroupAdminStatus(api, "demote", "u3", "g1", { attempts: 1, intervalMs: 0 });
+
+  assert.equal(promoted.verified, true);
+  assert.equal(demoted.verified, true);
+  assert.deepEqual(calls, [
+    ["add", "u1", "g1"],
+    ["add", "u2", "g1"],
+    ["remove", "u1", "g1"],
+    ["remove", "u2", "g1"],
+    ["admin", "g1", ["u3"], true],
+    ["admin", "g1", ["u3"], false],
+  ]);
+});
+
+test("legacy ws3-fca 2.0.1 reaction callbacks work with shared reaction helpers", async () => {
+  const { createWs3FcaLegacyApiAdapter } = require("../ws3FcaLegacyApiAdapter");
+  const calls = [];
+  const api = createWs3FcaLegacyApiAdapter({
+    sendMessage: () => Promise.resolve(true),
+    setMessageReaction: (reaction, messageID, callback) => {
+      calls.push(["reaction", reaction, messageID]);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+    setMessageReactionMqtt: (reaction, messageID, threadID, callback) => {
+      calls.push(["mqtt", reaction, messageID, threadID]);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+  });
+
+  await setMessageReaction(api, "😂", "message-1");
+  const mqtt = await setMessageReactionMqtt(api, "😂", "message-2", "group-1");
+  assert.equal(mqtt.acknowledged, true);
+  assert.deepEqual(calls, [
+    ["reaction", "😂", "message-1"],
+    ["mqtt", "😂", "message-2", "group-1"],
+  ]);
+});
+
+
+test("legacy callback adapter waits for callbacks even when the API uses rest arguments", async () => {
+  const { invokeLegacy } = require("../ws3FcaLegacyApiAdapter");
+  let callbackCompleted = false;
+  const api = {
+    callbackOnly: (...args) => {
+      const callback = args[args.length - 1];
+      setTimeout(() => {
+        callbackCompleted = true;
+        callback(null, { ok: true });
+      }, 15);
+    },
+  };
+  const result = await invokeLegacy(api, "callbackOnly", [], 250);
+  assert.equal(callbackCompleted, true);
+  assert.deepEqual(result, { ok: true });
+});
+
+test("legacy callback adapter times out instead of falsely succeeding when callback never arrives", async () => {
+  const { invokeLegacy } = require("../ws3FcaLegacyApiAdapter");
+  const api = { callbackOnly: (..._args) => undefined };
+  await assert.rejects(
+    invokeLegacy(api, "callbackOnly", [], 10),
+    /ws3-fca@2.0.1 API timed out: callbackOnly/
+  );
+});
+
+test("legacy callback adapter propagates callback errors", async () => {
+  const { invokeLegacy } = require("../ws3FcaLegacyApiAdapter");
+  const api = {
+    callbackOnly: (...args) => args[args.length - 1](new Error("Messenger rejected operation")),
+  };
+  await assert.rejects(
+    invokeLegacy(api, "callbackOnly", [], 100),
+    /Messenger rejected operation/
+  );
+});
+
+
+test("legacy ws3-fca 2.0.1 typing indicator callbacks expose a Promise contract", async () => {
+  const { createWs3FcaLegacyApiAdapter } = require("../ws3FcaLegacyApiAdapter");
+  const calls = [];
+  const api = createWs3FcaLegacyApiAdapter({
+    sendMessage: () => Promise.resolve(true),
+    sendTypingIndicator: (active, threadID, callback) => {
+      calls.push([active, threadID]);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+  });
+  const result = await api.sendTypingIndicator(true, "group-typing");
+  assert.deepEqual(result, { ok: true });
+  await new Promise((resolve, reject) => {
+    api.sendTypingIndicator(false, "group-typing", error => error ? reject(error) : resolve());
+  });
+  assert.deepEqual(calls, [[true, "group-typing"], [false, "group-typing"]]);
 });
