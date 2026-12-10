@@ -304,3 +304,68 @@ test("legacy HTTP title and nickname APIs do not require an MQTT listener", asyn
   await setGroupTitle(api, "Legacy title", "group-2");
   await changeNickname(api, "Legacy nick", "group-2", "user-2");
 });
+
+
+test("legacy ws3-fca 2.0.1 callback APIs settle group add, kick, promote and demote", async () => {
+  const { createWs3FcaLegacyApiAdapter } = require("../ws3FcaLegacyApiAdapter");
+  const calls = [];
+  const admins = new Set(["admin-1"]);
+  const api = createWs3FcaLegacyApiAdapter({
+    sendMessage: () => Promise.resolve({ ok: true }),
+    addUserToGroup: (ids, threadID, callback) => {
+      calls.push(["add", ids, threadID]);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+    removeUserFromGroup: (id, threadID, callback) => {
+      calls.push(["remove", id, threadID]);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+    changeAdminStatus: (threadID, ids, status, callback) => {
+      calls.push(["admin", threadID, ids, status]);
+      for (const id of ids) status ? admins.add(id) : admins.delete(id);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+    getThreadInfo: (threadID, callback) => setImmediate(() => callback(null, {
+      threadID, adminIDs: [...admins].map(id => ({ id })),
+    })),
+  });
+
+  await changeGroupMember(api, "add", ["u1", "u2"], "g1");
+  await changeGroupMember(api, "remove", ["u1", "u2"], "g1");
+  const promoted = await changeGroupAdminStatus(api, "promote", "u3", "g1", { attempts: 1, intervalMs: 0 });
+  const demoted = await changeGroupAdminStatus(api, "demote", "u3", "g1", { attempts: 1, intervalMs: 0 });
+
+  assert.equal(promoted.verified, true);
+  assert.equal(demoted.verified, true);
+  assert.deepEqual(calls, [
+    ["add", ["u1", "u2"], "g1"],
+    ["remove", "u1", "g1"],
+    ["remove", "u2", "g1"],
+    ["admin", "g1", ["u3"], true],
+    ["admin", "g1", ["u3"], false],
+  ]);
+});
+
+test("legacy ws3-fca 2.0.1 reaction callbacks work with shared reaction helpers", async () => {
+  const { createWs3FcaLegacyApiAdapter } = require("../ws3FcaLegacyApiAdapter");
+  const calls = [];
+  const api = createWs3FcaLegacyApiAdapter({
+    sendMessage: () => Promise.resolve(true),
+    setMessageReaction: (reaction, messageID, callback) => {
+      calls.push(["reaction", reaction, messageID]);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+    setMessageReactionMqtt: (reaction, messageID, threadID, callback) => {
+      calls.push(["mqtt", reaction, messageID, threadID]);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+  });
+
+  await setMessageReaction(api, "😂", "message-1");
+  const mqtt = await setMessageReactionMqtt(api, "😂", "message-2", "group-1");
+  assert.equal(mqtt.acknowledged, true);
+  assert.deepEqual(calls, [
+    ["reaction", "😂", "message-1"],
+    ["mqtt", "😂", "message-2", "group-1"],
+  ]);
+});
