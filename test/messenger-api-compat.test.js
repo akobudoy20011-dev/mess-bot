@@ -243,7 +243,7 @@ test("legacy adapter maps old group membership and admin APIs to current helpers
   const admins = new Set();
   const api = createWs3FcaLegacyApiAdapter({
     sendMessage: () => Promise.resolve({ ok: true }),
-    addUserToGroup: async (ids, threadID) => { calls.push(["add", ids, threadID]); },
+    addUserToGroup: async (id, threadID) => { calls.push(["add", id, threadID]); },
     removeUserFromGroup: async (id, threadID) => { calls.push(["remove", id, threadID]); },
     changeAdminStatus: async (threadID, ids, status) => {
       calls.push(["admin", threadID, ids, status]);
@@ -262,7 +262,8 @@ test("legacy adapter maps old group membership and admin APIs to current helpers
   assert.equal(promoted.verified, true);
   assert.equal(demoted.verified, true);
   assert.deepEqual(calls, [
-    ["add", ["u1", "u2"], "g1"],
+    ["add", "u1", "g1"],
+    ["add", "u2", "g1"],
     ["remove", "u1", "g1"],
     ["remove", "u2", "g1"],
     ["admin", "g1", ["u3"], true],
@@ -312,8 +313,8 @@ test("legacy ws3-fca 2.0.1 callback APIs settle group add, kick, promote and dem
   const admins = new Set(["admin-1"]);
   const api = createWs3FcaLegacyApiAdapter({
     sendMessage: () => Promise.resolve({ ok: true }),
-    addUserToGroup: (ids, threadID, callback) => {
-      calls.push(["add", ids, threadID]);
+    addUserToGroup: (id, threadID, callback) => {
+      calls.push(["add", id, threadID]);
       setImmediate(() => callback(null, { ok: true }));
     },
     removeUserFromGroup: (id, threadID, callback) => {
@@ -338,7 +339,8 @@ test("legacy ws3-fca 2.0.1 callback APIs settle group add, kick, promote and dem
   assert.equal(promoted.verified, true);
   assert.equal(demoted.verified, true);
   assert.deepEqual(calls, [
-    ["add", ["u1", "u2"], "g1"],
+    ["add", "u1", "g1"],
+    ["add", "u2", "g1"],
     ["remove", "u1", "g1"],
     ["remove", "u2", "g1"],
     ["admin", "g1", ["u3"], true],
