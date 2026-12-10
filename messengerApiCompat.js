@@ -72,7 +72,7 @@ function setMessageReaction(api, reaction, messageID, options = {}) {
   ), timeoutMs);
 }
 
-function setMessageReactionMqtt(api, reaction, messageID, threadID, options = {}) {
+async function setMessageReactionMqtt(api, reaction, messageID, threadID, options = {}) {
   const raw = rawApi(api);
   const method = api?.__eclipseTrafficProxy === true ? api.setMessageReactionMqtt : raw?.setMessageReactionMqtt;
   if (typeof method !== "function") {
