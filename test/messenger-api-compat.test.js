@@ -325,9 +325,9 @@ test("legacy ws3-fca 2.0.1 callback APIs settle group add, kick, promote and dem
       for (const id of ids) status ? admins.add(id) : admins.delete(id);
       setImmediate(() => callback(null, { ok: true }));
     },
-    getThreadInfo: (threadID, callback) => setImmediate(() => callback(null, {
+    getThreadInfo: async threadID => ({
       threadID, adminIDs: [...admins].map(id => ({ id })),
-    })),
+    }),
   });
 
   await changeGroupMember(api, "add", ["u1", "u2"], "g1");
