@@ -27,10 +27,11 @@ function invokeLegacy(api, method, args, timeoutMs = LEGACY_CALL_TIMEOUT_MS) {
       const result = Reflect.apply(api[method], api, [...args, callback]);
       if (result && typeof result.then === "function") {
         result.then(value => finish(null, value), error => finish(error));
-      } else if (api[method].length <= args.length && result !== undefined) {
+      } else if (result !== undefined) {
+        // A synchronous value is an explicit completion. An undefined return
+        // is not: callback APIs (including rest-argument wrappers) must settle
+        // through their callback or time out rather than report false success.
         finish(null, result);
-      } else if (api[method].length <= args.length) {
-        finish(null, undefined);
       }
     } catch (error) {
       finish(error);
