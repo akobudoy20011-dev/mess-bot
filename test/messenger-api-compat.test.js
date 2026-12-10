@@ -409,3 +409,22 @@ test("legacy callback adapter propagates callback errors", async () => {
     /Messenger rejected operation/
   );
 });
+
+
+test("legacy ws3-fca 2.0.1 typing indicator callbacks expose a Promise contract", async () => {
+  const { createWs3FcaLegacyApiAdapter } = require("../ws3FcaLegacyApiAdapter");
+  const calls = [];
+  const api = createWs3FcaLegacyApiAdapter({
+    sendMessage: () => Promise.resolve(true),
+    sendTypingIndicator: (active, threadID, callback) => {
+      calls.push([active, threadID]);
+      setImmediate(() => callback(null, { ok: true }));
+    },
+  });
+  const result = await api.sendTypingIndicator(true, "group-typing");
+  assert.deepEqual(result, { ok: true });
+  await new Promise((resolve, reject) => {
+    api.sendTypingIndicator(false, "group-typing", error => error ? reject(error) : resolve());
+  });
+  assert.deepEqual(calls, [[true, "group-typing"], [false, "group-typing"]]);
+});
