@@ -7740,6 +7740,7 @@ function detachActiveMessengerListener() {
   activeListenerGeneration = 0;
   listenerGeneration += 1;
   activeMessengerApi = null;
+  activeMessengerEngineId = null;
   activeMqttStopHandle = null;
   activeMqttListenerCallback = null;
   loginInProgress = false;
@@ -8512,6 +8513,7 @@ function attemptLogin() {
       // listener callback will fail the generation check below.
       api = installTrafficGovernor(api) || api;
       activeMessengerApi = api;
+      activeMessengerEngineId = selectedMessengerEngineId;
       const previousMessengerUserID = String(eclipseUserID || "").trim();
 
       try {
@@ -8796,6 +8798,7 @@ function attemptLogin() {
 
               if (activeMessengerApi === api || activeMessengerApi === rawApiForListener) {
                 activeMessengerApi = null;
+                activeMessengerEngineId = null;
               }
             }
 
