@@ -14,7 +14,6 @@ function invokeLegacy(api, method, args, timeoutMs = LEGACY_CALL_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const timer = setTimeout(() => finish(new Error("ws3-fca@2.0.1 API timed out: " + method)), timeoutMs);
-    timer.unref?.();
     function finish(error, value) {
       if (settled) return;
       settled = true;
